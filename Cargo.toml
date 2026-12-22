@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/core",
+    "crates/client",
 ]
 
 [workspace.package]
@@ -12,6 +13,7 @@ repository = "https://github.com/princelundgren/prince-inventory"
 
 [workspace.dependencies]
 prince-inventory-core = { path = "crates/core" }
+prince-inventory-client = { path = "crates/client" }
 
 axum = "0.8.9"
 clap = { version = "4.6.10", features = ["derive", "env"] }
@@ -26,3 +28,4 @@ tokio = { version = "1.55.0", features = ["macros", "net", "rt-multi-thread", "s
 tower-http = { version = "0.7.1", features = ["trace"] }
 tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
+url = "2.5.9"
