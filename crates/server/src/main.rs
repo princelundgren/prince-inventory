@@ -1,0 +1,76 @@
+use std::net::SocketAddr;
+
+use clap::Parser;
+use prince_inventory_server::{build_router, db};
+use tokio::net::TcpListener;
+use tracing_subscriber::EnvFilter;
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "prince-inventory",
+    version,
+    about = "Self-hosted inventory server"
+)]
+struct Args {
+    #[arg(long, env = "PRINCE_INVENTORY_BIND", default_value = "127.0.0.1:8080")]
+    bind: SocketAddr,
+
+    #[arg(
+        long,
+        env = "PRINCE_INVENTORY_DATABASE_URL",
+        default_value = "sqlite://prince-inventory.db"
+    )]
+    database_url: String,
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
+        )
+        .init();
+
+    let args = Args::parse();
+    let pool = db::connect_sqlite(&args.database_url).await?;
+    let listener = TcpListener::bind(args.bind).await?;
+    let local_addr = listener.local_addr()?;
+    tracing::info!(%local_addr, "prince-inventory server listening");
+
+    axum::serve(listener, build_router(pool.clone()))
+        .with_graceful_shutdown(shutdown_signal())
+        .await?;
+    pool.close().await;
+
+    Ok(())
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        if let Err(err) = tokio::signal::ctrl_c().await {
+            tracing::error!(error = %err, "failed to listen for Ctrl+C signal");
+            std::future::pending::<()>().await;
+        }
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut sig) => {
+                sig.recv().await;
+            }
+            Err(err) => {
+                tracing::error!(error = %err, "failed to listen for SIGTERM signal");
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        () = ctrl_c => {},
+        () = terminate => {},
+    }
+}

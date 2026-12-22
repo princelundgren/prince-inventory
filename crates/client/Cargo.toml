@@ -1,0 +1,12 @@
+[package]
+name = "prince-inventory-client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+prince-inventory-core.workspace = true
+reqwest.workspace = true
+thiserror.workspace = true
+url.workspace = true

@@ -1,0 +1,66 @@
+# Prince Inventory
+
+[![CI](https://github.com/princelundgren/prince-inventory/actions/workflows/ci.yml/badge.svg)](https://github.com/princelundgren/prince-inventory/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+A self-hosted, single-household inventory server, CLI (`pinv`), and optional embedded React web UI built in Rust with SQLite storage.
+
+## Why Prince Inventory
+
+- **Minimal core schema + typed custom fields**: Store items, nested locations, tags, and content-addressed attachments while defining domain-specific attributes (tools, hardware, SBCs, consumables, purchases) as typed custom fields instead of hard-coded columns.
+- **Single binary**: One Rust server binary (`prince-inventory`) serves the REST API, SQLite database, and optionally embeds the compiled SPA via `--features embed-web`.
+- **CLI-first for humans and AI agents**: `pinv` shares domain types and the async HTTP client with the server, supports `--json` (with `--dry-run` and `--yes` planned for mutating commands), and avoids passing raw tokens on argv (`PINV_TOKEN` or `--token-file`).
+- **Portable backups**: Planned lossless `.tar.gz` export/import preserving items, hierarchy, tags, custom-field definitions, and attachments.
+
+See [docs/design.md](docs/design.md) for the alternatives comparison and architecture decisions.
+
+## Getting Started
+
+Prerequisites: Rust stable toolchain (`rust-toolchain.toml`), Node.js, and `pnpm`.
+
+### Run the server
+
+```bash
+cargo run -p prince-inventory-server
+```
+
+Defaults: `--bind 127.0.0.1:8080` (`PRINCE_INVENTORY_BIND`) and `--database-url sqlite://prince-inventory.db` (`PRINCE_INVENTORY_DATABASE_URL`).
+
+### Check status with `pinv`
+
+```bash
+cargo run -p prince-inventory-cli -- --json status
+```
+
+### Run the web UI in development
+
+```bash
+pnpm --dir web install
+pnpm --dir web dev
+```
+
+The Vite dev server proxies `/api` requests to `http://127.0.0.1:8080`.
+
+### Build with the embedded web UI
+
+```bash
+pnpm --dir web build
+cargo build --release -p prince-inventory-server --features embed-web
+```
+
+## Checks
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+pnpm --dir web typecheck
+pnpm --dir web build
+pnpm --dir web exec astryx doctor --built dist
+```
+
+## Status and Contributing
+
+This project is under early development (see [GitHub Issues](https://github.com/princelundgren/prince-inventory/issues) for M1–M5 milestones). Pull requests and bug reports are welcome.
+
+Licensed under the [MIT License](LICENSE).
