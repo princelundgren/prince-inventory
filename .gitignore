@@ -1,0 +1,24 @@
+# Rust
+/target
+**/*.rs.bk
+
+# SQLite databases
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.sqlite3
+*.sqlite3-shm
+*.sqlite3-wal
+
+# Node / Vite
+web/node_modules
+web/dist
+web/.vite
+
+# OS / editor / local env
+.DS_Store
+.env
+.env.local
