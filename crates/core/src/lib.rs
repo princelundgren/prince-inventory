@@ -1,0 +1,165 @@
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+pub const MAX_FIELD_KEY_LEN: usize = 64;
+pub const MAX_NAME_LEN: usize = 256;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HealthStatus {
+    pub status: String,
+    pub version: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EntityType {
+    Item,
+    Location,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum ValidationError {
+    #[error("field key cannot be empty")]
+    EmptyFieldKey,
+    #[error("field key exceeds maximum length of {max} characters (got {actual})")]
+    FieldKeyTooLong { max: usize, actual: usize },
+    #[error("field key '{0}' must contain only lowercase ASCII letters, digits, and underscores")]
+    InvalidFieldKey(String),
+    #[error("name cannot be empty")]
+    EmptyName,
+    #[error("name exceeds maximum length of {max} characters (got {actual})")]
+    NameTooLong { max: usize, actual: usize },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct FieldKey(String);
+
+impl FieldKey {
+    pub fn parse(raw: &str) -> Result<Self, ValidationError> {
+        if raw.is_empty() {
+            return Err(ValidationError::EmptyFieldKey);
+        }
+        if !raw
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        {
+            return Err(ValidationError::InvalidFieldKey(raw.to_owned()));
+        }
+        if raw.len() > MAX_FIELD_KEY_LEN {
+            return Err(ValidationError::FieldKeyTooLong {
+                max: MAX_FIELD_KEY_LEN,
+                actual: raw.len(),
+            });
+        }
+        Ok(Self(raw.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for FieldKey {
+    type Error = ValidationError;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        Self::parse(&value)
+    }
+}
+
+impl From<FieldKey> for String {
+    fn from(value: FieldKey) -> Self {
+        value.0
+    }
+}
+
+pub fn validate_name(raw: &str) -> Result<String, ValidationError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(ValidationError::EmptyName);
+    }
+    let char_count = trimmed.chars().count();
+    if char_count > MAX_NAME_LEN {
+        return Err(ValidationError::NameTooLong {
+            max: MAX_NAME_LEN,
+            actual: char_count,
+        });
+    }
+    Ok(trimmed.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn field_key_accepts_valid_keys() {
+        let key = FieldKey::parse("purchase_price_2026").unwrap();
+        assert_eq!(key.as_str(), "purchase_price_2026");
+
+        let max_key = "a".repeat(MAX_FIELD_KEY_LEN);
+        assert_eq!(FieldKey::parse(&max_key).unwrap().as_str(), max_key);
+    }
+
+    #[test]
+    fn field_key_rejects_invalid_keys() {
+        assert_eq!(FieldKey::parse(""), Err(ValidationError::EmptyFieldKey));
+        assert_eq!(
+            FieldKey::parse(&"a".repeat(MAX_FIELD_KEY_LEN + 1)),
+            Err(ValidationError::FieldKeyTooLong {
+                max: MAX_FIELD_KEY_LEN,
+                actual: MAX_FIELD_KEY_LEN + 1,
+            })
+        );
+        for bad in ["Upper", "has-dash", "has space", "café", &"é".repeat(33)] {
+            assert_eq!(
+                FieldKey::parse(bad),
+                Err(ValidationError::InvalidFieldKey(bad.to_owned()))
+            );
+        }
+    }
+
+    #[test]
+    fn field_key_serde_validates_on_deserialize() {
+        let ok: FieldKey = serde_json::from_str("\"serial_no\"").unwrap();
+        assert_eq!(ok.as_str(), "serial_no");
+        assert!(serde_json::from_str::<FieldKey>("\"Bad-Key\"").is_err());
+    }
+
+    #[test]
+    fn validate_name_trims_and_enforces_bounds() {
+        assert_eq!(validate_name("  Hex Wrench  ").unwrap(), "Hex Wrench");
+        assert_eq!(validate_name("   \t\n "), Err(ValidationError::EmptyName));
+        let too_long = "x".repeat(MAX_NAME_LEN + 1);
+        assert_eq!(
+            validate_name(&too_long),
+            Err(ValidationError::NameTooLong {
+                max: MAX_NAME_LEN,
+                actual: MAX_NAME_LEN + 1,
+            })
+        );
+    }
+
+    #[test]
+    fn core_types_round_trip_json() {
+        let health = HealthStatus {
+            status: "ok".to_owned(),
+            version: "0.1.0".to_owned(),
+        };
+        let encoded = serde_json::to_string(&health).unwrap();
+        assert_eq!(
+            serde_json::from_str::<HealthStatus>(&encoded).unwrap(),
+            health
+        );
+
+        assert_eq!(
+            serde_json::to_string(&EntityType::Item).unwrap(),
+            "\"item\""
+        );
+        assert_eq!(
+            serde_json::to_string(&EntityType::Location).unwrap(),
+            "\"location\""
+        );
+    }
+}
