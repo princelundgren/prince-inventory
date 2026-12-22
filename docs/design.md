@@ -1,0 +1,82 @@
+# Prince Inventory — Design
+
+## Overview and Goals
+
+Prince Inventory is a self-hosted, single-household inventory system built in Rust with SQLite storage, an optional embedded React SPA, and a standalone CLI (`pinv`). It keeps the database schema minimal and lets users define typed custom fields for tools, hardware, single-board computers, purchases, and consumables.
+
+- **Single-binary deployment**: One Rust server binary (`prince-inventory`) serves the REST API, SQLite storage, and (when built with `--features embed-web`) the compiled React SPA.
+- **Minimal core + typed custom fields**: Core tables store identity, quantity, location hierarchy, tags, and content-addressed attachments; domain-specific attributes live in Spoolman-style typed custom field definitions (`extra_field_definitions`).
+- **Shared Rust core**: Domain models, validation, and the typed HTTP client live in library crates reused across the server, CLI, and future native clients.
+- **CLI-first AI harness interface**: `pinv` provides deterministic `--json`, `--dry-run`, `--yes`, and exit-code contracts so both humans and CLI-based AI agents can inspect schemas and manage inventory safely.
+- **Lossless portability**: Full-fidelity `.tar.gz` archives preserve items, nested locations, tags, custom-field schemas/values, and attachment bytes.
+
+## Non-Goals (v0.1)
+
+- Multi-tenant SaaS, user teams, or role-based access control beyond single-household admin + scoped API keys.
+- Enterprise procurement, ERP, accounting, or depreciation ledgers.
+- OIDC/reverse-proxy SSO, QR label generation, built-in MCP server, desktop GUI, and mobile companion apps (tracked on milestone `M5: Post-v1 Roadmap`).
+
+## Comparison of Existing Alternatives
+
+Before starting a new build, six self-hosted inventory systems were compared (repository metadata verified on GitHub on 2026-12-22):
+
+| Project | Stack | License | Focus | Why it falls short here |
+| --- | --- | --- | --- | --- |
+| [Homebox](https://github.com/sysadminsmedia/homebox) | Go, Vue | AGPL-3.0 | Home asset & organization | Closest fit as a lightweight single binary, but bakes asset/warranty/purchase columns into the core schema, offers weaker typed custom-field schema governance, and lacks a first-class agent-oriented CLI contract. |
+| [Snipe-IT](https://github.com/grokability/snipe-it) | PHP (Laravel/Blade) | AGPL-3.0 | IT asset & license management | Heavy PHP + MySQL/MariaDB runtime and IT-department workflows (checkouts, seat licensing, approvals) far exceed household/workshop inventory needs. |
+| [InvenTree](https://github.com/inventree/InvenTree) | Python (Django), TypeScript | MIT | Manufacturing & parts BOMs | Multi-service deployment (Django, background worker, database) and manufacturing/order complexity are excessive for personal tracking. |
+| [Shelf](https://github.com/Shelf-nu/shelf.nu) | TypeScript | AGPL-3.0 (companion app: PolyForm Internal Use) | Team equipment booking & QR | Requires a PostgreSQL/Supabase-style stack, centers on team custody/booking, and uses copyleft/non-permissive licensing rather than MIT. |
+| [Part-DB](https://github.com/Part-DB/Part-DB-server) | PHP (Symfony/Twig) | AGPL-3.0 | Electronic components | Tailored to EDA footprints, suppliers, and component catalogs rather than mixed tools, hardware, and consumables; PHP/Symfony runtime footprint (SQLite by default, optional MySQL/PostgreSQL). |
+| [Grocy](https://github.com/grocy/grocy) | PHP, JavaScript | MIT | Groceries & household ERP | Supports custom fields and file/image attachments, but centers on expiry dates, chores, recipes, and meal plans rather than nested storage locations and durable equipment; PHP runtime footprint. |
+
+**Decision**: Build a focused MIT-licensed Rust + SQLite system combining Homebox's single-binary simplicity with Spoolman-style typed custom fields, a strict agent-friendly CLI contract, and lossless archive backups.
+
+## Architecture
+
+The repository is a Cargo workspace paired with an independent `web/` package:
+
+```text
+crates/core      Pure domain types, validation, zero DB/HTTP deps
+   ├── crates/client   Typed async HTTP client (reqwest + rustls)
+   │      └── crates/cli      Standalone `pinv` binary + bundled SKILL.md
+   └── crates/server   Axum REST API + SQLite + optional `embed-web` (web/dist)
+
+web/             React 19, TypeScript, Vite, pnpm, React Router, TanStack Query, Astryx
+```
+
+- **`crates/core`**: Pure Rust models and validation rules (e.g., field key syntax, bounds, name normalization) with no database or HTTP dependencies so every consumer shares identical invariants.
+- **`crates/client`**: Async HTTP client targeting `/api/v1/*` with bearer token support, shared by `pinv` and future native desktop clients.
+- **`crates/server`**: Axum HTTP server backed by SQLite (`sqlx`). Static asset embedding (`rust-embed` + `mime_guess`) is gated behind the optional Cargo feature `embed-web` so backend builds and `cargo test --workspace` succeed without Node.js, pnpm, or a built `web/dist/`.
+- **`crates/cli`**: Standalone `pinv` CLI binary using `crates/client` and `crates/core`.
+- **`web/`**: React 19 + TypeScript + Vite SPA styled exclusively with Astryx (`@astryxdesign/core`, `@astryxdesign/theme-neutral`, and `@astryxdesign/cli`, pinned lockstep). No Tailwind and no `@stylexjs/unplugin` unless custom StyleX overrides are added later.
+
+## Data Model and Storage
+
+SQLite runs with `WAL` journal mode, `foreign_keys = ON`, and a connection `busy_timeout`. Planned core tables (implemented in M1–M2):
+
+- **`items`**: `id`, `name`, `description`, `quantity` (default `1`; integer vs decimal precision finalized in M1 migration), `location_id`, `extra` JSON, `archived`, timestamps (one row per item record).
+- **`locations`**: `id`, `name`, nested `parent_id` tree, `description`, `extra` JSON, timestamps. Guards reject parent-child cycles and refuse deleting non-empty locations unless reassigned or forced (forced delete unassigns items by setting `location_id = NULL` and reparents direct child locations to the deleted location's `parent_id`, never cascading item deletes).
+- **`tags` / `item_tags`**: Flat many-to-many tagging.
+- **`attachments`**: `id`, `entity_type` (`item` | `location`), `entity_id`, `filename`, `mime_type`, `sha256`, `size_bytes`. Blobs are stored deduplicated on disk by SHA-256 digest with path-traversal checks; unlinking a blob requires confirming zero remaining rows reference that `sha256`, and item/location deletes explicitly clean up polymorphic attachment rows in the service layer (since SQLite `FOREIGN KEY` constraints cannot enforce polymorphic targets).
+- **`extra_field_definitions`**: Per-entity (`item` | `location`) schema for `text`, `integer`, `float`, `boolean`, `date`, `url`, and `choice` (single or multi) with `unit`, `default_value`, `choices`, and `sort_order`. Starter presets (Purchases, Hardware/SBCs, Consumables) are ordinary custom field definitions. Destructive type changes and deletes on populated fields require explicit confirmation/force.
+- **`api_keys` and auth state**: Hashed bearer keys (`pinv_` prefix, optional scope set defined in M2 auth) for CLI and automation clients, plus server-side storage for the Argon2id-hashed admin password and hashed browser session tokens (tables finalized in M2 auth).
+- **Search**: FTS5 virtual table indexing item `name`, `description`, tag names, and custom-field values.
+- **Backups**: Lossless `.tar.gz` archive containing `inventory.json` (including `extra_field_definitions`) and `attachments/<sha256>`, plus metadata-only JSON/CSV export and Homebox CSV import.
+
+## API, Auth, and CLI Contract
+
+- **REST API**: Versioned under `/api/v1/*` (`health`, `auth`, `api-keys`, `items` including atomic `POST /api/v1/items/{id}/adjust`, `locations` with tree endpoint, `tags`, `fields`, `attachments`, `search`, `export`/`import`).
+- **Errors**: Structured JSON responses following RFC 9457 Problem Details.
+- **OpenAPI**: Zero-DB `prince-inventory openapi` subcommand emits OpenAPI 3.1 JSON to stdout for generating TypeScript types/client in `web/` (checked for drift in CI).
+- **Authentication**: Fail closed by default with no hardcoded password. Bootstrap admin password via `PRINCE_INVENTORY_ADMIN_PASSWORD` or a first-run setup flow gated by a one-time bootstrap token printed to server logs (disabled once initialized), Argon2id hashing, and `prince-inventory reset-password` recovery. Browser sessions use `HttpOnly` + `SameSite=Lax` cookies (`Secure` over HTTPS) with CSRF/same-origin checks; CLI/automation uses revocable, hashed `pinv_` bearer tokens shown once on creation.
+- **CLI contract (`pinv`)**: Global `--json`, `--dry-run`, `--yes`, `--url` / `PINV_URL`, and `PINV_TOKEN` / `--token-file` (avoiding raw token arguments on argv so secrets do not leak into process lists, shell history, or agent logs). Stable exit codes: `0` success, `1` general error, `2` usage/validation, `3` not found, `4` auth/network. Ships with a bundled `SKILL.md` describing schema discovery (`pinv field list --json`) and safe mutation patterns.
+
+## Milestones
+
+| Milestone | Scope |
+| --- | --- |
+| **M1: Foundation** | Repo scaffold, Astryx SPA scaffold, CI, SQLite schema, migrations, FTS5, attachment storage, shared service layer |
+| **M2: Custom Fields, API & CLI** | Typed custom fields registry, `/api/v1/*` REST API + OpenAPI 3.1, auth & API keys, `pinv` CLI + `SKILL.md` |
+| **M3: Web UI** | Astryx SPA browsing/search/tree views, dynamic typed forms, custom-field Settings editor, API key UI, attachment previews |
+| **M4: Portability & Release** | Lossless `.tar.gz` export/import, JSON/CSV export, Homebox CSV importer, multi-arch container image, release binaries |
+| **M5: Post-v1 Roadmap** | QR labels/scanning, OIDC/header SSO, optional built-in MCP server, Rust desktop app, native SwiftUI iOS companion |
