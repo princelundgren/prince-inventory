@@ -1,0 +1,25 @@
+name: Gemini review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions: {}
+
+# An event from anyone but the maintainer (id 4346800) gets a group of its own, so it can't cancel
+# or hold back a review: the called workflow's job checks the sender too, and skips it.
+concurrency:
+  group: gemini-review-${{ github.event.pull_request.number }}${{ github.event.sender.id != 4346800 && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    permissions:
+      contents: read
+      pull-requests: write
+      id-token: write
+    # @v1 moves on purpose: only the maintainer of the called repository can move its v* tags
+    # (a tag ruleset), and the called workflow pins its own actions by SHA.
+    uses: princelundgren/prince-gemini-pr-review-workflow/.github/workflows/gemini-review.yml@v1
+    secrets:
+      CI_SECRETS_AWS_ACCOUNT: ${{ secrets.CI_SECRETS_AWS_ACCOUNT }}
