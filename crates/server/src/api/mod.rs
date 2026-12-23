@@ -1,5 +1,6 @@
 //! The HTTP API under `/api/v1`.
 
+mod attachments;
 mod cross_site;
 mod extract;
 mod fields;
@@ -61,6 +62,12 @@ fn documented_routes() -> OpenApiRouter<Service> {
             locations::get_location,
             locations::patch_location,
             locations::delete_location
+        ))
+        .routes(routes!(attachments::list_item_attachments))
+        .routes(routes!(attachments::list_location_attachments))
+        .routes(routes!(
+            attachments::get_attachment,
+            attachments::delete_attachment
         ))
         .routes(routes!(fields::list_fields))
         .routes(routes!(fields::apply_field_preset))
