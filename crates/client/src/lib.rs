@@ -71,8 +71,14 @@ impl InventoryClient {
         &self.base_url
     }
 
+    /// The server's health, also when it answers `503` because it is not healthy. A `503`
+    /// without a health report, as from a proxy, is a [`ClientError::UnexpectedStatus`].
     pub async fn health(&self) -> Result<HealthStatus, ClientError> {
-        self.json(self.http.get(self.url("health"))).await
+        match self.json(self.http.get(self.url("health"))).await {
+            Err(ClientError::UnexpectedStatus { status: 503, body }) => serde_json::from_str(&body)
+                .map_err(|_| ClientError::UnexpectedStatus { status: 503, body }),
+            answer => answer,
+        }
     }
 
     /// The URL of an API path, given without its leading slash.
@@ -247,6 +253,50 @@ mod tests {
             }
         });
         url
+    }
+
+    /// Answers one request with `status` and `body`.
+    fn answering(status: &'static str, content_type: &'static str, body: &'static str) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut connection, _) = listener.accept().unwrap();
+            let _ = connection.read(&mut [0; 4096]);
+            let _ = write!(
+                connection,
+                "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n\
+                 Connection: close\r\n\r\n{body}",
+                body.len()
+            );
+        });
+        url
+    }
+
+    #[tokio::test]
+    async fn an_unhealthy_server_still_reports_its_health() {
+        let report = r#"{"status":"unavailable","version":"1.2.3"}"#;
+        let url = answering("503 Service Unavailable", "application/json", report);
+
+        let health = InventoryClient::new(url, None).unwrap().health().await;
+
+        let health = health.unwrap();
+        assert_eq!(
+            (health.status.as_str(), health.version.as_str()),
+            ("unavailable", "1.2.3")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_proxy_503_is_not_a_health_report() {
+        let page = "<h1>Service Unavailable</h1>";
+        let url = answering("503 Service Unavailable", "text/html", page);
+
+        let health = InventoryClient::new(url, None).unwrap().health().await;
+
+        assert!(matches!(
+            health,
+            Err(ClientError::UnexpectedStatus { status: 503, body }) if body == page
+        ));
     }
 
     #[tokio::test]

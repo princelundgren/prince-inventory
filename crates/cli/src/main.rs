@@ -34,7 +34,7 @@ async fn main() -> ExitCode {
     let cli = Cli::parse();
     let format = if cli.json { Format::Json } else { Format::Text };
     match run(cli, format).await {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(error) => {
             error.report(format);
             ExitCode::from(error.exit)
@@ -42,7 +42,7 @@ async fn main() -> ExitCode {
     }
 }
 
-async fn run(cli: Cli, format: Format) -> Result<(), CliError> {
+async fn run(cli: Cli, format: Format) -> Result<ExitCode, CliError> {
     match cli.command {
         Command::Status => {
             let client = connection::client(&cli.connection)?;
@@ -56,10 +56,13 @@ async fn run(cli: Cli, format: Format) -> Result<(), CliError> {
                 ),
             };
             output::print(&text)?;
+            Ok(if health.status == "ok" {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            })
         }
     }
-
-    Ok(())
 }
 
 #[cfg(test)]
