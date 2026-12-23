@@ -1,10 +1,15 @@
 use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use url::Url;
 
-use crate::{EntityType, FieldKey, ValidationError};
+use crate::{EntityType, FieldKey, MAX_FIELD_KEY_LEN, ValidationError, validate_name};
+
+/// The most custom fields one entity type can define.
+pub const MAX_FIELDS_PER_ENTITY: usize = 100;
+/// The most choices a choice field can offer.
+pub const MAX_CHOICES: usize = 100;
 
 /// The longest text or URL value, in characters.
 pub const MAX_FIELD_VALUE_LEN: usize = 4096;
@@ -81,6 +86,62 @@ impl FieldDraft {
         }
     }
 
+    /// Returns the definition with its name, unit and choices trimmed.
+    ///
+    /// Only integer and float fields take a unit, and only choice fields take `choices` and
+    /// `multi_choice`, with 1 to [`MAX_CHOICES`] distinct choices. A default must be a value of
+    /// the field; for a choice, that means a choice as trimmed.
+    pub fn validate(&self) -> Result<Self, ValidationError> {
+        let mut draft = self.clone();
+        draft.name = validate_name(&self.name)?;
+        draft.unit = self.validated_unit()?;
+        draft.choices = self.validated_choices()?;
+        if let Some(default) = &draft.default_value
+            && !draft.accepts(default)
+        {
+            return Err(ValidationError::InvalidDefault {
+                expected: draft.expected_value(),
+            });
+        }
+        Ok(draft)
+    }
+
+    fn validated_unit(&self) -> Result<Option<String>, ValidationError> {
+        let Some(unit) = &self.unit else {
+            return Ok(None);
+        };
+        if !matches!(self.field_type, FieldType::Integer | FieldType::Float) {
+            return Err(ValidationError::UnitNotAllowed);
+        }
+        validate_name(unit)
+            .map(Some)
+            .map_err(|_| ValidationError::InvalidUnit)
+    }
+
+    fn validated_choices(&self) -> Result<Vec<String>, ValidationError> {
+        if self.field_type != FieldType::Choice {
+            if !self.choices.is_empty() || self.multi_choice {
+                return Err(ValidationError::ChoicesNotAllowed);
+            }
+            return Ok(Vec::new());
+        }
+        let actual = self.choices.len();
+        if !(1..=MAX_CHOICES).contains(&actual) {
+            return Err(ValidationError::ChoiceCount { actual });
+        }
+        let mut seen = HashSet::new();
+        self.choices
+            .iter()
+            .map(|raw| {
+                let choice = validate_name(raw).map_err(|_| ValidationError::InvalidChoice)?;
+                if !seen.insert(choice.clone()) {
+                    return Err(ValidationError::DuplicateChoice);
+                }
+                Ok(choice)
+            })
+            .collect()
+    }
+
     /// Fails unless `value` is a value of this field; `key` only names the field in the error.
     ///
     /// Null, a blank string and an empty list are never values: an unset field is left out.
@@ -148,6 +209,23 @@ pub struct FieldDefinition {
     pub key: FieldKey,
     #[serde(flatten)]
     pub field: FieldDraft,
+}
+
+/// Fails unless every key of `extra` is one of the entity's `definitions` and its value fits it.
+pub fn check_extra(
+    definitions: &[FieldDefinition],
+    extra: &Map<String, Value>,
+) -> Result<(), ValidationError> {
+    for (key, value) in extra {
+        let definition = definitions
+            .iter()
+            .find(|definition| definition.key.as_str() == key)
+            .ok_or_else(|| ValidationError::UnknownField {
+                key: key.chars().take(MAX_FIELD_KEY_LEN).collect(),
+            })?;
+        definition.field.check_value(&definition.key, value)?;
+    }
+    Ok(())
 }
 
 fn is_short_enough(raw: &str) -> bool {
@@ -361,6 +439,130 @@ mod tests {
         assert_eq!(
             error.to_string(),
             "field 'serial' must be a whole number that fits in 64 signed bits"
+        );
+    }
+
+    #[test]
+    fn a_valid_definition_is_returned_trimmed() {
+        let mut memory = FieldDraft::new("  Memory ", FieldType::Float);
+        memory.unit = Some(" GB ".to_owned());
+        memory.default_value = Some(json!(8));
+        let mut radio = choice_field(true);
+        radio.choices = vec![" Wi-Fi ".to_owned()];
+        radio.default_value = Some(json!(["Wi-Fi"]));
+
+        let memory = memory.validate().unwrap();
+        assert_eq!(
+            (memory.name.as_str(), memory.unit.as_deref()),
+            ("Memory", Some("GB"))
+        );
+        assert_eq!(radio.validate().unwrap().choices, ["Wi-Fi"]);
+    }
+
+    #[test]
+    fn misused_definition_parts_are_refused() {
+        use ValidationError as E;
+        type Misuse = fn(&mut FieldDraft);
+        let cases: [(FieldType, Misuse, E); 10] = [
+            (FieldType::Text, |f| f.name = " ".to_owned(), E::EmptyName),
+            (
+                FieldType::Text,
+                |f| f.unit = Some("GB".to_owned()),
+                E::UnitNotAllowed,
+            ),
+            (
+                FieldType::Integer,
+                |f| f.unit = Some(" ".to_owned()),
+                E::InvalidUnit,
+            ),
+            (
+                FieldType::Text,
+                |f| f.choices = vec!["a".to_owned()],
+                E::ChoicesNotAllowed,
+            ),
+            (
+                FieldType::Boolean,
+                |f| f.multi_choice = true,
+                E::ChoicesNotAllowed,
+            ),
+            (FieldType::Choice, |_| {}, E::ChoiceCount { actual: 0 }),
+            (
+                FieldType::Choice,
+                |f| f.choices = vec![" ".to_owned()],
+                E::InvalidChoice,
+            ),
+            (
+                FieldType::Choice,
+                |f| f.choices = vec!["a".to_owned(), " a ".to_owned()],
+                E::DuplicateChoice,
+            ),
+            (
+                FieldType::Date,
+                |f| f.default_value = Some(json!("2026-02-29")),
+                E::InvalidDefault {
+                    expected: "a calendar date as YYYY-MM-DD",
+                },
+            ),
+            (
+                FieldType::Integer,
+                |f| f.default_value = Some(json!(null)),
+                E::InvalidDefault {
+                    expected: "a whole number that fits in 64 signed bits",
+                },
+            ),
+        ];
+        for (field_type, misuse, expected) in cases {
+            let mut field = FieldDraft::new("f", field_type);
+            misuse(&mut field);
+            assert_eq!(field.validate(), Err(expected), "{field:?}");
+        }
+    }
+
+    #[test]
+    fn choice_count_and_length_are_bounded() {
+        let mut field = choice_field(false);
+        field.choices = (0..MAX_CHOICES).map(|n| n.to_string()).collect();
+        assert!(field.validate().is_ok());
+        field.choices.push("one more".to_owned());
+        assert_eq!(
+            field.validate(),
+            Err(ValidationError::ChoiceCount {
+                actual: MAX_CHOICES + 1
+            })
+        );
+
+        field.choices = vec!["é".repeat(crate::MAX_NAME_LEN)];
+        assert!(field.validate().is_ok());
+        field.choices = vec!["é".repeat(crate::MAX_NAME_LEN + 1)];
+        assert_eq!(field.validate(), Err(ValidationError::InvalidChoice));
+    }
+
+    #[test]
+    fn extra_takes_only_defined_keys_with_fitting_values() {
+        let definitions = [FieldDefinition {
+            entity_type: EntityType::Item,
+            key: FieldKey::parse("watts").unwrap(),
+            field: FieldDraft::new("Watts", FieldType::Integer),
+        }];
+        let check = |extra: Value| check_extra(&definitions, extra.as_object().unwrap());
+
+        assert_eq!(check(json!({})), Ok(()));
+        assert_eq!(check(json!({"watts": 70})), Ok(()));
+        assert!(matches!(
+            check(json!({"watts": "70"})),
+            Err(ValidationError::InvalidFieldValue { .. })
+        ));
+        assert_eq!(
+            check(json!({"watts": 70, "volts": 5})),
+            Err(ValidationError::UnknownField {
+                key: "volts".to_owned()
+            })
+        );
+        assert_eq!(
+            check(json!({"é".repeat(1000): 1})),
+            Err(ValidationError::UnknownField {
+                key: "é".repeat(MAX_FIELD_KEY_LEN)
+            })
         );
     }
 

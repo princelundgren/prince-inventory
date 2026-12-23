@@ -68,6 +68,22 @@ pub enum ValidationError {
         key: FieldKey,
         expected: &'static str,
     },
+    #[error("there is no field '{key}'")]
+    UnknownField { key: String },
+    #[error("only integer and float fields take a unit")]
+    UnitNotAllowed,
+    #[error("unit must not be blank or longer than {max} characters", max = MAX_NAME_LEN)]
+    InvalidUnit,
+    #[error("only choice fields take choices or multi_choice")]
+    ChoicesNotAllowed,
+    #[error("a choice field needs 1 to {max} choices (got {actual})", max = MAX_CHOICES)]
+    ChoiceCount { actual: usize },
+    #[error("a choice must not be blank or longer than {max} characters", max = MAX_NAME_LEN)]
+    InvalidChoice,
+    #[error("choices must be distinct")]
+    DuplicateChoice,
+    #[error("default value must be {expected}")]
+    InvalidDefault { expected: &'static str },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
