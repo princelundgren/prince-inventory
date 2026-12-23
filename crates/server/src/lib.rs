@@ -11,7 +11,9 @@ pub mod web;
 use std::sync::Arc;
 
 use axum::Router;
+use axum::http::{HeaderValue, header};
 use axum::middleware;
+use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::trace::TraceLayer;
 
 pub use api::openapi_document;
@@ -20,6 +22,10 @@ use service::Service;
 
 /// The default of `max_upload_bytes`, 100 MiB.
 pub const DEFAULT_MAX_UPLOAD_BYTES: u64 = 100 * 1024 * 1024;
+/// Astryx adds `<style>` elements at runtime and takes no nonce.
+const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; \
+                                       object-src 'none'; base-uri 'none'; frame-ancestors 'none'; \
+                                       form-action 'self'";
 
 /// How [`build_router`] serves a [`Service`].
 pub struct ServerOptions {
@@ -58,5 +64,13 @@ pub fn build_router(service: Service, mut options: ServerOptions) -> Router {
             host::refuse_unknown,
         ))
         .layer(middleware::from_fn(api::unread_bodies))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::X_CONTENT_TYPE_OPTIONS,
+            HeaderValue::from_static("nosniff"),
+        ))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(CONTENT_SECURITY_POLICY),
+        ))
         .layer(TraceLayer::new_for_http())
 }

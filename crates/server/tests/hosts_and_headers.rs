@@ -1,4 +1,4 @@
-//! The host names the server answers to.
+//! The host names the server answers to, and the headers on its answers.
 
 mod common;
 
@@ -6,6 +6,7 @@ use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
 
 use common::{TEST_KEY, serve_with};
+use prince_inventory_core::{Attachment, ItemDraft};
 use prince_inventory_server::ServerOptions;
 use prince_inventory_server::service::Service;
 use tempfile::TempDir;
@@ -13,6 +14,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 const PUBLIC_URL: &str = "https://inventory.example.com";
+const POLICY: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; \
+                      base-uri 'none'; frame-ancestors 'none'; \
+                      form-action 'self'";
 
 /// A server known by [`PUBLIC_URL`], and its address.
 async fn serve() -> (String, Service, TempDir) {
@@ -47,6 +51,16 @@ async fn health_for(address: &str, host: &str) -> String {
 
 fn status(answer: &str) -> &str {
     answer.split(' ').nth(1).unwrap()
+}
+
+/// The values of the header `name`, which is written in lower case.
+fn header<'a>(answer: &'a str, name: &str) -> Vec<&'a str> {
+    let head = answer.split("\r\n\r\n").next().unwrap();
+    head.lines()
+        .filter_map(|line| line.split_once(": "))
+        .filter(|(found, _)| *found == name)
+        .map(|(_, value)| value)
+        .collect()
 }
 
 fn assert_unknown_host(answer: &str) {
@@ -113,6 +127,48 @@ async fn a_refused_request_changes_nothing() {
         service.list_tags(Default::default()).await.unwrap().total,
         0
     );
+}
+
+#[tokio::test]
+async fn api_answers_are_not_stored_or_reinterpreted() {
+    let (address, service, _dir) = serve().await;
+    let item = service.create_item(&ItemDraft::new("drill")).await.unwrap();
+    let url = format!("http://{address}/api/v1/items/{}/attachments", item.id.0);
+    let upload = common::http().post(format!("{url}?filename=a.txt"));
+    let upload = upload.body("abc").send().await.unwrap();
+    let attachment: Attachment = upload.json().await.unwrap();
+    let key = format!("Host: localhost\r\nAuthorization: Bearer {TEST_KEY}\r\n");
+    let download = format!("/api/v1/attachments/{}/content", attachment.id.0);
+
+    for (method, path, headers, expected) in [
+        ("GET", "/api/v1/items", key.as_str(), "200"),
+        ("GET", download.as_str(), key.as_str(), "200"),
+        ("GET", "/api/v1/items", "Host: localhost\r\n", "401"),
+        ("GET", "/api/v1/nothing", key.as_str(), "404"),
+        ("DELETE", "/api/v1/health", key.as_str(), "405"),
+        ("GET", "/api/v1/items", "Host: evil.example\r\n", "403"),
+    ] {
+        let answer = exchange(&address, &request(method, path, headers)).await;
+
+        assert_eq!(status(&answer), expected, "{path}: {answer}");
+        assert_eq!(header(&answer, "cache-control"), ["no-store"], "{answer}");
+        let sniffing = header(&answer, "x-content-type-options");
+        assert_eq!(sniffing, ["nosniff"], "{answer}");
+        let policy = header(&answer, "content-security-policy");
+        assert_eq!(policy, [POLICY], "{answer}");
+    }
+}
+
+#[cfg(feature = "embed-web")]
+#[tokio::test]
+async fn the_web_page_has_the_security_headers() {
+    let (address, _service, _dir) = serve().await;
+
+    let answer = exchange(&address, &request("GET", "/", "Host: localhost\r\n")).await;
+
+    assert_eq!(status(&answer), "200");
+    assert_eq!(header(&answer, "x-content-type-options"), ["nosniff"]);
+    assert_eq!(header(&answer, "content-security-policy"), [POLICY]);
 }
 
 /// Killed when dropped.
