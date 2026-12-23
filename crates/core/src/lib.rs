@@ -1,10 +1,12 @@
 mod attachment;
+mod field;
 mod inventory;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 pub use attachment::*;
+pub use field::*;
 pub use inventory::*;
 
 pub const MAX_FIELD_KEY_LEN: usize = 64;
@@ -59,6 +61,13 @@ pub enum ValidationError {
     InvalidFilename,
     #[error("media type must have the form type/subtype and at most {max} characters", max = MAX_NAME_LEN)]
     InvalidMimeType,
+    #[error("unknown field type")]
+    UnknownFieldType,
+    #[error("field '{}' must be {expected}", key.as_str())]
+    InvalidFieldValue {
+        key: FieldKey,
+        expected: &'static str,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
