@@ -3,7 +3,7 @@ mod common;
 use common::{define, service};
 use prince_inventory_core::{
     ArchivedFilter, EntityType, FieldType, ItemDraft, ItemId, ItemPatch, LocationDraft, LocationId,
-    MAX_DESCRIPTION_LEN, PageRequest, Quantity, ValidationError,
+    LocationPatch, MAX_DESCRIPTION_LEN, PageRequest, Quantity, ValidationError,
 };
 use prince_inventory_server::service::{Entity, ServiceError};
 use serde_json::json;
@@ -316,7 +316,13 @@ async fn descriptions_are_limited_on_items_and_locations() {
             .map(drop),
         service.create_location(&location).await.map(drop),
         service
-            .update_location(location_id, &location)
+            .patch_location(
+                location_id,
+                &LocationPatch {
+                    description: Some(location.description.clone()),
+                    ..LocationPatch::default()
+                },
+            )
             .await
             .map(drop),
     ] {

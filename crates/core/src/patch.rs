@@ -4,7 +4,7 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
-use crate::{Item, ItemDraft, LocationId, Quantity};
+use crate::{Item, ItemDraft, Location, LocationDraft, LocationId, Quantity};
 
 /// A change to an item. In `extra`, a `null` removes that key and keys left out are kept.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -53,6 +53,49 @@ impl ItemPatch {
             location_id: self.location_id.unwrap_or(item.location_id),
             extra: merged(&item.extra, self.extra.as_ref()),
             archived: self.archived.unwrap_or(item.archived),
+        }
+    }
+}
+
+/// A change to a location. In `extra`, a `null` removes that key and keys left out are kept.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LocationPatch {
+    #[serde(deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// `Some(None)`, `null` in JSON, moves the location to the top level.
+    #[serde(deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<Option<LocationId>>,
+    #[serde(deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    pub extra: Option<Map<String, Value>>,
+}
+
+impl LocationPatch {
+    /// Whether the patch changes nothing.
+    pub fn is_empty(&self) -> bool {
+        matches!(
+            self,
+            Self {
+                name: None,
+                parent_id: None,
+                description: None,
+                extra,
+            } if extra.as_ref().is_none_or(Map::is_empty)
+        )
+    }
+
+    /// The writable fields `location` has once patched.
+    pub fn apply(&self, location: &Location) -> LocationDraft {
+        LocationDraft {
+            name: self.name.clone().unwrap_or_else(|| location.name.clone()),
+            parent_id: self.parent_id.unwrap_or(location.parent_id),
+            description: self
+                .description
+                .clone()
+                .unwrap_or_else(|| location.description.clone()),
+            extra: merged(&location.extra, self.extra.as_ref()),
         }
     }
 }
@@ -144,5 +187,35 @@ mod tests {
         for change in [json!({"location_id": null}), json!({"extra": {"a": null}})] {
             assert!(!patch(change).unwrap().is_empty());
         }
+    }
+
+    #[test]
+    fn a_location_patch_follows_the_same_rules() {
+        let stored = Location {
+            id: LocationId(2),
+            name: "bin".to_owned(),
+            parent_id: Some(LocationId(1)),
+            description: "blue".to_owned(),
+            extra: json!({"a": 1}).as_object().unwrap().clone(),
+            created_at: String::new(),
+            updated_at: String::new(),
+        };
+        let patch = |json| serde_json::from_value::<LocationPatch>(json);
+
+        let kept = patch(json!({"name": "box"})).unwrap().apply(&stored);
+        let cleared = patch(json!({"parent_id": null, "extra": {"a": null}}))
+            .unwrap()
+            .apply(&stored);
+
+        assert_eq!(kept.parent_id, Some(LocationId(1)));
+        assert_eq!(kept.description, "blue");
+        assert_eq!(cleared.parent_id, None);
+        assert!(cleared.extra.is_empty());
+        for member in ["name", "description", "extra"] {
+            assert!(patch(json!({ member: null })).is_err(), "{member}");
+        }
+        assert!(patch(json!({"parent": 1})).is_err());
+        assert!(patch(json!({"extra": {}})).unwrap().is_empty());
+        assert!(!patch(json!({"parent_id": null})).unwrap().is_empty());
     }
 }

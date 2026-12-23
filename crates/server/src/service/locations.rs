@@ -1,13 +1,13 @@
 use prince_inventory_core::{
-    AttachmentTarget, DeleteMode, EntityType, Location, LocationDraft, LocationId, Page,
-    PageRequest, validate_description, validate_name,
+    AttachmentTarget, DeleteMode, EntityType, Location, LocationDraft, LocationId, LocationPatch,
+    Page, PageRequest, validate_description, validate_name,
 };
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
 use sqlx::types::Json;
 
 use super::attachments::{delete_attachment_rows, run_to_completion};
-use super::fields::{check_record_extra, extra_for_new_record};
+use super::fields::{check_record_extra_patch, extra_for_new_record};
 use super::{Entity, Service, ServiceError, ServiceResult, require};
 
 macro_rules! select_locations {
@@ -70,22 +70,30 @@ impl Service {
         Ok(page.answer(locations, total))
     }
 
-    /// Replaces every writable field; a parent inside the location itself is refused. `extra` is
-    /// checked as on create, but no default is filled in.
-    pub async fn update_location(
+    /// Changes what the patch names and leaves the rest; a parent inside the location itself is
+    /// refused. Only what a patch of `extra` names is checked, and no default is filled in. An
+    /// empty patch changes nothing, the timestamp included.
+    pub async fn patch_location(
         &self,
         id: LocationId,
-        draft: &LocationDraft,
+        patch: &LocationPatch,
     ) -> ServiceResult<Location> {
+        if patch.is_empty() {
+            return self.get_location(id).await;
+        }
+        let mut tx = self.begin_write().await?;
+        let draft = patch.apply(&fetch_location(&mut tx, id).await?);
         let name = validate_name(&draft.name)?;
         validate_description(&draft.description)?;
-        let mut tx = self.begin_write().await?;
-        require(&mut tx, Entity::Location, id.0).await?;
-        if let Some(parent) = draft.parent_id {
+        if let Some(Some(parent)) = patch.parent_id {
             require(&mut tx, Entity::Location, parent.0).await?;
             refuse_cycle(&mut tx, id, parent).await?;
         }
-        check_record_extra(&mut tx, EntityType::Location, &draft.extra).await?;
+        if let Some(extra) = &patch.extra
+            && !extra.is_empty()
+        {
+            check_record_extra_patch(&mut tx, EntityType::Location, extra).await?;
+        }
         sqlx::query(
             "UPDATE locations SET name = ?, parent_id = ?, description = ?, extra = ?, \
              updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",

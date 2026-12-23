@@ -241,18 +241,6 @@ pub(super) async fn extra_for_new_record(
     Ok(extra)
 }
 
-pub(super) async fn check_record_extra(
-    conn: &mut SqliteConnection,
-    entity: EntityType,
-    extra: &Map<String, Value>,
-) -> ServiceResult<()> {
-    if extra.is_empty() {
-        return Ok(());
-    }
-    let definitions = fetch_fields(conn, entity).await?;
-    Ok(check_extra(&definitions, extra)?)
-}
-
 pub(super) async fn check_record_extra_patch(
     conn: &mut SqliteConnection,
     entity: EntityType,
