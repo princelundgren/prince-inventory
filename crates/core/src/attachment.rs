@@ -5,6 +5,7 @@ use crate::{EntityType, ItemId, LocationId, MAX_NAME_LEN, ValidationError};
 macro_rules! validated_string {
     ($(#[$doc:meta])* $name:ident, $is_valid:ident, $error:ident) => {
         $(#[$doc])*
+        #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
         #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
         #[serde(try_from = "String", into = "String")]
         pub struct $name(String);
@@ -86,6 +87,7 @@ fn is_http_token(raw: &str) -> bool {
 }
 
 /// The record an attachment belongs to.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "entity_type", content = "entity_id", rename_all = "snake_case")]
 pub enum AttachmentTarget {
@@ -110,6 +112,7 @@ impl AttachmentTarget {
 }
 
 /// Metadata of a stored file. Timestamps are UTC RFC 3339.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Attachment {
     pub id: AttachmentId,
@@ -123,6 +126,7 @@ pub struct Attachment {
 }
 
 /// Identifies an attachment; never reused.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct AttachmentId(pub i64);
