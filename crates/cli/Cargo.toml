@@ -12,6 +12,15 @@ path = "src/main.rs"
 [dependencies]
 clap.workspace = true
 prince-inventory-client.workspace = true
+prince-inventory-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
+
+[dev-dependencies]
+prince-inventory-server.workspace = true
+reqwest.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["io-util", "process"] }

@@ -1,3 +1,4 @@
+mod error;
 mod output;
 
 use std::fs;
@@ -5,12 +6,10 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use prince_inventory_client::{ClientError, InventoryClient};
+use prince_inventory_client::InventoryClient;
 
-pub const EXIT_ERROR: u8 = 1;
-pub const EXIT_USAGE: u8 = 2;
-pub const EXIT_NOT_FOUND: u8 = 3;
-pub const EXIT_AUTH_OR_NETWORK: u8 = 4;
+use crate::error::CliError;
+use crate::output::Format;
 
 #[derive(Debug, Parser)]
 #[command(name = "pinv", version, about = "CLI client for Prince Inventory")]
@@ -46,19 +45,12 @@ enum Command {
 #[tokio::main]
 async fn main() -> ExitCode {
     let cli = Cli::parse();
-    let token = match load_token(cli.token_file.as_deref()) {
-        Ok(token) => token,
-        Err(msg) => {
-            eprintln!("error: {}", output::escape_line(&msg));
-            return ExitCode::from(EXIT_USAGE);
-        }
-    };
-
-    match run(cli, token).await {
+    let format = if cli.json { Format::Json } else { Format::Text };
+    match run(cli, format).await {
         Ok(()) => ExitCode::SUCCESS,
-        Err((code, msg)) => {
-            eprintln!("error: {}", output::escape_line(&msg));
-            ExitCode::from(code)
+        Err(error) => {
+            error.report(format);
+            ExitCode::from(error.exit)
         }
     }
 }
@@ -106,43 +98,22 @@ fn load_token_from(
     }
 }
 
-fn exit_code_for(err: &ClientError) -> u8 {
-    match err {
-        ClientError::InvalidBaseUrl(_) => EXIT_USAGE,
-        ClientError::Http(e) if e.is_decode() => EXIT_ERROR,
-        ClientError::Http(_) => EXIT_AUTH_OR_NETWORK,
-        ClientError::Problem {
-            status: 400 | 422, ..
-        } => EXIT_USAGE,
-        ClientError::Problem { status, .. } | ClientError::UnexpectedStatus { status, .. } => {
-            match status {
-                401 | 403 => EXIT_AUTH_OR_NETWORK,
-                404 => EXIT_NOT_FOUND,
-                _ => EXIT_ERROR,
-            }
-        }
-    }
-}
-
-async fn run(cli: Cli, token: Option<String>) -> Result<(), (u8, String)> {
-    let client = InventoryClient::new(&cli.url, token)
-        .map_err(|err| (exit_code_for(&err), err.to_string()))?;
+async fn run(cli: Cli, format: Format) -> Result<(), CliError> {
+    let token = load_token(cli.token_file.as_deref()).map_err(CliError::config)?;
+    let client = InventoryClient::new(&cli.url, token)?;
 
     match cli.command {
         Command::Status => {
-            let health = client
-                .health()
-                .await
-                .map_err(|err| (exit_code_for(&err), err.to_string()))?;
-            if cli.json {
-                println!("{}", output::json_text(&health));
-            } else {
-                println!(
+            let health = client.health().await?;
+            let text = match format {
+                Format::Json => output::json_text(&health),
+                Format::Text => format!(
                     "{} (v{})",
                     output::escape_line(&health.status),
                     output::escape_line(&health.version)
-                );
-            }
+                ),
+            };
+            output::print(&text)?;
         }
     }
 
@@ -208,91 +179,5 @@ mod tests {
         );
         assert!(load_token_from(None, Err(std::env::VarError::NotUnicode("x".into()))).is_err());
         assert!(load_token_from(None, Ok("pinv_a pinv_b".to_owned())).is_err());
-    }
-
-    #[test]
-    fn maps_client_errors_to_exit_codes() {
-        assert_eq!(
-            exit_code_for(&ClientError::InvalidBaseUrl("bad".to_owned())),
-            EXIT_USAGE
-        );
-        assert_eq!(
-            exit_code_for(&ClientError::UnexpectedStatus {
-                status: 401,
-                body: String::new(),
-            }),
-            EXIT_AUTH_OR_NETWORK
-        );
-        assert_eq!(
-            exit_code_for(&ClientError::UnexpectedStatus {
-                status: 403,
-                body: String::new(),
-            }),
-            EXIT_AUTH_OR_NETWORK
-        );
-        assert_eq!(
-            exit_code_for(&ClientError::UnexpectedStatus {
-                status: 404,
-                body: String::new(),
-            }),
-            EXIT_NOT_FOUND
-        );
-        assert_eq!(
-            exit_code_for(&ClientError::UnexpectedStatus {
-                status: 503,
-                body: String::new(),
-            }),
-            EXIT_ERROR
-        );
-    }
-
-    #[test]
-    fn maps_problem_answers_to_exit_codes() {
-        for (status, exit) in [
-            (401, EXIT_AUTH_OR_NETWORK),
-            (403, EXIT_AUTH_OR_NETWORK),
-            (404, EXIT_NOT_FOUND),
-            (400, EXIT_USAGE),
-            (422, EXIT_USAGE),
-            (409, EXIT_ERROR),
-            (500, EXIT_ERROR),
-        ] {
-            let problem = serde_json::from_value(serde_json::json!({
-                "type": "about:blank", "title": "t", "status": status, "detail": "d", "code": "c"
-            }))
-            .unwrap();
-            let error = ClientError::Problem { status, problem };
-            assert_eq!(exit_code_for(&error), exit, "{status}");
-        }
-    }
-
-    #[tokio::test]
-    async fn maps_http_decode_and_network_errors_to_exit_codes() {
-        use std::io::{Read, Write};
-        use std::net::TcpListener;
-
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap();
-        let server = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut buf = [0u8; 1024];
-            let _ = stream.read(&mut buf);
-            let _ = stream.write_all(
-                b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 3\r\nConnection: close\r\n\r\nnot",
-            );
-        });
-
-        let client = InventoryClient::new(format!("http://{addr}"), None).unwrap();
-        let decode_err = client.health().await.unwrap_err();
-        server.join().unwrap();
-        assert_eq!(exit_code_for(&decode_err), EXIT_ERROR);
-
-        let closed = TcpListener::bind("127.0.0.1:0").unwrap();
-        let closed_addr = closed.local_addr().unwrap();
-        drop(closed);
-
-        let unreachable = InventoryClient::new(format!("http://{closed_addr}"), None).unwrap();
-        let net_err = unreachable.health().await.unwrap_err();
-        assert_eq!(exit_code_for(&net_err), EXIT_AUTH_OR_NETWORK);
     }
 }

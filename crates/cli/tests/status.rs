@@ -1,0 +1,45 @@
+mod cli;
+#[path = "../../server/tests/common/mod.rs"]
+mod common;
+
+use std::process::Stdio;
+
+use cli::Pinv;
+use common::serve;
+
+fn root(base: &str) -> &str {
+    base.strip_suffix("/api/v1").unwrap()
+}
+
+#[tokio::test]
+async fn a_closed_pipe_is_not_an_error() {
+    let (base, _service, _dir) = serve().await;
+    let pinv = Pinv::new(root(&base));
+    let mut command = pinv.command(&["status"]);
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+
+    let mut child = command.spawn().unwrap();
+    // The server shares this runtime, so nothing is answered before the pipe is closed.
+    drop(child.stdout.take());
+    let output = child.wait_with_output().await.unwrap();
+
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+    assert_eq!(output.status.code(), Some(0));
+}
+
+#[tokio::test]
+async fn errors_are_json_when_asked() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    // Hangs up on every connection.
+    tokio::spawn(async move { while listener.accept().await.is_ok() {} });
+
+    let run = Pinv::new(&url).run(&["--json", "status"]).await;
+
+    assert_eq!(run.code, Some(4));
+    assert_eq!(run.stdout, "");
+    let error: serde_json::Value = serde_json::from_str(&run.stderr).unwrap();
+    assert_eq!(error["code"], "network");
+    assert!(error["detail"].is_string());
+    assert!(error.get("status").is_none());
+}

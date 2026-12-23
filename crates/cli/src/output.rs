@@ -1,6 +1,16 @@
 use std::fmt::Write as _;
+use std::io::{ErrorKind, Write as _};
 
 use serde::Serialize;
+
+use crate::error::CliError;
+
+/// How answers and errors are written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    Text,
+    Json,
+}
 
 /// Whether a character can steer a terminal or disguise what it shows: a control character or
 /// one of Unicode's bidirectional controls.
@@ -54,6 +64,17 @@ pub fn json_text<T: Serialize>(value: &T) -> String {
         }
     }
     json
+}
+
+/// Writes `text` and a line break to standard output. A reader that has gone away, as `head`
+/// does, is not an error.
+pub fn print(text: &str) -> Result<(), CliError> {
+    match writeln!(std::io::stdout().lock(), "{text}") {
+        Err(error) if error.kind() != ErrorKind::BrokenPipe => Err(CliError::io(format!(
+            "cannot write to standard output: {error}"
+        ))),
+        _ => Ok(()),
+    }
 }
 
 #[cfg(test)]

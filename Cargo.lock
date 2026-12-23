@@ -1420,8 +1420,14 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "prince-inventory-client",
+ "prince-inventory-core",
+ "prince-inventory-server",
+ "reqwest",
  "serde",
  "serde_json",
+ "sha2",
+ "sqlx",
+ "tempfile",
  "tokio",
 ]
 
