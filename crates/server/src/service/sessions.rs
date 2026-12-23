@@ -6,21 +6,42 @@ impl Service {
     /// expired sessions.
     pub async fn start_session(&self) -> ServiceResult<String> {
         let token = new_token()?;
+        self.insert_session(&token, None).await?;
+        Ok(token)
+    }
+
+    /// As [`Service::start_session`], unless the password's hash is no longer `password_hash`.
+    pub(crate) async fn start_session_for(
+        &self,
+        password_hash: &str,
+    ) -> ServiceResult<Option<String>> {
+        let token = new_token()?;
+        let started = self.insert_session(&token, Some(password_hash)).await?;
+        Ok(started.then_some(token))
+    }
+
+    async fn insert_session(
+        &self,
+        token: &str,
+        password_hash: Option<&str>,
+    ) -> ServiceResult<bool> {
         let mut tx = self.begin_write().await?;
         sqlx::query(
             "DELETE FROM sessions WHERE expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
         )
         .execute(&mut *tx)
         .await?;
-        sqlx::query(
+        let inserted = sqlx::query(
             "INSERT INTO sessions (token_hash, expires_at) \
-             VALUES (?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+30 days'))",
+             SELECT ?1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+30 days') \
+             WHERE ?2 IS NULL OR EXISTS (SELECT 1 FROM admin WHERE password_hash = ?2)",
         )
-        .bind(digest(&token))
+        .bind(digest(token))
+        .bind(password_hash)
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        Ok(token)
+        Ok(inserted.rows_affected() == 1)
     }
 
     /// Whether the token is that of a session neither ended nor expired.
@@ -42,5 +63,30 @@ impl Service {
             .execute(&self.pool)
             .await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::db;
+    use crate::service::{Service, reset_password};
+
+    #[tokio::test]
+    async fn a_password_checked_before_a_reset_starts_no_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = db::connect_sqlite("sqlite::memory:").await.unwrap();
+        db::migrate(&pool).await.unwrap();
+        let service = Service::open(pool.clone(), dir.path()).unwrap();
+        service
+            .set_first_password("the old password")
+            .await
+            .unwrap();
+        let checked = service.verified_password_hash("the old password").await;
+        let checked = checked.unwrap().unwrap();
+        assert!(service.start_session_for(&checked).await.unwrap().is_some());
+
+        reset_password(&pool, "the new password").await.unwrap();
+
+        assert_eq!(service.start_session_for(&checked).await.unwrap(), None);
     }
 }
