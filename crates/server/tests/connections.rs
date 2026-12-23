@@ -1,6 +1,8 @@
 //! What bounds connections in time and number, over real sockets and with short limits.
 
+use std::future::pending;
 use std::net::SocketAddr;
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
@@ -8,7 +10,7 @@ use axum::routing::get;
 use prince_inventory_server::{ConnectionLimits, serve};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::oneshot;
+use tokio::sync::{Notify, oneshot};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep, timeout};
 
@@ -24,19 +26,29 @@ fn generous() -> ConnectionLimits {
         max_connections: 100,
         header_timeout: Duration::from_secs(600),
         stalled_write_timeout: Duration::from_secs(600),
+        shutdown_timeout: Duration::from_secs(600),
     }
 }
 
 struct Server {
     address: SocketAddr,
+    /// Told when a request reaches `/never`.
+    never_reached: Arc<Notify>,
     stop: oneshot::Sender<()>,
     running: JoinHandle<()>,
 }
 
 async fn start(limits: ConnectionLimits) -> Server {
+    let never_reached = Arc::new(Notify::new());
+    let reached = Arc::clone(&never_reached);
+    let never = async move || {
+        reached.notify_one();
+        pending::<()>().await
+    };
     let router = Router::new()
         .route("/small", get(async || "small"))
-        .route("/large", get(async || vec![b'a'; LARGE_BODY_BYTES]));
+        .route("/large", get(async || vec![b'a'; LARGE_BODY_BYTES]))
+        .route("/never", get(never));
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let (stop, stopped) = oneshot::channel::<()>();
@@ -45,6 +57,7 @@ async fn start(limits: ConnectionLimits) -> Server {
     }));
     Server {
         address,
+        never_reached,
         stop,
         running,
     }
@@ -181,4 +194,28 @@ async fn stopping_lets_a_running_response_finish() {
     assert!(read_to_close(&mut connection).await > LARGE_BODY_BYTES);
     timeout(PATIENCE, server.running).await.unwrap().unwrap();
     assert!(TcpStream::connect(server.address).await.is_err());
+}
+
+#[tokio::test]
+async fn stopping_waits_only_so_long_for_clients() {
+    let server = start(ConnectionLimits {
+        shutdown_timeout: SHORT,
+        ..generous()
+    })
+    .await;
+    let mut unread = server.get("/large").await;
+    expect_answer(&mut unread).await;
+    let mut halfway = server.send("GET /small HTTP/1.1\r\nHost: loc").await;
+    let mut unanswered = server.get("/never").await;
+    // Connections are accepted in order, so by then `halfway` has been too.
+    server.never_reached.notified().await;
+
+    let stopping = Instant::now();
+    server.stop.send(()).unwrap();
+    timeout(PATIENCE, server.running).await.unwrap().unwrap();
+
+    assert!(stopping.elapsed() >= SHORT);
+    assert!(read_to_close(&mut unread).await < LARGE_BODY_BYTES);
+    assert_eq!(read_to_close(&mut unanswered).await, 0);
+    assert_eq!(read_to_close(&mut halfway).await, 0);
 }

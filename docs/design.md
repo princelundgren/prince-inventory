@@ -111,6 +111,7 @@ The server accepts connections itself, on `hyper`, because `axum::serve` cannot 
 - **Headers**: A connection is closed when the head of a request has not arrived within 30 seconds, counted from opening it or from the end of the request before.
 - **Responses**: A connection is closed when the system takes nothing more of a response for 2 minutes. It takes more only once the client has made room for a good part of the send buffer, so a client reading a few kilobytes a second can be cut off too. The limit is on writes to the socket, since a limit on the response body does not run while the socket is full.
 - **Number**: At most 256 are open; the next ones wait to be accepted. That assumes the process may open 1024 files, which is more than macOS allows by default. Someone who keeps opening connections can therefore keep others waiting. That is accepted, for the same reason as with wrong passwords: behind a proxy all clients share one address.
+- **Stopping**: On `SIGTERM` or Ctrl+C the server stops accepting and gives open requests 5 seconds to finish, within the 10 that container runtimes wait before they kill it. It then closes what is left, an upload or download included.
 
 ## Milestones
 
