@@ -5,6 +5,7 @@ mod extract;
 mod health;
 mod items;
 mod problem;
+mod tags;
 
 use axum::extract::DefaultBodyLimit;
 use axum::http::{HeaderName, StatusCode, header};
@@ -42,7 +43,16 @@ fn documented_routes() -> OpenApiRouter<Service> {
     let v1 = OpenApiRouter::new()
         .routes(routes!(health::health))
         .routes(routes!(items::list_items, items::create_item))
-        .routes(routes!(items::get_item));
+        .routes(routes!(
+            items::get_item,
+            items::patch_item,
+            items::delete_item
+        ))
+        .routes(routes!(items::adjust_quantity))
+        .routes(routes!(tags::list_tags, tags::create_tag))
+        .routes(routes!(tags::get_tag, tags::rename_tag, tags::delete_tag))
+        .routes(routes!(tags::list_item_tags))
+        .routes(routes!(tags::add_item_tag, tags::remove_item_tag));
     OpenApiRouter::with_openapi(ApiInfo::openapi()).nest("/api/v1", v1)
 }
 

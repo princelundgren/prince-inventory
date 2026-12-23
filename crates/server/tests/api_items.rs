@@ -1,7 +1,7 @@
 mod common;
 
 use common::{problem, serve};
-use prince_inventory_core::{Item, Page};
+use prince_inventory_core::{Item, LocationDraft, Page};
 use prince_inventory_server::{build_router, db, service::Service};
 use reqwest::{Client, header};
 use serde_json::{Value, json};
@@ -19,7 +19,7 @@ async fn create(base: &str, draft: Value) -> Item {
 }
 
 #[tokio::test]
-async fn an_item_is_created_and_read() {
+async fn an_item_is_created_read_adjusted_and_deleted() {
     let (base, _service, _dir) = serve().await;
     let http = Client::new();
 
@@ -37,8 +37,38 @@ async fn an_item_is_created_and_read() {
     let item: Item = created.json().await.unwrap();
     let read = http.get(&url).send().await.unwrap();
     assert_eq!(read.json::<Item>().await.unwrap(), item);
-    let missing = http.get(format!("{base}/items/2")).send().await.unwrap();
-    problem(missing, 404, "not_found").await;
+    let adjusted = http
+        .post(format!("{url}/adjust"))
+        .json(&json!({"delta": 2}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(adjusted.json::<Item>().await.unwrap().quantity.get(), 3);
+    assert_eq!(http.delete(&url).send().await.unwrap().status(), 204);
+    problem(http.get(&url).send().await.unwrap(), 404, "not_found").await;
+}
+
+#[tokio::test]
+async fn a_patch_tells_null_from_left_out() {
+    let (base, service, _dir) = serve().await;
+    let shelf = LocationDraft::new("shelf");
+    let shelf = service.create_location(&shelf).await.unwrap().id;
+    let item = create(&base, json!({"name": "saw", "location_id": shelf.0})).await;
+    let url = format!("{base}/items/{}", item.id.0);
+    let patch = |body: Value| Client::new().patch(&url).json(&body).send();
+
+    let kept = patch(json!({"name": "awl"})).await.unwrap();
+    assert_eq!(kept.status(), 200);
+    assert_eq!(kept.json::<Item>().await.unwrap().location_id, Some(shelf));
+
+    let cleared = patch(json!({"location_id": null})).await.unwrap();
+    assert_eq!(cleared.json::<Item>().await.unwrap().location_id, None);
+
+    for refused in [json!({"name": null}), json!({"quantiy": 2})] {
+        let response = patch(refused).await.unwrap();
+        problem(response, 422, "validation").await;
+    }
+    assert_eq!(service.get_item(item.id).await.unwrap().name, "awl");
 }
 
 #[tokio::test]
@@ -101,6 +131,19 @@ async fn each_kind_of_refusal_has_its_status_and_code() {
     problem(plain, 415, "unsupported_media_type").await;
     let bad_id = http.get(format!("{items}/one")).send().await.unwrap();
     problem(bad_id, 400, "invalid_request").await;
+    create(&base, json!({"name": "saw"})).await;
+    for (delta, code) in [
+        (-2, "insufficient_quantity"),
+        (i64::MAX, "quantity_overflow"),
+    ] {
+        let response = http
+            .post(format!("{items}/1/adjust"))
+            .json(&json!({ "delta": delta }))
+            .send()
+            .await
+            .unwrap();
+        problem(response, 409, code).await;
+    }
 }
 
 #[tokio::test]

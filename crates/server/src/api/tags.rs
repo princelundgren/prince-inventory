@@ -1,0 +1,150 @@
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use prince_inventory_core::{ItemId, Page, PageRequest, Tag, TagDraft, TagId};
+use serde::Deserialize;
+use utoipa::IntoParams;
+
+use super::extract::{JsonBody, PathParam, QueryParams};
+use super::problem::{ApiError, Problems};
+use super::{Created, created};
+use crate::service::Service;
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub(super) struct TagListQuery {
+    /// Page size from 1 to 200; 50 if left out
+    limit: Option<i64>,
+    /// How many records to skip
+    offset: Option<i64>,
+}
+
+/// List tags by name
+#[utoipa::path(
+    get,
+    path = "/tags",
+    params(TagListQuery),
+    responses((status = 200, description = "One page of tags", body = Page<Tag>), Problems)
+)]
+pub(super) async fn list_tags(
+    State(service): State<Service>,
+    QueryParams(query): QueryParams<TagListQuery>,
+) -> Result<Json<Page<Tag>>, ApiError> {
+    let page = PageRequest::new(query.limit, query.offset)?;
+    Ok(Json(service.list_tags(page).await?))
+}
+
+/// Create a tag
+#[utoipa::path(
+    post,
+    path = "/tags",
+    request_body = TagDraft,
+    responses(
+        (status = 201, description = "The stored tag", body = Tag,
+            headers(("Location" = String, description = "The path of the tag"))),
+        Problems
+    )
+)]
+pub(super) async fn create_tag(
+    State(service): State<Service>,
+    JsonBody(draft): JsonBody<TagDraft>,
+) -> Result<Created<Tag>, ApiError> {
+    let tag = service.create_tag(&draft.name).await?;
+    Ok(created(format!("/api/v1/tags/{}", tag.id.0), tag))
+}
+
+/// Read a tag
+#[utoipa::path(
+    get,
+    path = "/tags/{id}",
+    params(("id" = i64, Path, description = "The tag")),
+    responses((status = 200, description = "The tag", body = Tag), Problems)
+)]
+pub(super) async fn get_tag(
+    State(service): State<Service>,
+    PathParam(id): PathParam<i64>,
+) -> Result<Json<Tag>, ApiError> {
+    Ok(Json(service.get_tag(TagId(id)).await?))
+}
+
+/// Rename a tag
+#[utoipa::path(
+    patch,
+    path = "/tags/{id}",
+    params(("id" = i64, Path, description = "The tag")),
+    request_body = TagDraft,
+    responses((status = 200, description = "The renamed tag", body = Tag), Problems)
+)]
+pub(super) async fn rename_tag(
+    State(service): State<Service>,
+    PathParam(id): PathParam<i64>,
+    JsonBody(draft): JsonBody<TagDraft>,
+) -> Result<Json<Tag>, ApiError> {
+    Ok(Json(service.rename_tag(TagId(id), &draft.name).await?))
+}
+
+/// Delete a tag and take it off every item
+#[utoipa::path(
+    delete,
+    path = "/tags/{id}",
+    params(("id" = i64, Path, description = "The tag")),
+    responses((status = 204, description = "The tag is gone"), Problems)
+)]
+pub(super) async fn delete_tag(
+    State(service): State<Service>,
+    PathParam(id): PathParam<i64>,
+) -> Result<StatusCode, ApiError> {
+    service.delete_tag(TagId(id)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// List the tags of an item by name
+#[utoipa::path(
+    get,
+    path = "/items/{id}/tags",
+    params(("id" = i64, Path, description = "The item")),
+    responses((status = 200, description = "The item's tags", body = Vec<Tag>), Problems)
+)]
+pub(super) async fn list_item_tags(
+    State(service): State<Service>,
+    PathParam(id): PathParam<i64>,
+) -> Result<Json<Vec<Tag>>, ApiError> {
+    Ok(Json(service.item_tags(ItemId(id)).await?))
+}
+
+/// Give an item a tag
+#[utoipa::path(
+    put,
+    path = "/items/{id}/tags/{tag_id}",
+    params(
+        ("id" = i64, Path, description = "The item"),
+        ("tag_id" = i64, Path, description = "The tag"),
+    ),
+    responses((status = 204, description = "The item has the tag"), Problems)
+)]
+pub(super) async fn add_item_tag(
+    State(service): State<Service>,
+    PathParam((id, tag_id)): PathParam<(i64, i64)>,
+) -> Result<StatusCode, ApiError> {
+    service.add_item_tag(ItemId(id), TagId(tag_id)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Take a tag off an item
+#[utoipa::path(
+    delete,
+    path = "/items/{id}/tags/{tag_id}",
+    params(
+        ("id" = i64, Path, description = "The item"),
+        ("tag_id" = i64, Path, description = "The tag"),
+    ),
+    responses((status = 204, description = "The item does not have the tag"), Problems)
+)]
+pub(super) async fn remove_item_tag(
+    State(service): State<Service>,
+    PathParam((id, tag_id)): PathParam<(i64, i64)>,
+) -> Result<StatusCode, ApiError> {
+    service.remove_item_tag(ItemId(id), TagId(tag_id)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}

@@ -1,6 +1,9 @@
 use axum::Json;
 use axum::extract::State;
-use prince_inventory_core::{ArchivedFilter, Item, ItemDraft, ItemId, Page, PageRequest};
+use axum::http::StatusCode;
+use prince_inventory_core::{
+    ArchivedFilter, Item, ItemDraft, ItemId, ItemPatch, Page, PageRequest, QuantityAdjustment,
+};
 use serde::Deserialize;
 use utoipa::IntoParams;
 
@@ -68,4 +71,55 @@ pub(super) async fn get_item(
     PathParam(id): PathParam<i64>,
 ) -> Result<Json<Item>, ApiError> {
     Ok(Json(service.get_item(ItemId(id)).await?))
+}
+
+/// Change the members the patch names, RFC 7396
+#[utoipa::path(
+    patch,
+    path = "/items/{id}",
+    params(("id" = i64, Path, description = "The item")),
+    request_body = ItemPatch,
+    responses((status = 200, description = "The patched item", body = Item), Problems)
+)]
+pub(super) async fn patch_item(
+    State(service): State<Service>,
+    PathParam(id): PathParam<i64>,
+    JsonBody(patch): JsonBody<ItemPatch>,
+) -> Result<Json<Item>, ApiError> {
+    Ok(Json(service.patch_item(ItemId(id), &patch).await?))
+}
+
+/// Delete an item with its attachments
+#[utoipa::path(
+    delete,
+    path = "/items/{id}",
+    params(("id" = i64, Path, description = "The item")),
+    responses((status = 204, description = "The item is gone"), Problems)
+)]
+pub(super) async fn delete_item(
+    State(service): State<Service>,
+    PathParam(id): PathParam<i64>,
+) -> Result<StatusCode, ApiError> {
+    service.delete_item(ItemId(id)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Add to or take from an item's quantity
+#[utoipa::path(
+    post,
+    path = "/items/{id}/adjust",
+    params(("id" = i64, Path, description = "The item")),
+    request_body = QuantityAdjustment,
+    responses((status = 200, description = "The adjusted item", body = Item), Problems)
+)]
+pub(super) async fn adjust_quantity(
+    State(service): State<Service>,
+    PathParam(id): PathParam<i64>,
+    JsonBody(adjustment): JsonBody<QuantityAdjustment>,
+) -> Result<Json<Item>, ApiError> {
+    Ok(Json(
+        service
+            .adjust_quantity(ItemId(id), adjustment.delta)
+            .await?,
+    ))
 }
