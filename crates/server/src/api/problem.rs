@@ -5,6 +5,7 @@ use prince_inventory_core::{ProblemDetails, ValidationError};
 use utoipa::IntoResponses;
 
 use crate::service::ServiceError;
+use crate::sign_in::SignInError;
 
 const PROBLEM_JSON: &str = "application/problem+json";
 
@@ -128,6 +129,21 @@ impl From<ServiceError> for ApiError {
     }
 }
 
+impl From<SignInError> for ApiError {
+    fn from(error: SignInError) -> Self {
+        use SignInError as E;
+        let (status, code) = match error {
+            E::Busy => (StatusCode::SERVICE_UNAVAILABLE, "busy"),
+            E::WrongPassword => (StatusCode::UNAUTHORIZED, "wrong_password"),
+            E::WrongSetupToken => (StatusCode::UNAUTHORIZED, "wrong_setup_token"),
+            E::SetupRequired => (StatusCode::CONFLICT, "setup_required"),
+            E::AlreadySetUp => (StatusCode::CONFLICT, "already_set_up"),
+            E::Service(error) => return error.into(),
+        };
+        Self::new(status, code, error.to_string())
+    }
+}
+
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let problem = ProblemDetails {
@@ -146,6 +162,12 @@ impl IntoResponse for ApiError {
         if self.status == StatusCode::SERVICE_UNAVAILABLE {
             let seconds = HeaderValue::from_static("5");
             response.headers_mut().insert(header::RETRY_AFTER, seconds);
+        }
+        if self.status == StatusCode::UNAUTHORIZED {
+            let scheme = HeaderValue::from_static("Bearer");
+            response
+                .headers_mut()
+                .insert(header::WWW_AUTHENTICATE, scheme);
         }
         response
     }

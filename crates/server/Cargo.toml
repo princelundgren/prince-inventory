@@ -15,7 +15,9 @@ embed-web = ["dep:rust-embed", "dep:mime_guess"]
 
 [dependencies]
 axum = { workspace = true, features = ["macros"] }
+axum-extra.workspace = true
 clap.workspace = true
+cookie.workspace = true
 getrandom.workspace = true
 http-body.workspace = true
 http-body-util.workspace = true

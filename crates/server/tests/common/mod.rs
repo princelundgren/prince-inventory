@@ -59,10 +59,19 @@ pub async fn serve() -> (String, Service, TempDir) {
 /// As [`serve`], taking files of at most `max_upload_bytes`.
 #[allow(dead_code)]
 pub async fn serve_with_upload_limit(max_upload_bytes: u64) -> (String, Service, TempDir) {
+    serve_with(ServerOptions {
+        max_upload_bytes,
+        ..ServerOptions::default()
+    })
+    .await
+}
+
+/// As [`serve`], with these options.
+#[allow(dead_code)]
+pub async fn serve_with(options: ServerOptions) -> (String, Service, TempDir) {
     let (service, dir) = service().await;
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}/api/v1", listener.local_addr().unwrap());
-    let options = ServerOptions { max_upload_bytes };
     let router = build_router(service.clone(), options);
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
     (base, service, dir)

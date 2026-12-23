@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 use prince_inventory_server::service::{self, Service};
+use prince_inventory_server::sign_in::new_setup_token;
 use prince_inventory_server::{
     DEFAULT_MAX_UPLOAD_BYTES, ServerOptions, build_router, db, openapi_document,
 };
@@ -84,12 +85,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|error| error.to_string())?;
     service.sweep_attachments().await?;
     set_password_from_environment(&service).await?;
+    let has_password = service.has_password().await;
+    let setup_token = if has_password.map_err(|error| error.to_string())? {
+        None
+    } else {
+        Some(new_setup_token()?)
+    };
     let listener = TcpListener::bind(args.bind).await?;
     let local_addr = listener.local_addr()?;
+    if let Some(token) = &setup_token {
+        // Not through `tracing`, so that no log filter hides it.
+        eprintln!(
+            "No password is set. Set one with POST http://{local_addr}/api/v1/auth/setup \
+             and this setup token: {token}"
+        );
+    }
     tracing::info!(%local_addr, "prince-inventory server listening");
 
     let options = ServerOptions {
         max_upload_bytes: args.max_upload_bytes,
+        setup_token,
     };
     axum::serve(listener, build_router(service, options))
         .with_graceful_shutdown(shutdown_signal())
