@@ -2,6 +2,7 @@ mod attachment;
 mod field;
 mod inventory;
 mod page;
+mod patch;
 mod preset;
 
 use serde::{Deserialize, Serialize};
@@ -11,6 +12,7 @@ pub use attachment::*;
 pub use field::*;
 pub use inventory::*;
 pub use page::*;
+pub use patch::*;
 pub use preset::*;
 
 pub const MAX_FIELD_KEY_LEN: usize = 64;

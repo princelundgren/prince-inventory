@@ -1,0 +1,148 @@
+//! Changes to stored records, read from JSON as RFC 7396 merge patches: a member left out stays
+//! as it is, and `null` is taken only where it can clear or remove something.
+
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{Map, Value};
+
+use crate::{Item, ItemDraft, LocationId, Quantity};
+
+/// A change to an item. In `extra`, a `null` removes that key and keys left out are kept.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ItemPatch {
+    #[serde(deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    pub quantity: Option<Quantity>,
+    /// `Some(None)`, `null` in JSON, takes the item out of its location.
+    #[serde(deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    pub location_id: Option<Option<LocationId>>,
+    #[serde(deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    pub extra: Option<Map<String, Value>>,
+    #[serde(deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    pub archived: Option<bool>,
+}
+
+impl ItemPatch {
+    /// Whether the patch changes nothing.
+    pub fn is_empty(&self) -> bool {
+        matches!(
+            self,
+            Self {
+                name: None,
+                description: None,
+                quantity: None,
+                location_id: None,
+                extra,
+                archived: None,
+            } if extra.as_ref().is_none_or(Map::is_empty)
+        )
+    }
+
+    /// The writable fields `item` has once patched.
+    pub fn apply(&self, item: &Item) -> ItemDraft {
+        ItemDraft {
+            name: self.name.clone().unwrap_or_else(|| item.name.clone()),
+            description: self
+                .description
+                .clone()
+                .unwrap_or_else(|| item.description.clone()),
+            quantity: self.quantity.unwrap_or(item.quantity),
+            location_id: self.location_id.unwrap_or(item.location_id),
+            extra: merged(&item.extra, self.extra.as_ref()),
+            archived: self.archived.unwrap_or(item.archived),
+        }
+    }
+}
+
+/// Reads a member that is there, so that `null` is an error unless `T` itself takes it.
+fn present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(deserializer).map(Some)
+}
+
+fn merged(stored: &Map<String, Value>, patch: Option<&Map<String, Value>>) -> Map<String, Value> {
+    let mut merged = stored.clone();
+    for (key, value) in patch.into_iter().flatten() {
+        if value.is_null() {
+            merged.remove(key);
+        } else {
+            merged.insert(key.clone(), value.clone());
+        }
+    }
+    merged
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::ItemId;
+
+    fn stored() -> Item {
+        Item {
+            id: ItemId(1),
+            name: "saw".to_owned(),
+            description: "rusty".to_owned(),
+            quantity: Quantity::ONE,
+            location_id: Some(LocationId(2)),
+            extra: json!({"a": 1, "b": 2}).as_object().unwrap().clone(),
+            archived: true,
+            created_at: String::new(),
+            updated_at: String::new(),
+        }
+    }
+
+    fn patch(json: Value) -> Result<ItemPatch, serde_json::Error> {
+        serde_json::from_value(json)
+    }
+
+    #[test]
+    fn members_left_out_stay_as_they_are() {
+        let patched = patch(json!({"name": "awl"})).unwrap().apply(&stored());
+
+        assert_eq!(patched.name, "awl");
+        assert_eq!(patched.description, "rusty");
+        assert_eq!(patched.location_id, Some(LocationId(2)));
+        assert_eq!(Value::Object(patched.extra), json!({"a": 1, "b": 2}));
+        assert!(patched.archived);
+    }
+
+    #[test]
+    fn null_clears_the_location_and_removes_one_extra_key() {
+        let change = json!({"location_id": null, "extra": {"a": null, "c": 3}});
+
+        let patched = patch(change.clone()).unwrap().apply(&stored());
+
+        assert_eq!(patched.location_id, None);
+        assert_eq!(Value::Object(patched.extra), json!({"b": 2, "c": 3}));
+        assert_eq!(
+            serde_json::to_value(patch(change.clone()).unwrap()).unwrap(),
+            change
+        );
+    }
+
+    #[test]
+    fn null_elsewhere_and_unknown_members_are_refused() {
+        for member in ["name", "description", "quantity", "extra", "archived"] {
+            assert!(patch(json!({ member: null })).is_err(), "{member}");
+        }
+        assert!(patch(json!({"quantiy": 2})).is_err());
+    }
+
+    #[test]
+    fn only_a_patch_that_names_no_change_is_empty() {
+        for empty in [json!({}), json!({"extra": {}})] {
+            assert!(patch(empty).unwrap().is_empty());
+        }
+        for change in [json!({"location_id": null}), json!({"extra": {"a": null}})] {
+            assert!(!patch(change).unwrap().is_empty());
+        }
+    }
+}
