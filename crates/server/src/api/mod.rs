@@ -42,7 +42,12 @@ fn documented_routes() -> OpenApiRouter<Service> {
     let v1 = OpenApiRouter::new()
         .routes(routes!(health::health))
         .routes(routes!(items::list_items, items::create_item))
-        .routes(routes!(items::get_item));
+        .routes(routes!(
+            items::get_item,
+            items::patch_item,
+            items::delete_item
+        ))
+        .routes(routes!(items::adjust_quantity));
     OpenApiRouter::with_openapi(ApiInfo::openapi()).nest("/api/v1", v1)
 }
 
