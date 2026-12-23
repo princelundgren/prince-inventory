@@ -15,7 +15,7 @@ mod tags;
 use axum::extract::DefaultBodyLimit;
 use axum::http::{HeaderName, StatusCode, header};
 use axum::middleware;
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use prince_inventory_core::ProblemDetails;
 use utoipa::OpenApi;
 use utoipa::openapi::OpenApi as Document;
@@ -93,12 +93,13 @@ fn documented_routes() -> OpenApiRouter<Service> {
     OpenApiRouter::with_openapi(ApiInfo::openapi()).nest("/api/v1", v1)
 }
 
-pub(crate) fn router(service: Service) -> Router {
+pub(crate) fn router(service: Service, max_upload_bytes: u64) -> Router {
     let (router, _) = documented_routes().split_for_parts();
     router
         .method_not_allowed_fallback(async || ApiError::method_not_allowed())
         .layer(DefaultBodyLimit::max(MAX_JSON_BODY_BYTES))
         .layer(middleware::from_fn(cross_site::refuse))
+        .layer(Extension(attachments::UploadLimit(max_upload_bytes)))
         .with_state(service)
 }
 

@@ -12,9 +12,12 @@ use tower_http::trace::TraceLayer;
 pub use api::openapi_document;
 use service::Service;
 
+/// The default of `max_upload_bytes`, 100 MiB.
+pub const DEFAULT_MAX_UPLOAD_BYTES: u64 = 100 * 1024 * 1024;
+
 /// The API, and with the `embed-web` feature the web app, served from `service`.
-pub fn build_router(service: Service) -> Router {
-    let router = api::router(service);
+pub fn build_router(service: Service, max_upload_bytes: u64) -> Router {
+    let router = api::router(service, max_upload_bytes);
 
     #[cfg(feature = "embed-web")]
     let router = router.fallback(web::static_or_spa);

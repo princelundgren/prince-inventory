@@ -2,8 +2,10 @@ mod common;
 
 use std::time::Duration;
 
-use common::{problem, serve};
-use prince_inventory_core::{Attachment, AttachmentTarget, ItemDraft, LocationDraft, Page};
+use common::{problem, serve, serve_with_upload_limit};
+use prince_inventory_core::{
+    Attachment, AttachmentTarget, ItemDraft, LocationDraft, Page, PageRequest,
+};
 use reqwest::{Client, header};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
@@ -111,6 +113,30 @@ async fn status_line(base: &str, request: &str) -> String {
 }
 
 #[tokio::test]
+async fn a_file_over_the_limit_is_refused_without_waiting_for_its_end() {
+    let (base, service, _dir) = serve_with_upload_limit(8).await;
+    let item = service
+        .create_item(&ItemDraft::new("drill"))
+        .await
+        .unwrap()
+        .id;
+    let head = "POST /api/v1/items/1/attachments?filename=a HTTP/1.1\r\nHost: test\r\n";
+
+    let exact = Client::new().post(format!("{base}/items/1/attachments?filename=a"));
+    assert_eq!(exact.body("12345678").send().await.unwrap().status(), 201);
+    // Neither request is ever finished: the first sends no body, the second no last chunk.
+    for request in [
+        format!("{head}Content-Length: 9\r\n\r\n"),
+        format!("{head}Transfer-Encoding: chunked\r\n\r\n5\r\n12345\r\n4\r\n6789\r\n"),
+    ] {
+        let status = status_line(&base, &request).await;
+        assert_eq!(status, "HTTP/1.1 413 Payload Too Large", "{request}");
+    }
+    let stored = service.list_attachments(AttachmentTarget::Item(item), PageRequest::default());
+    assert_eq!(stored.await.unwrap().total, 1);
+}
+
+#[tokio::test]
 async fn an_upload_that_cannot_succeed_is_refused_before_its_file_is_sent() {
     let (base, service, _dir) = serve().await;
     service.create_item(&ItemDraft::new("drill")).await.unwrap();
@@ -133,6 +159,9 @@ async fn an_upload_that_cannot_succeed_is_refused_before_its_file_is_sent() {
 async fn a_client_still_sending_its_file_gets_the_refusal() {
     let (base, _service, _dir) = serve().await;
     let url = format!("{base}/items/1/attachments?filename=a");
+    let (small, service, _small_dir) = serve_with_upload_limit(1024 * 1024).await;
+    service.create_item(&ItemDraft::new("drill")).await.unwrap();
+    let too_large = format!("{small}/items/1/attachments?filename=a");
     let file = vec![0; 8 * 1024 * 1024];
     let http = Client::new();
 
@@ -143,6 +172,8 @@ async fn a_client_still_sending_its_file_gets_the_refusal() {
         let cross_site = http.post(&url).header("sec-fetch-site", "cross-site");
         let response = cross_site.body(file.clone()).send().await.unwrap();
         problem(response, 403, "cross_site_request").await;
+        let response = http.post(&too_large).body(file.clone()).send().await;
+        problem(response.unwrap(), 413, "payload_too_large").await;
     }
 }
 

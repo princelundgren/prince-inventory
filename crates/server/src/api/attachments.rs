@@ -1,7 +1,7 @@
-use axum::Json;
 use axum::body::Body;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
+use axum::{Extension, Json};
 use http_body_util::BodyExt;
 use prince_inventory_core::{
     Attachment, AttachmentId, AttachmentTarget, Filename, ItemId, LocationId, MimeType, Page,
@@ -14,6 +14,9 @@ use super::extract::{PathParam, QueryParams};
 use super::problem::{ApiError, Problems};
 use super::{Created, created};
 use crate::service::Service;
+
+#[derive(Clone, Copy)]
+pub(super) struct UploadLimit(pub(super) u64);
 
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -31,11 +34,18 @@ pub(super) struct FileContent(Vec<u8>);
 
 async fn upload(
     service: &Service,
+    UploadLimit(limit): UploadLimit,
     target: AttachmentTarget,
     query: UploadQuery,
     headers: &HeaderMap,
     body: Body,
 ) -> Result<Created<Attachment>, ApiError> {
+    let declared = headers
+        .get(header::CONTENT_LENGTH)
+        .and_then(|length| length.to_str().ok()?.parse::<u64>().ok());
+    if declared.is_some_and(|length| length > limit) {
+        return Err(ApiError::upload_too_large(limit));
+    }
     let mime_type = match headers.get(header::CONTENT_TYPE) {
         Some(value) => value
             .to_str()
@@ -46,7 +56,7 @@ async fn upload(
     Filename::parse(&query.filename)?;
     MimeType::parse(mime_type)?;
     service.require_target(target).await?;
-    let bytes = receive(body).await?;
+    let bytes = receive(body, limit).await?;
     let attachment = service
         .attach(target, &query.filename, mime_type, bytes)
         .await?;
@@ -54,7 +64,8 @@ async fn upload(
     Ok(created(path, attachment))
 }
 
-async fn receive(mut body: Body) -> Result<Vec<u8>, ApiError> {
+/// The whole body, unless it is longer than `limit` bytes.
+async fn receive(mut body: Body, limit: u64) -> Result<Vec<u8>, ApiError> {
     let mut bytes = Vec::new();
     while let Some(frame) = body.frame().await {
         let frame = frame.map_err(|error| {
@@ -62,6 +73,9 @@ async fn receive(mut body: Body) -> Result<Vec<u8>, ApiError> {
             ApiError::rejected(StatusCode::BAD_REQUEST, detail)
         })?;
         if let Ok(data) = frame.into_data() {
+            if (bytes.len() + data.len()) as u64 > limit {
+                return Err(ApiError::upload_too_large(limit));
+            }
             bytes.extend_from_slice(&data);
         }
     }
@@ -101,13 +115,14 @@ async fn list(
 )]
 pub(super) async fn upload_item_attachment(
     State(service): State<Service>,
+    Extension(limit): Extension<UploadLimit>,
     PathParam(id): PathParam<i64>,
     QueryParams(query): QueryParams<UploadQuery>,
     headers: HeaderMap,
     body: Body,
 ) -> Result<Created<Attachment>, ApiError> {
     let target = AttachmentTarget::Item(ItemId(id));
-    upload(&service, target, query, &headers, body).await
+    upload(&service, limit, target, query, &headers, body).await
 }
 
 /// List the attachments of an item, oldest first
@@ -142,13 +157,14 @@ pub(super) async fn list_item_attachments(
 )]
 pub(super) async fn upload_location_attachment(
     State(service): State<Service>,
+    Extension(limit): Extension<UploadLimit>,
     PathParam(id): PathParam<i64>,
     QueryParams(query): QueryParams<UploadQuery>,
     headers: HeaderMap,
     body: Body,
 ) -> Result<Created<Attachment>, ApiError> {
     let target = AttachmentTarget::Location(LocationId(id));
-    upload(&service, target, query, &headers, body).await
+    upload(&service, limit, target, query, &headers, body).await
 }
 
 /// List the attachments of a location, oldest first

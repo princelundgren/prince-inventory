@@ -66,6 +66,11 @@ impl ApiError {
         Self::new(status, code, detail)
     }
 
+    pub(super) fn upload_too_large(limit: u64) -> Self {
+        let detail = format!("a file can be at most {limit} bytes");
+        Self::rejected(StatusCode::PAYLOAD_TOO_LARGE, detail)
+    }
+
     /// Logs the cause, which the client is not told.
     fn internal(cause: &dyn std::fmt::Debug) -> Self {
         tracing::error!(error = ?cause, "request failed");
