@@ -52,7 +52,7 @@ web/             React 19, TypeScript, Vite, pnpm, React Router, TanStack Query,
 
 ## Data Model and Storage
 
-SQLite runs with `WAL` journal mode, `foreign_keys = ON`, and a connection `busy_timeout`. Item, location, tag and attachment IDs are integers, never reused. Core tables:
+SQLite runs with `WAL` journal mode, `foreign_keys = ON`, and a connection `busy_timeout`. Item, location, tag and attachment IDs are integers, never reused. Item and location descriptions are at most 16384 characters. Core tables:
 
 - **`items`**: `id`, `name`, `description`, `quantity` (a whole number, never negative, default `1`), `location_id`, `extra` JSON, `archived`, timestamps (one row per item record).
 - **`locations`**: `id`, `name`, nested `parent_id` tree, `description`, `extra` JSON, timestamps. Guards reject parent-child cycles and refuse deleting non-empty locations unless the contents are reassigned to a location outside the deleted one, or unlinked (items get `location_id = NULL` and direct child locations move to the deleted location's `parent_id`). Items are never cascade-deleted.
@@ -66,6 +66,7 @@ SQLite runs with `WAL` journal mode, `foreign_keys = ON`, and a connection `busy
 ## API, Auth, and CLI Contract
 
 - **REST API**: Versioned under `/api/v1/*` (`health`, `auth`, `api-keys`, `items` including atomic `POST /api/v1/items/{id}/adjust`, `locations` with tree endpoint, `tags`, `fields`, `attachments`, `search`, `export`/`import`).
+- **Paging**: Lists of items, search results, locations, tags and attachments take `limit` (1 to 200, default 50) and `offset` (default 0) and report the `total`; a value out of range is refused, not clamped. Fields and the location tree are not paged. The item list and search leave out archived items unless `archived` is `include` or `only`.
 - **Errors**: Structured JSON responses following RFC 9457 Problem Details.
 - **OpenAPI**: Zero-DB `prince-inventory openapi` subcommand emits OpenAPI 3.1 JSON to stdout for generating TypeScript types/client in `web/` (checked for drift in CI).
 - **Authentication**: Fail closed by default with no hardcoded password. Bootstrap admin password via `PRINCE_INVENTORY_ADMIN_PASSWORD` or a first-run setup flow gated by a one-time bootstrap token printed to server logs (disabled once initialized), Argon2id hashing, and `prince-inventory reset-password` recovery. Browser sessions use `HttpOnly` + `SameSite=Lax` cookies (`Secure` over HTTPS) with CSRF/same-origin checks; CLI/automation uses revocable, hashed `pinv_` bearer tokens shown once on creation.

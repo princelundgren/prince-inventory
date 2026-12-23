@@ -1,7 +1,7 @@
 mod common;
 
 use common::service;
-use prince_inventory_core::{ItemDraft, ItemId, TagId};
+use prince_inventory_core::{ItemDraft, ItemId, PageRequest, TagId};
 use prince_inventory_server::service::{Entity, ServiceError};
 
 #[tokio::test]
@@ -39,7 +39,14 @@ async fn tags_attach_to_items_and_disappear_with_the_tag() {
 
     let by_name = [hand.clone(), wood.clone()];
     assert_eq!(service.item_tags(item).await.unwrap(), by_name);
-    assert_eq!(service.list_tags().await.unwrap(), by_name);
+    assert_eq!(
+        service
+            .list_tags(PageRequest::default())
+            .await
+            .unwrap()
+            .items,
+        by_name
+    );
     service.remove_item_tag(item, hand.id).await.unwrap();
     service.remove_item_tag(item, hand.id).await.unwrap();
     assert_eq!(
@@ -48,7 +55,14 @@ async fn tags_attach_to_items_and_disappear_with_the_tag() {
     );
     service.delete_tag(wood.id).await.unwrap();
     assert!(service.item_tags(item).await.unwrap().is_empty());
-    assert_eq!(service.list_tags().await.unwrap(), [hand]);
+    assert_eq!(
+        service
+            .list_tags(PageRequest::default())
+            .await
+            .unwrap()
+            .items,
+        [hand]
+    );
 }
 
 #[tokio::test]

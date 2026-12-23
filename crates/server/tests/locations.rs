@@ -2,7 +2,7 @@ mod common;
 
 use common::{define, service};
 use prince_inventory_core::{
-    DeleteMode, EntityType, FieldType, ItemDraft, ItemId, LocationDraft, LocationId,
+    DeleteMode, EntityType, FieldType, ItemDraft, ItemId, LocationDraft, LocationId, PageRequest,
 };
 use prince_inventory_server::service::{Entity, Service, ServiceError};
 use serde_json::json;
@@ -42,7 +42,15 @@ async fn location_create_read_update_delete() {
     assert_eq!(updated.parent_id, Some(house));
     assert_eq!(updated.description, "cold");
     assert_eq!(service.get_location(id).await.unwrap(), updated);
-    assert_eq!(service.list_locations().await.unwrap().len(), 2);
+    assert_eq!(
+        service
+            .list_locations(PageRequest::default())
+            .await
+            .unwrap()
+            .items
+            .len(),
+        2
+    );
     service
         .delete_location(id, DeleteMode::RefuseIfNotEmpty)
         .await
@@ -132,7 +140,15 @@ async fn a_location_cannot_be_created_as_its_own_parent() {
         service.create_location(&draft).await,
         Err(ServiceError::NotFound { .. })
     ));
-    assert_eq!(service.list_locations().await.unwrap().len(), 1);
+    assert_eq!(
+        service
+            .list_locations(PageRequest::default())
+            .await
+            .unwrap()
+            .items
+            .len(),
+        1
+    );
 }
 
 #[tokio::test]
@@ -180,7 +196,15 @@ async fn reassigning_moves_items_and_direct_children() {
     assert_eq!(location_of(&service, item).await, Some(new));
     assert_eq!(parent_of(&service, child).await, Some(new));
     assert_eq!(parent_of(&service, grandchild).await, Some(child));
-    assert_eq!(service.list_locations().await.unwrap().len(), 3);
+    assert_eq!(
+        service
+            .list_locations(PageRequest::default())
+            .await
+            .unwrap()
+            .items
+            .len(),
+        3
+    );
 }
 
 #[tokio::test]

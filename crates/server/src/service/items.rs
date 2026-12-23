@@ -1,5 +1,6 @@
 use prince_inventory_core::{
-    AttachmentTarget, EntityType, Item, ItemDraft, ItemId, LocationId, Quantity, validate_name,
+    ArchivedFilter, AttachmentTarget, EntityType, Item, ItemDraft, ItemId, LocationId, Page,
+    PageRequest, Quantity, validate_description, validate_name,
 };
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
@@ -25,6 +26,7 @@ impl Service {
     /// must be an item field and its value must fit.
     pub async fn create_item(&self, draft: &ItemDraft) -> ServiceResult<Item> {
         let name = validate_name(&draft.name)?;
+        validate_description(&draft.description)?;
         let mut tx = self.begin_write().await?;
         let extra = extra_for_new_record(&mut tx, EntityType::Item, &draft.extra).await?;
         let id = sqlx::query(
@@ -50,18 +52,38 @@ impl Service {
         fetch_item(&mut *self.pool.acquire().await?, id).await
     }
 
-    /// All items, archived ones included, oldest first.
-    pub async fn list_items(&self) -> ServiceResult<Vec<Item>> {
-        let rows = sqlx::query(select_items!("ORDER BY id"))
-            .fetch_all(&self.pool)
+    /// Items the filter lets through, oldest first.
+    pub async fn list_items(
+        &self,
+        archived: ArchivedFilter,
+        page: PageRequest,
+    ) -> ServiceResult<Page<Item>> {
+        let (lowest, highest) = archived_range(archived);
+        // One snapshot for both reads, so the total agrees with the rows.
+        let mut tx = self.pool.begin().await?;
+        let total = sqlx::query_scalar("SELECT COUNT(*) FROM items WHERE archived BETWEEN ? AND ?")
+            .bind(lowest)
+            .bind(highest)
+            .fetch_one(&mut *tx)
             .await?;
-        Ok(rows.iter().map(item_from_row).collect::<Result<_, _>>()?)
+        let rows = sqlx::query(select_items!(
+            "WHERE archived BETWEEN ? AND ? ORDER BY id LIMIT ? OFFSET ?"
+        ))
+        .bind(lowest)
+        .bind(highest)
+        .bind(page.limit())
+        .bind(page.offset())
+        .fetch_all(&mut *tx)
+        .await?;
+        let items = rows.iter().map(item_from_row).collect::<Result<_, _>>()?;
+        Ok(page.answer(items, total))
     }
 
     /// Replaces every writable field, the quantity included. `extra` is checked as on create,
     /// but no default is filled in.
     pub async fn update_item(&self, id: ItemId, draft: &ItemDraft) -> ServiceResult<Item> {
         let name = validate_name(&draft.name)?;
+        validate_description(&draft.description)?;
         let mut tx = self.begin_write().await?;
         require(&mut tx, Entity::Item, id.0).await?;
         check_record_extra(&mut tx, EntityType::Item, &draft.extra).await?;
@@ -133,6 +155,15 @@ impl Service {
         }
         tx.commit().await?;
         Ok(item)
+    }
+}
+
+/// The lowest and highest `archived` column value the filter lets through.
+pub(super) fn archived_range(filter: ArchivedFilter) -> (bool, bool) {
+    match filter {
+        ArchivedFilter::Exclude => (false, false),
+        ArchivedFilter::Include => (false, true),
+        ArchivedFilter::Only => (true, true),
     }
 }
 

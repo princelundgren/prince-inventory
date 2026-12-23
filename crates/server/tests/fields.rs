@@ -2,8 +2,9 @@ mod common;
 
 use common::{define, service};
 use prince_inventory_core::{
-    EntityType, FieldDeleteMode, FieldDraft, FieldKey, FieldPreset, FieldType, ItemDraft, ItemId,
-    LocationDraft, LocationId, MAX_FIELDS_PER_ENTITY, ValidationError,
+    ArchivedFilter, EntityType, FieldDeleteMode, FieldDraft, FieldKey, FieldPreset, FieldType,
+    ItemDraft, ItemId, LocationDraft, LocationId, MAX_FIELDS_PER_ENTITY, PageRequest,
+    ValidationError,
 };
 use prince_inventory_server::service::{Service, ServiceError};
 use serde_json::{Map, Value, json};
@@ -244,8 +245,22 @@ async fn record_writes_refuse_unknown_keys_and_unfit_values() {
         }
     }
 
-    assert_eq!(service.list_items().await.unwrap(), [item]);
-    assert_eq!(service.list_locations().await.unwrap(), [location]);
+    assert_eq!(
+        service
+            .list_items(ArchivedFilter::Include, PageRequest::default())
+            .await
+            .unwrap()
+            .items,
+        [item]
+    );
+    assert_eq!(
+        service
+            .list_locations(PageRequest::default())
+            .await
+            .unwrap()
+            .items,
+        [location]
+    );
 }
 
 async fn item_with(service: &Service, values: Value, archived: bool) -> ItemId {
@@ -399,8 +414,16 @@ async fn deleting_a_used_field_takes_an_explicit_discard() {
     let archived = item_with(&service, json!({"note": "z"}), true).await;
     let unused = item_with(&service, json!({"kept": "y"}), false).await;
     let place = location_with(&service, json!({"note": "x", "kept": "y"})).await;
-    let items = service.list_items().await.unwrap();
-    let locations = service.list_locations().await.unwrap();
+    let items = service
+        .list_items(ArchivedFilter::Include, PageRequest::default())
+        .await
+        .unwrap()
+        .items;
+    let locations = service
+        .list_locations(PageRequest::default())
+        .await
+        .unwrap()
+        .items;
     std::thread::sleep(std::time::Duration::from_millis(5));
 
     for (entity, holders) in [(EntityType::Item, 2), (EntityType::Location, 1)] {
@@ -413,8 +436,22 @@ async fn deleting_a_used_field_takes_an_explicit_discard() {
             Err(ServiceError::FieldHasValues { count, .. }) if count == holders
         ));
     }
-    assert_eq!(service.list_items().await.unwrap(), items);
-    assert_eq!(service.list_locations().await.unwrap(), locations);
+    assert_eq!(
+        service
+            .list_items(ArchivedFilter::Include, PageRequest::default())
+            .await
+            .unwrap()
+            .items,
+        items
+    );
+    assert_eq!(
+        service
+            .list_locations(PageRequest::default())
+            .await
+            .unwrap()
+            .items,
+        locations
+    );
     assert_eq!(keys(&service, EntityType::Item).await, ["kept", "note"]);
 
     let discarded = service
@@ -429,10 +466,21 @@ async fn deleting_a_used_field_takes_an_explicit_discard() {
     let after = service.get_location(place).await.unwrap();
     assert_eq!(after.extra, extra(json!({"kept": "y"})));
     assert!(after.updated_at > locations[0].updated_at);
-    assert_eq!(service.list_items().await.unwrap(), items);
+    assert_eq!(
+        service
+            .list_items(ArchivedFilter::Include, PageRequest::default())
+            .await
+            .unwrap()
+            .items,
+        items
+    );
     assert_eq!(keys(&service, EntityType::Location).await, ["kept"]);
     assert_eq!(keys(&service, EntityType::Item).await, ["kept", "note"]);
-    let locations = service.list_locations().await.unwrap();
+    let locations = service
+        .list_locations(PageRequest::default())
+        .await
+        .unwrap()
+        .items;
 
     define(&service, EntityType::Location, "note", FieldType::Text).await;
     let discarded = service
@@ -453,7 +501,14 @@ async fn deleting_a_used_field_takes_an_explicit_discard() {
         assert!(after.updated_at > before.updated_at);
     }
     assert_eq!(service.get_item(unused).await.unwrap(), items[2]);
-    assert_eq!(service.list_locations().await.unwrap(), locations);
+    assert_eq!(
+        service
+            .list_locations(PageRequest::default())
+            .await
+            .unwrap()
+            .items,
+        locations
+    );
     assert_eq!(keys(&service, EntityType::Item).await, ["kept"]);
     assert_eq!(keys(&service, EntityType::Location).await, ["kept", "note"]);
 }
@@ -464,7 +519,15 @@ async fn search_forgets_discarded_values() {
     // A leading digit must still work as a JSON path.
     define(&service, EntityType::Item, "2nd_maker", FieldType::Text).await;
     let id = item_with(&service, json!({"2nd_maker": "Hakko"}), false).await;
-    assert_eq!(service.search_items("hakko").await.unwrap().len(), 1);
+    assert_eq!(
+        service
+            .search_items("hakko", ArchivedFilter::Include, PageRequest::default())
+            .await
+            .unwrap()
+            .items
+            .len(),
+        1
+    );
 
     service
         .delete_field(
@@ -475,8 +538,23 @@ async fn search_forgets_discarded_values() {
         .await
         .unwrap();
 
-    assert!(service.search_items("hakko").await.unwrap().is_empty());
-    assert_eq!(service.search_items("thing").await.unwrap()[0].id, id);
+    assert!(
+        service
+            .search_items("hakko", ArchivedFilter::Include, PageRequest::default())
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
+    assert_eq!(
+        service
+            .search_items("thing", ArchivedFilter::Include, PageRequest::default())
+            .await
+            .unwrap()
+            .items[0]
+            .id,
+        id
+    );
 }
 
 #[tokio::test]

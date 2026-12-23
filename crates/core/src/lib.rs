@@ -1,6 +1,7 @@
 mod attachment;
 mod field;
 mod inventory;
+mod page;
 mod preset;
 
 use serde::{Deserialize, Serialize};
@@ -9,10 +10,13 @@ use thiserror::Error;
 pub use attachment::*;
 pub use field::*;
 pub use inventory::*;
+pub use page::*;
 pub use preset::*;
 
 pub const MAX_FIELD_KEY_LEN: usize = 64;
 pub const MAX_NAME_LEN: usize = 256;
+/// The longest item or location description, in characters.
+pub const MAX_DESCRIPTION_LEN: usize = 16384;
 pub const MAX_SEARCH_QUERY_LEN: usize = 256;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,10 +54,16 @@ pub enum ValidationError {
     EmptyName,
     #[error("name exceeds maximum length of {max} characters (got {actual})")]
     NameTooLong { max: usize, actual: usize },
+    #[error("description exceeds maximum length of {max} characters (got {actual})")]
+    DescriptionTooLong { max: usize, actual: usize },
     #[error("quantity cannot be negative (got {0})")]
     NegativeQuantity(i64),
     #[error("search query exceeds maximum length of {max} characters (got {actual})")]
     SearchQueryTooLong { max: usize, actual: usize },
+    #[error("limit must be from 1 to {max} (got {0})", max = MAX_PAGE_LIMIT)]
+    PageLimit(i64),
+    #[error("offset cannot be negative (got {0})")]
+    NegativeOffset(i64),
     #[error("digest must be a SHA-256 digest in lowercase hex")]
     InvalidDigest,
     #[error(
@@ -146,6 +156,18 @@ pub fn validate_name(raw: &str) -> Result<String, ValidationError> {
         });
     }
     Ok(trimmed.to_owned())
+}
+
+/// Fails if `raw` is longer than [`MAX_DESCRIPTION_LEN`] characters.
+pub fn validate_description(raw: &str) -> Result<(), ValidationError> {
+    let actual = raw.chars().count();
+    if actual > MAX_DESCRIPTION_LEN {
+        return Err(ValidationError::DescriptionTooLong {
+            max: MAX_DESCRIPTION_LEN,
+            actual,
+        });
+    }
+    Ok(())
 }
 
 #[cfg(test)]
