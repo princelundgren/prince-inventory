@@ -1,5 +1,5 @@
 use prince_inventory_core::{
-    EntityType, FieldDefinition, FieldDeleteMode, FieldDraft, FieldKey, FieldType,
+    EntityType, FieldDefinition, FieldDeleteMode, FieldDraft, FieldKey, FieldPreset, FieldType,
     MAX_FIELDS_PER_ENTITY, ValidationError, check_extra,
 };
 use serde_json::{Map, Value};
@@ -57,6 +57,36 @@ impl Service {
     /// The entity type's fields by `sort_order`, then key.
     pub async fn list_fields(&self, entity: EntityType) -> ServiceResult<Vec<FieldDefinition>> {
         fetch_fields(&mut *self.pool.acquire().await?, entity).await
+    }
+
+    /// Adds the preset's item fields after the existing ones and returns them. All are added or
+    /// none: a key that already exists is a conflict, and a preset that would pass the field limit is
+    /// refused.
+    pub async fn apply_field_preset(
+        &self,
+        preset: FieldPreset,
+    ) -> ServiceResult<Vec<FieldDefinition>> {
+        let mut fields = preset.fields();
+        let mut tx = self.begin_write().await?;
+        let existing = fetch_fields(&mut tx, EntityType::Item).await?;
+        if existing.len() + fields.len() > MAX_FIELDS_PER_ENTITY {
+            return Err(ValidationError::TooManyFields.into());
+        }
+        let after_last = existing
+            .last()
+            .map_or(0, |last| last.field.sort_order.saturating_add(1));
+        for definition in &mut fields {
+            definition.field.sort_order = after_last.saturating_add(definition.field.sort_order);
+            insert_field(
+                &mut tx,
+                definition.entity_type,
+                &definition.key,
+                &definition.field,
+            )
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(fields)
     }
 
     /// Replaces every writable part of the field, and is refused unless every value records hold

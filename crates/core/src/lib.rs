@@ -1,6 +1,7 @@
 mod attachment;
 mod field;
 mod inventory;
+mod preset;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -8,6 +9,7 @@ use thiserror::Error;
 pub use attachment::*;
 pub use field::*;
 pub use inventory::*;
+pub use preset::*;
 
 pub const MAX_FIELD_KEY_LEN: usize = 64;
 pub const MAX_NAME_LEN: usize = 256;

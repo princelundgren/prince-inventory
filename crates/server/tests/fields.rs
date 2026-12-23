@@ -2,8 +2,8 @@ mod common;
 
 use common::{define, service};
 use prince_inventory_core::{
-    EntityType, FieldDeleteMode, FieldDraft, FieldKey, FieldType, ItemDraft, ItemId, LocationDraft,
-    LocationId, MAX_FIELDS_PER_ENTITY, ValidationError,
+    EntityType, FieldDeleteMode, FieldDraft, FieldKey, FieldPreset, FieldType, ItemDraft, ItemId,
+    LocationDraft, LocationId, MAX_FIELDS_PER_ENTITY, ValidationError,
 };
 use prince_inventory_server::service::{Service, ServiceError};
 use serde_json::{Map, Value, json};
@@ -496,4 +496,134 @@ async fn unused_fields_delete_and_missing_ones_are_reported() {
     assert_eq!(delete(EntityType::Item).await.unwrap(), 0);
     let again = delete(EntityType::Item).await;
     assert!(matches!(again, Err(ServiceError::FieldNotFound { .. })));
+}
+
+#[tokio::test]
+async fn all_presets_apply_together_after_the_existing_fields() {
+    use FieldType::{Boolean, Choice, Date, Float, Integer, Text, Url};
+    let (service, _dir) = service().await;
+    let mut own = FieldDraft::new("Own", Text);
+    own.sort_order = 7;
+    service
+        .create_field(EntityType::Item, &key("own"), &own)
+        .await
+        .unwrap();
+
+    let mut added = Vec::new();
+    for preset in [
+        FieldPreset::Purchases,
+        FieldPreset::Hardware,
+        FieldPreset::Consumables,
+    ] {
+        added.extend(service.apply_field_preset(preset).await.unwrap());
+    }
+
+    let listed = service.list_fields(EntityType::Item).await.unwrap();
+    assert_eq!(listed[1..], added[..]);
+    let sort_orders: Vec<i64> = listed.iter().map(|field| field.field.sort_order).collect();
+    assert_eq!(sort_orders, (7..24).collect::<Vec<_>>());
+    let typed: Vec<_> = added
+        .iter()
+        .map(|field| (field.key.as_str(), field.field.field_type))
+        .collect();
+    assert_eq!(
+        typed,
+        [
+            ("purchase_date", Date),
+            ("purchase_price", Float),
+            ("vendor", Text),
+            ("order_number", Text),
+            ("purchase_url", Url),
+            ("warranty_until", Date),
+            ("manufacturer", Text),
+            ("model", Text),
+            ("serial_number", Text),
+            ("architecture", Choice),
+            ("memory", Float),
+            ("connectivity", Choice),
+            ("expiry_date", Date),
+            ("opened", Boolean),
+            ("pack_size", Integer),
+            ("minimum_quantity", Integer),
+        ]
+    );
+    let memory = service.get_field(EntityType::Item, &key("memory")).await;
+    assert_eq!(memory.unwrap().field.unit.as_deref(), Some("GB"));
+    let item = item_with(
+        &service,
+        json!({"architecture": "arm64", "memory": 8, "connectivity": ["Wi-Fi", "LoRa"]}),
+        false,
+    )
+    .await;
+    assert_eq!(service.get_item(item).await.unwrap().extra.len(), 3);
+    assert!(keys(&service, EntityType::Location).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_preset_starts_at_sort_order_zero_without_existing_fields() {
+    let (service, _dir) = service().await;
+
+    let added = service
+        .apply_field_preset(FieldPreset::Consumables)
+        .await
+        .unwrap();
+
+    assert_eq!(added, FieldPreset::Consumables.fields());
+    assert_eq!(service.list_fields(EntityType::Item).await.unwrap(), added);
+}
+
+#[tokio::test]
+async fn a_preset_with_a_taken_key_adds_nothing() {
+    let (service, _dir) = service().await;
+    // The last of the preset's keys, so earlier inserts have to be rolled back.
+    define(
+        &service,
+        EntityType::Item,
+        "warranty_until",
+        FieldType::Text,
+    )
+    .await;
+
+    let result = service.apply_field_preset(FieldPreset::Purchases).await;
+
+    assert!(
+        matches!(&result, Err(ServiceError::Conflict(message)) if message.contains("warranty_until")),
+        "{result:?}"
+    );
+    assert_eq!(keys(&service, EntityType::Item).await, ["warranty_until"]);
+}
+
+#[tokio::test]
+async fn a_preset_must_fit_under_the_field_limit() {
+    let (service, _dir) = service().await;
+    let size = FieldPreset::Consumables.fields().len();
+    for n in 0..=MAX_FIELDS_PER_ENTITY - size {
+        define(
+            &service,
+            EntityType::Item,
+            &format!("f{n}"),
+            FieldType::Text,
+        )
+        .await;
+    }
+
+    let over = service.apply_field_preset(FieldPreset::Consumables).await;
+
+    assert!(matches!(
+        over,
+        Err(ServiceError::Validation(ValidationError::TooManyFields))
+    ));
+    let mode = FieldDeleteMode::RefuseIfUsed;
+    service
+        .delete_field(EntityType::Item, &key("f0"), mode)
+        .await
+        .unwrap();
+    service
+        .apply_field_preset(FieldPreset::Consumables)
+        .await
+        .unwrap();
+    assert_eq!(
+        keys(&service, EntityType::Item).await.len(),
+        MAX_FIELDS_PER_ENTITY
+    );
 }
