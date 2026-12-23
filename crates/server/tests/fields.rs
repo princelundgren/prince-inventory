@@ -247,3 +247,143 @@ async fn record_writes_refuse_unknown_keys_and_unfit_values() {
     assert_eq!(service.list_items().await.unwrap(), [item]);
     assert_eq!(service.list_locations().await.unwrap(), [location]);
 }
+
+async fn item_with(service: &Service, values: Value, archived: bool) -> ItemId {
+    let mut draft = ItemDraft::new("thing");
+    draft.extra = extra(values);
+    draft.archived = archived;
+    service.create_item(&draft).await.unwrap().id
+}
+
+async fn location_with(service: &Service, values: Value) -> LocationId {
+    let mut draft = LocationDraft::new("place");
+    draft.extra = extra(values);
+    service.create_location(&draft).await.unwrap().id
+}
+
+fn choices(names: &[&str]) -> FieldDraft {
+    let mut draft = FieldDraft::new("Radio", FieldType::Choice);
+    draft.choices = names.iter().map(|&name| name.to_owned()).collect();
+    draft.multi_choice = true;
+    draft
+}
+
+#[tokio::test]
+async fn a_field_changes_when_every_stored_value_still_fits() {
+    let (service, _dir) = service().await;
+    define(&service, EntityType::Item, "size", FieldType::Integer).await;
+    define(&service, EntityType::Item, "spare", FieldType::Integer).await;
+    service
+        .create_field(EntityType::Item, &key("radio"), &choices(&["a", "b"]))
+        .await
+        .unwrap();
+    let id = item_with(&service, json!({"size": 3, "radio": ["a"]}), false).await;
+    let before = service.get_item(id).await.unwrap();
+
+    for (name, draft) in [
+        ("size", FieldDraft::new("Size in mm", FieldType::Float)),
+        ("radio", choices(&["a", "c"])),
+        ("spare", FieldDraft::new("Spare", FieldType::Date)),
+    ] {
+        let updated = service
+            .update_field(EntityType::Item, &key(name), &draft)
+            .await
+            .unwrap();
+
+        assert_eq!(updated.field, draft);
+        let read = service.get_field(EntityType::Item, &key(name)).await;
+        assert_eq!(read.unwrap(), updated);
+    }
+    assert_eq!(service.get_item(id).await.unwrap(), before);
+    let missing = service
+        .update_field(
+            EntityType::Location,
+            &key("size"),
+            &FieldDraft::new("Size", FieldType::Float),
+        )
+        .await;
+    assert!(matches!(missing, Err(ServiceError::FieldNotFound { .. })));
+}
+
+#[tokio::test]
+async fn an_update_stores_every_part_as_validated_and_only_for_its_entity() {
+    let (service, _dir) = service().await;
+    for entity in [EntityType::Item, EntityType::Location] {
+        define(&service, entity, "size", FieldType::Integer).await;
+    }
+    let other = service
+        .get_field(EntityType::Location, &key("size"))
+        .await
+        .unwrap();
+    let mut draft = FieldDraft::new(" Size ", FieldType::Float);
+    draft.unit = Some(" mm ".to_owned());
+    draft.default_value = Some(json!(2.5));
+    draft.sort_order = 4;
+
+    let updated = service
+        .update_field(EntityType::Item, &key("size"), &draft)
+        .await
+        .unwrap();
+
+    assert_eq!(updated.field, draft.validate().unwrap());
+    let read = service.get_field(EntityType::Location, &key("size")).await;
+    assert_eq!(read.unwrap(), other);
+    let mut radio = choices(&[" Wi-Fi "]);
+    radio.sort_order = 5;
+    let updated = service
+        .update_field(EntityType::Item, &key("size"), &radio)
+        .await
+        .unwrap();
+    assert_eq!(updated.field, radio.validate().unwrap());
+    draft.default_value = Some(json!("x"));
+    let invalid = service
+        .update_field(EntityType::Item, &key("size"), &draft)
+        .await;
+    assert!(matches!(invalid, Err(ServiceError::Validation(_))));
+}
+
+#[tokio::test]
+async fn a_change_that_strands_values_is_refused_with_their_count() {
+    let (service, _dir) = service().await;
+    for entity in [EntityType::Item, EntityType::Location] {
+        service
+            .create_field(entity, &key("radio"), &choices(&["a", "b"]))
+            .await
+            .unwrap();
+    }
+    define(&service, EntityType::Location, "size", FieldType::Float).await;
+    item_with(&service, json!({"radio": ["a", "b"]}), false).await;
+    item_with(&service, json!({"radio": ["b"]}), true).await;
+    item_with(&service, json!({"radio": ["a"]}), false).await;
+    item_with(&service, json!({}), false).await;
+    location_with(&service, json!({"radio": ["b"], "size": 2.5})).await;
+    location_with(&service, json!({"size": 2})).await;
+    let fields = service.list_fields(EntityType::Item).await.unwrap();
+
+    for (entity, name, draft, unfit) in [
+        (EntityType::Item, "radio", choices(&["a"]), 2),
+        (
+            EntityType::Item,
+            "radio",
+            FieldDraft::new("Radio", FieldType::Text),
+            3,
+        ),
+        (
+            EntityType::Location,
+            "size",
+            FieldDraft::new("Size", FieldType::Integer),
+            1,
+        ),
+    ] {
+        let result = service.update_field(entity, &key(name), &draft).await;
+
+        assert!(
+            matches!(
+                result,
+                Err(ServiceError::IncompatibleValues { count, .. }) if count == unfit
+            ),
+            "{result:?}"
+        );
+    }
+    assert_eq!(service.list_fields(EntityType::Item).await.unwrap(), fields);
+}
