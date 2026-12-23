@@ -18,6 +18,7 @@ fn blobs(dir: &TempDir) -> Vec<String> {
     let mut names: Vec<String> = fs::read_dir(dir.path().join("attachments"))
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name != ".lock")
         .collect();
     names.sort();
     names
@@ -312,4 +313,179 @@ async fn lists_only_the_attachments_of_an_existing_target() {
             .await,
         Err(ServiceError::NotFound { .. })
     ));
+}
+
+#[tokio::test]
+async fn one_service_at_a_time_holds_the_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = db::connect_sqlite("sqlite::memory:").await.unwrap();
+    let attachments = dir.path().join("attachments");
+    let first = Service::open(pool.clone(), &attachments).unwrap();
+    let clone = first.clone();
+
+    let second = Service::open(pool.clone(), &attachments);
+
+    assert!(matches!(second, Err(ServiceError::DirectoryInUse(_))));
+    drop(first);
+    assert!(Service::open(pool.clone(), &attachments).is_err());
+    drop(clone);
+    Service::open(pool, &attachments).unwrap();
+}
+
+#[tokio::test]
+async fn a_directory_that_cannot_be_opened_is_named_with_the_cause() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = db::connect_sqlite("sqlite::memory:").await.unwrap();
+    let in_the_way = dir.path().join("attachments");
+    fs::write(&in_the_way, "a file").unwrap();
+
+    let message = Service::open(pool, &in_the_way).unwrap_err().to_string();
+
+    let cause = fs::create_dir(&in_the_way).unwrap_err().to_string();
+    assert!(message.contains(in_the_way.to_str().unwrap()), "{message}");
+    assert!(message.contains(&cause), "{message}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_directory_and_its_lock_are_created_for_their_owner_only() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (_service, dir) = service().await;
+
+    for (path, mode) in [("attachments", 0o700), ("attachments/.lock", 0o600)] {
+        let made = fs::metadata(dir.path().join(path)).unwrap();
+        assert_eq!(made.permissions().mode() & 0o777, mode, "{path}");
+    }
+}
+
+async fn migrated_pool() -> sqlx::SqlitePool {
+    let pool = db::connect_sqlite("sqlite::memory:").await.unwrap();
+    db::migrate(&pool).await.unwrap();
+    pool
+}
+
+async fn pending(pool: &sqlx::SqlitePool) -> Vec<String> {
+    sqlx::query_scalar("SELECT sha256 FROM pending_blobs")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_failed_attach_keeps_a_file_this_database_did_not_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = migrated_pool().await;
+    let service = Service::open(pool.clone(), dir.path().join("attachments")).unwrap();
+    fs::write(dir.path().join("attachments").join(ABC_SHA256), "abc").unwrap();
+
+    let nowhere = AttachmentTarget::Item(ItemId(99));
+    let result = service
+        .attach(nowhere, "a", "text/plain", b"abc".to_vec())
+        .await;
+
+    assert!(result.is_err());
+    assert_eq!(blobs(&dir), [ABC_SHA256]);
+    assert!(pending(&pool).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_file_that_cannot_be_unlinked_stays_pending() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = migrated_pool().await;
+    let attachments = dir.path().join("attachments");
+    let service = Service::open(pool.clone(), &attachments).unwrap();
+    let target = item(&service).await;
+    let id = attach(&service, target, "abc").await;
+    assert!(pending(&pool).await.is_empty());
+    // A directory where the file was cannot be unlinked as one, on any platform.
+    let blob = attachments.join(ABC_SHA256);
+    fs::remove_file(&blob).unwrap();
+    fs::create_dir(&blob).unwrap();
+
+    service.delete_attachment(id).await.unwrap();
+
+    assert_eq!(pending(&pool).await, [ABC_SHA256]);
+    fs::remove_dir(&blob).unwrap();
+    fs::write(&blob, "abc").unwrap();
+    service.sweep_attachments().await.unwrap();
+    assert!(blobs(&dir).is_empty());
+    assert!(pending(&pool).await.is_empty());
+}
+
+/// Puts a file of each name in the attachments directory.
+fn plant(dir: &TempDir, names: &[&str]) {
+    for name in names {
+        fs::write(dir.path().join("attachments").join(name), "planted").unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_sweep_removes_temporary_files_and_leaves_every_other_file() {
+    let (service, dir) = service().await;
+    let unknown = "0".repeat(64);
+    let digest_named_directory = "1".repeat(64);
+    fs::create_dir(dir.path().join("attachments").join(&digest_named_directory)).unwrap();
+    let kept = [
+        ".tmpAb12Cd",
+        ".upload-notes",
+        "notes.tmp",
+        "notes.txt",
+        &unknown,
+    ];
+    plant(&dir, &kept);
+    plant(&dir, &[".upload-Ab12Cd.tmp"]);
+
+    service.sweep_attachments().await.unwrap();
+
+    let mut kept: Vec<String> = kept.map(str::to_owned).to_vec();
+    kept.push(digest_named_directory);
+    kept.sort();
+    assert_eq!(blobs(&dir), kept);
+}
+
+#[tokio::test]
+async fn a_sweep_by_another_database_removes_none_of_the_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let attachments = dir.path().join("attachments");
+    let first = Service::open(migrated_pool().await, &attachments).unwrap();
+    let target = item(&first).await;
+    attach(&first, target, "abc").await;
+    attach(&first, target, "only in the first").await;
+    let files = blobs(&dir);
+    drop(first);
+
+    let other = Service::open(migrated_pool().await, &attachments).unwrap();
+    let target = item(&other).await;
+    attach(&other, target, "only in the other").await;
+    other.sweep_attachments().await.unwrap();
+
+    let after = blobs(&dir);
+    assert!(files.iter().all(|file| after.contains(file)), "{after:?}");
+}
+
+#[tokio::test]
+async fn a_sweep_by_an_older_copy_of_the_database_removes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let attachments = dir.path().join("attachments");
+    let url = |name: &str| format!("sqlite://{}", dir.path().join(name).display());
+    let pool = db::connect_sqlite(&url("current.db")).await.unwrap();
+    db::migrate(&pool).await.unwrap();
+    let service = Service::open(pool.clone(), &attachments).unwrap();
+    let target = item(&service).await;
+    attach(&service, target, "before the copy").await;
+    sqlx::query("VACUUM INTO ?")
+        .bind(dir.path().join("older.db").to_str().unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+    attach(&service, target, "after the copy").await;
+    let files = blobs(&dir);
+    drop(service);
+
+    let older = db::connect_sqlite(&url("older.db")).await.unwrap();
+    let older = Service::open(older, &attachments).unwrap();
+    older.sweep_attachments().await.unwrap();
+
+    assert_eq!(blobs(&dir), files);
 }

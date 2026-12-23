@@ -79,6 +79,13 @@ pub enum ServiceError {
     InsufficientQuantity { available: i64, delta: i64 },
     #[error("cannot adjust quantity {available} by {delta}: the result is too large")]
     QuantityOverflow { available: i64, delta: i64 },
+    #[error("the attachments directory {} is in use by another process", .0.display())]
+    DirectoryInUse(PathBuf),
+    #[error("cannot open the attachments directory {}: {source}", dir.display())]
+    AttachmentsDirectory {
+        dir: PathBuf,
+        source: std::io::Error,
+    },
     #[error("database operation failed")]
     Database(#[from] SqlxError),
     #[error("attachment storage failed")]
@@ -95,7 +102,7 @@ pub type ServiceResult<T> = Result<T, ServiceError>;
 
 /// Inventory operations on a migrated database and a directory of attachment files.
 ///
-/// Only one service, or a clone of it, may use a directory at a time.
+/// A service and its clones hold the directory alone, until the last of them is dropped.
 #[derive(Debug, Clone)]
 pub struct Service {
     pool: SqlitePool,
@@ -103,10 +110,15 @@ pub struct Service {
 }
 
 impl Service {
-    /// Creates the attachment directory if it is missing.
+    /// Creates the attachment directory if it is missing, and fails with
+    /// [`ServiceError::DirectoryInUse`] while another process or service holds it.
     pub fn open(pool: SqlitePool, attachments_dir: impl Into<PathBuf>) -> ServiceResult<Self> {
-        let blobs = BlobStore::open(attachments_dir.into())?;
-        Ok(Self { pool, blobs })
+        let dir = attachments_dir.into();
+        match BlobStore::open(dir.clone()) {
+            Ok(Some(blobs)) => Ok(Self { pool, blobs }),
+            Ok(None) => Err(ServiceError::DirectoryInUse(dir)),
+            Err(source) => Err(ServiceError::AttachmentsDirectory { dir, source }),
+        }
     }
 
     /// Fails unless the database answers.

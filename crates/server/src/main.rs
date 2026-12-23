@@ -1,4 +1,5 @@
 use std::net::SocketAddr;
+use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 use prince_inventory_server::service::Service;
@@ -25,6 +26,14 @@ struct Args {
         default_value = "sqlite://prince-inventory.db"
     )]
     database_url: String,
+
+    /// Where attachment files are kept; one server at a time can use it.
+    #[arg(
+        long,
+        env = "PRINCE_INVENTORY_ATTACHMENTS_DIR",
+        default_value = "attachments"
+    )]
+    attachments_dir: PathBuf,
 }
 
 #[derive(Debug, Subcommand)]
@@ -49,7 +58,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let pool = db::connect_sqlite(&args.database_url).await?;
     db::migrate(&pool).await?;
-    let service = Service::open(pool.clone(), "attachments")?;
+    let service = Service::open(pool.clone(), args.attachments_dir)
+        // `main` would print the error's Debug form.
+        .map_err(|error| error.to_string())?;
+    service.sweep_attachments().await?;
     let listener = TcpListener::bind(args.bind).await?;
     let local_addr = listener.local_addr()?;
     tracing::info!(%local_addr, "prince-inventory server listening");

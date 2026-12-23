@@ -97,6 +97,9 @@ impl From<ServiceError> for ApiError {
             E::InsufficientQuantity { .. } => (StatusCode::CONFLICT, "insufficient_quantity"),
             E::QuantityOverflow { .. } => (StatusCode::CONFLICT, "quantity_overflow"),
             E::Database(cause) => return Self::internal(cause),
+            E::DirectoryInUse(_) | E::AttachmentsDirectory { .. } => {
+                return Self::internal(&error);
+            }
             E::Storage(cause) => return Self::internal(cause),
         };
         Self::new(status, code, error.to_string())
