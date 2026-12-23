@@ -7,6 +7,7 @@ mod health;
 mod items;
 mod locations;
 mod problem;
+mod search;
 mod tags;
 
 use axum::extract::DefaultBodyLimit;
@@ -69,6 +70,7 @@ fn documented_routes() -> OpenApiRouter<Service> {
             fields::update_field,
             fields::delete_field
         ))
+        .routes(routes!(search::search_items))
         .routes(routes!(tags::list_tags, tags::create_tag))
         .routes(routes!(tags::get_tag, tags::rename_tag, tags::delete_tag))
         .routes(routes!(tags::list_item_tags))

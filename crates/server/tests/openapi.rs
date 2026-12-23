@@ -49,6 +49,7 @@ fn openapi_prints_every_route_and_creates_no_files() {
         "post /api/v1/fields/{entity_type}/{key}",
         "put /api/v1/fields/{entity_type}/{key}",
         "delete /api/v1/fields/{entity_type}/{key}",
+        "get /api/v1/search",
         "get /api/v1/tags",
         "post /api/v1/tags",
         "get /api/v1/tags/{id}",
