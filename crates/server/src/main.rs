@@ -1,11 +1,15 @@
+use std::io::{BufRead, IsTerminal};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
-use prince_inventory_server::service::Service;
+use prince_inventory_server::service::{self, Service};
 use prince_inventory_server::{DEFAULT_MAX_UPLOAD_BYTES, build_router, db, openapi_document};
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
+
+/// Read from the environment only: an option would show the password in process lists.
+const ADMIN_PASSWORD_VARIABLE: &str = "PRINCE_INVENTORY_ADMIN_PASSWORD";
 
 #[derive(Debug, Parser)]
 #[command(
@@ -22,6 +26,7 @@ struct Args {
 
     #[arg(
         long,
+        global = true,
         env = "PRINCE_INVENTORY_DATABASE_URL",
         default_value = "sqlite://prince-inventory.db"
     )]
@@ -48,14 +53,20 @@ struct Args {
 enum Command {
     /// Print the OpenAPI description of the API and exit, without touching any file.
     Openapi,
+    /// Set a new admin password, read from the terminal or standard input, and end every session.
+    ResetPassword,
 }
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::parse();
-    if let Some(Command::Openapi) = args.command {
-        println!("{}", openapi_document().to_pretty_json()?);
-        return Ok(());
+    match args.command {
+        Some(Command::Openapi) => {
+            println!("{}", openapi_document().to_pretty_json()?);
+            return Ok(());
+        }
+        Some(Command::ResetPassword) => return reset_password(&args.database_url).await,
+        None => {}
     }
 
     tracing_subscriber::fmt()
@@ -70,6 +81,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // `main` would print the error's Debug form.
         .map_err(|error| error.to_string())?;
     service.sweep_attachments().await?;
+    set_password_from_environment(&service).await?;
     let listener = TcpListener::bind(args.bind).await?;
     let local_addr = listener.local_addr()?;
     tracing::info!(%local_addr, "prince-inventory server listening");
@@ -80,6 +92,74 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     pool.close().await;
 
     Ok(())
+}
+
+/// Sets the first password from [`ADMIN_PASSWORD_VARIABLE`]; once one is set, it is ignored.
+async fn set_password_from_environment(service: &Service) -> Result<(), String> {
+    let has_password = service.has_password().await;
+    if has_password.map_err(|error| error.to_string())? {
+        return Ok(());
+    }
+    let Some(value) = std::env::var_os(ADMIN_PASSWORD_VARIABLE) else {
+        return Ok(());
+    };
+    let password = value
+        .to_str()
+        .ok_or_else(|| format!("{ADMIN_PASSWORD_VARIABLE} is not valid UTF-8"))?;
+    service
+        .set_first_password(password)
+        .await
+        .map_err(|error| format!("{ADMIN_PASSWORD_VARIABLE}: {error}"))?;
+    Ok(())
+}
+
+async fn reset_password(database_url: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let pool = db::connect_existing_sqlite(database_url)
+        .await
+        // `main` would print the error's Debug form.
+        .map_err(|error| format!("cannot open the database {database_url}: {error}"))?;
+    db::migrate(&pool).await?;
+    let password = read_new_password()?;
+    let keys = service::reset_password(&pool, &password)
+        .await
+        .map_err(|error| error.to_string())?;
+    pool.close().await;
+
+    println!("The password is reset and every session has ended.");
+    if keys.is_empty() {
+        println!("There are no API keys.");
+    } else {
+        println!("These API keys still work:");
+        for name in keys {
+            println!("  {}", visible(&name));
+        }
+    }
+    Ok(())
+}
+
+/// `name` with what would hide it, or move the cursor, written out, as in `\u{200b}`.
+fn visible(name: &str) -> String {
+    let escaped = name.escape_debug().to_string();
+    escaped.replace("\\'", "'").replace("\\\"", "\"")
+}
+
+/// Asks twice on a terminal; otherwise takes one line, without its line ending.
+fn read_new_password() -> Result<String, Box<dyn std::error::Error>> {
+    let stdin = std::io::stdin();
+    if stdin.is_terminal() {
+        let password = rpassword::prompt_password("New password: ")?;
+        if rpassword::prompt_password("The same again: ")? != password {
+            return Err("the two passwords differ".into());
+        }
+        return Ok(password);
+    }
+    let mut line = String::new();
+    stdin.lock().read_line(&mut line)?;
+    if let Some(rest) = line.strip_suffix('\n') {
+        let length = rest.strip_suffix('\r').unwrap_or(rest).len();
+        line.truncate(length);
+    }
+    Ok(line)
 }
 
 async fn shutdown_signal() {

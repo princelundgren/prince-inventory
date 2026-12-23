@@ -47,6 +47,7 @@ async fn migrations_run_twice_and_create_the_tables() {
     assert_eq!(
         tables,
         [
+            "admin",
             "api_keys",
             "attachments",
             "extra_field_definitions",
@@ -54,6 +55,7 @@ async fn migrations_run_twice_and_create_the_tables() {
             "items",
             "locations",
             "pending_blobs",
+            "sessions",
             "tags",
         ]
     );

@@ -1,5 +1,6 @@
 //! The operations on the inventory, shared by every front end.
 
+mod admin;
 mod attachments;
 mod fields;
 mod items;
@@ -16,6 +17,8 @@ use sqlx::{Error as SqlxError, Transaction};
 use thiserror::Error;
 
 use crate::blob::BlobStore;
+
+pub use admin::reset_password;
 
 /// The kind of record an error is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

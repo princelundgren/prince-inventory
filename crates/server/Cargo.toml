@@ -19,8 +19,10 @@ clap.workspace = true
 http-body.workspace = true
 http-body-util.workspace = true
 mime_guess = { workspace = true, optional = true }
+password-auth.workspace = true
 percent-encoding.workspace = true
 prince-inventory-core = { workspace = true, features = ["openapi"] }
+rpassword.workspace = true
 rust-embed = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
