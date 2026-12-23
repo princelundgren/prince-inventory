@@ -1,9 +1,25 @@
 use prince_inventory_core::{EntityType, FieldDraft, FieldKey, FieldType, ProblemDetails};
 use prince_inventory_server::service::Service;
-use prince_inventory_server::{DEFAULT_MAX_UPLOAD_BYTES, build_router, db};
-use reqwest::Response;
+use prince_inventory_server::{DEFAULT_MAX_UPLOAD_BYTES, ServerOptions, build_router, db};
+use reqwest::{Response, header};
+use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 use tokio::net::TcpListener;
+
+/// A `manage` API key that every database of [`service`] knows, under the name `test suite`.
+#[allow(dead_code)]
+pub const TEST_KEY: &str = "pinv_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+/// An HTTP client that sends [`TEST_KEY`].
+#[allow(dead_code)]
+pub fn http() -> reqwest::Client {
+    let key = format!("Bearer {TEST_KEY}").parse().unwrap();
+    let headers = header::HeaderMap::from_iter([(header::AUTHORIZATION, key)]);
+    reqwest::Client::builder()
+        .default_headers(headers)
+        .build()
+        .unwrap()
+}
 
 /// A service on a file database; the directory is removed when dropped.
 pub async fn service() -> (Service, TempDir) {
@@ -11,6 +27,17 @@ pub async fn service() -> (Service, TempDir) {
     let url = format!("sqlite://{}", dir.path().join("inventory.db").display());
     let pool = db::connect_sqlite(&url).await.unwrap();
     db::migrate(&pool).await.unwrap();
+    let digest: String = Sha256::digest(TEST_KEY)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    sqlx::query(
+        "INSERT INTO api_keys (name, scope, token_hash) VALUES ('test suite', 'manage', ?)",
+    )
+    .bind(digest)
+    .execute(&pool)
+    .await
+    .unwrap();
     let service = Service::open(pool, dir.path().join("attachments")).unwrap();
     (service, dir)
 }
@@ -35,7 +62,8 @@ pub async fn serve_with_upload_limit(max_upload_bytes: u64) -> (String, Service,
     let (service, dir) = service().await;
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}/api/v1", listener.local_addr().unwrap());
-    let router = build_router(service.clone(), max_upload_bytes);
+    let options = ServerOptions { max_upload_bytes };
+    let router = build_router(service.clone(), options);
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
     (base, service, dir)
 }

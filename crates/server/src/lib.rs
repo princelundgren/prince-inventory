@@ -2,6 +2,7 @@ mod api;
 mod blob;
 pub mod db;
 pub mod service;
+pub mod sign_in;
 mod token;
 #[cfg(feature = "embed-web")]
 pub mod web;
@@ -16,9 +17,23 @@ use service::Service;
 /// The default of `max_upload_bytes`, 100 MiB.
 pub const DEFAULT_MAX_UPLOAD_BYTES: u64 = 100 * 1024 * 1024;
 
+/// How [`build_router`] serves a [`Service`].
+pub struct ServerOptions {
+    /// The largest file an upload can have.
+    pub max_upload_bytes: u64,
+}
+
+impl Default for ServerOptions {
+    fn default() -> Self {
+        Self {
+            max_upload_bytes: DEFAULT_MAX_UPLOAD_BYTES,
+        }
+    }
+}
+
 /// The API, and with the `embed-web` feature the web app, served from `service`.
-pub fn build_router(service: Service, max_upload_bytes: u64) -> Router {
-    let router = api::router(service, max_upload_bytes);
+pub fn build_router(service: Service, options: ServerOptions) -> Router {
+    let router = api::router(service, options.max_upload_bytes);
 
     #[cfg(feature = "embed-web")]
     let router = router.fallback(web::static_or_spa);

@@ -4,7 +4,9 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 use prince_inventory_server::service::{self, Service};
-use prince_inventory_server::{DEFAULT_MAX_UPLOAD_BYTES, build_router, db, openapi_document};
+use prince_inventory_server::{
+    DEFAULT_MAX_UPLOAD_BYTES, ServerOptions, build_router, db, openapi_document,
+};
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
@@ -86,7 +88,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let local_addr = listener.local_addr()?;
     tracing::info!(%local_addr, "prince-inventory server listening");
 
-    axum::serve(listener, build_router(service, args.max_upload_bytes))
+    let options = ServerOptions {
+        max_upload_bytes: args.max_upload_bytes,
+    };
+    axum::serve(listener, build_router(service, options))
         .with_graceful_shutdown(shutdown_signal())
         .await?;
     pool.close().await;

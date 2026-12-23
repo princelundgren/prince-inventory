@@ -9,11 +9,11 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::http::{Request, StatusCode, header};
-use common::service;
+use common::{TEST_KEY, service};
 use futures_util::{StreamExt, stream};
 use prince_inventory_core::{AttachmentTarget, ItemDraft, PageRequest};
 use prince_inventory_server::service::Service;
-use prince_inventory_server::{DEFAULT_MAX_UPLOAD_BYTES, build_router};
+use prince_inventory_server::{ServerOptions, build_router};
 use tempfile::TempDir;
 use tokio::sync::oneshot;
 use tokio::time::Instant;
@@ -23,12 +23,13 @@ use tower::ServiceExt;
 async fn router() -> (Router, Service, TempDir) {
     let (service, dir) = service().await;
     service.create_item(&ItemDraft::new("drill")).await.unwrap();
-    let router = build_router(service.clone(), DEFAULT_MAX_UPLOAD_BYTES);
+    let router = build_router(service.clone(), ServerOptions::default());
     (router, service, dir)
 }
 
 fn upload(body: impl Into<Body>) -> Request<Body> {
     Request::post("/api/v1/items/1/attachments?filename=a")
+        .header(header::AUTHORIZATION, format!("Bearer {TEST_KEY}"))
         .body(body.into())
         .unwrap()
 }

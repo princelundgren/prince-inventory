@@ -2,13 +2,13 @@ mod common;
 
 use common::{problem, serve};
 use prince_inventory_core::{Item, LocationDraft, Page};
-use prince_inventory_server::{DEFAULT_MAX_UPLOAD_BYTES, build_router, db, service::Service};
-use reqwest::{Client, header};
+use prince_inventory_server::{ServerOptions, build_router, db, service::Service};
+use reqwest::header;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
 async fn create(base: &str, draft: Value) -> Item {
-    let response = Client::new()
+    let response = common::http()
         .post(format!("{base}/items"))
         .json(&draft)
         .send()
@@ -21,7 +21,7 @@ async fn create(base: &str, draft: Value) -> Item {
 #[tokio::test]
 async fn an_item_is_created_read_adjusted_and_deleted() {
     let (base, _service, _dir) = serve().await;
-    let http = Client::new();
+    let http = common::http();
 
     let created = http
         .post(format!("{base}/items"))
@@ -55,7 +55,7 @@ async fn a_patch_tells_null_from_left_out() {
     let shelf = service.create_location(&shelf).await.unwrap().id;
     let item = create(&base, json!({"name": "saw", "location_id": shelf.0})).await;
     let url = format!("{base}/items/{}", item.id.0);
-    let patch = |body: Value| Client::new().patch(&url).json(&body).send();
+    let patch = |body: Value| common::http().patch(&url).json(&body).send();
 
     let kept = patch(json!({"name": "awl"})).await.unwrap();
     assert_eq!(kept.status(), 200);
@@ -77,7 +77,7 @@ async fn the_list_pages_and_filters() {
     for (name, archived) in [("a", false), ("b", true), ("c", false)] {
         create(&base, json!({"name": name, "archived": archived})).await;
     }
-    let list = |query: &str| Client::new().get(format!("{base}/items?{query}")).send();
+    let list = |query: &str| common::http().get(format!("{base}/items?{query}")).send();
 
     for (query, total, names) in [
         ("", 2, vec!["a", "c"]),
@@ -100,7 +100,7 @@ async fn the_list_pages_and_filters() {
 #[tokio::test]
 async fn each_kind_of_refusal_has_its_status_and_code() {
     let (base, _service, _dir) = serve().await;
-    let http = Client::new();
+    let http = common::http();
     let items = format!("{base}/items");
     let post = |body: String| {
         http.post(&items)
@@ -151,13 +151,13 @@ async fn a_failing_database_is_a_500_that_does_not_say_why() {
     let pool = db::connect_sqlite("sqlite::memory:").await.unwrap();
     let dir = tempfile::tempdir().unwrap();
     let service = Service::open(pool.clone(), dir.path()).unwrap();
-    let router = build_router(service, DEFAULT_MAX_UPLOAD_BYTES);
+    let router = build_router(service, ServerOptions::default());
     pool.close().await;
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/api/v1/items", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, router).await });
 
-    let response = Client::new().get(url).send().await.unwrap();
+    let response = common::http().get(url).send().await.unwrap();
 
     let problem = problem(response, 500, "internal").await;
     assert_eq!(problem.detail, "internal server error");
@@ -166,7 +166,7 @@ async fn a_failing_database_is_a_500_that_does_not_say_why() {
 #[tokio::test]
 async fn a_client_still_sending_a_refused_write_gets_the_refusal() {
     let (base, _service, _dir) = serve().await;
-    let http = Client::new();
+    let http = common::http();
 
     // A reset in place of the answer is a race, so one try proves little.
     for _ in 0..20 {
@@ -193,7 +193,7 @@ async fn a_client_still_sending_a_refused_write_gets_the_refusal() {
 async fn a_write_a_browser_sends_for_another_site_is_refused() {
     let (base, _service, _dir) = serve().await;
     let own = base.strip_suffix("/api/v1").unwrap().to_owned();
-    let http = Client::new();
+    let http = common::http();
     let post = |headers: &[(&str, &str)]| {
         let mut request = http
             .post(format!("{base}/items"))

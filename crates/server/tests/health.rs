@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use prince_inventory_client::{ClientError, InventoryClient};
 use prince_inventory_server::service::Service;
-use prince_inventory_server::{DEFAULT_MAX_UPLOAD_BYTES, build_router, db};
+use prince_inventory_server::{ServerOptions, build_router, db};
 use sqlx::SqlitePool;
 use tokio::net::TcpListener;
 
@@ -21,7 +21,7 @@ impl Drop for TempDbFile {
 fn router(pool: SqlitePool) -> (axum::Router, tempfile::TempDir) {
     let attachments = tempfile::tempdir().unwrap();
     let service = Service::open(pool, attachments.path()).unwrap();
-    (build_router(service, DEFAULT_MAX_UPLOAD_BYTES), attachments)
+    (build_router(service, ServerOptions::default()), attachments)
 }
 
 #[tokio::test]

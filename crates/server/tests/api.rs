@@ -1,13 +1,13 @@
 mod common;
 
 use common::{problem, serve};
-use reqwest::{Client, Method};
+use reqwest::Method;
 
 #[tokio::test]
 async fn an_unknown_api_path_is_a_problem_document() {
     let (base, _service, _dir) = serve().await;
     let root = base.trim_end_matches("/v1");
-    let http = Client::new();
+    let http = common::http();
 
     for url in [
         format!("{base}/nothing"),
@@ -26,7 +26,7 @@ async fn an_unknown_api_path_is_a_problem_document() {
 async fn a_wrong_method_is_a_problem_document_that_names_the_allowed_ones() {
     let (base, _service, _dir) = serve().await;
 
-    let response = Client::new()
+    let response = common::http()
         .delete(format!("{base}/health"))
         .send()
         .await

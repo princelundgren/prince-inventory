@@ -1,0 +1,190 @@
+//! Signing in and first-run setup. Passwords and setup tokens are checked one at a time, a wrong
+//! one holds its turn for a second, and only a few can be waiting.
+
+use std::io;
+use std::sync::Arc;
+use std::time::Duration;
+
+use thiserror::Error;
+use tokio::sync::{Mutex, Semaphore};
+
+use crate::service::{Service, ServiceError};
+use crate::token::{digest, new_token};
+
+const TURN_TIMEOUT: Duration = Duration::from_secs(5);
+const WRONG_GUESS_WAIT: Duration = Duration::from_secs(1);
+/// A wrong guess keeps its turn for a second, so no more than this many get one in [`TURN_TIMEOUT`].
+const PLACES_IN_LINE: usize = 5;
+
+/// Why nobody was signed in.
+#[derive(Debug, Error)]
+pub enum SignInError {
+    #[error("too many sign-ins are waiting; try again shortly")]
+    Busy,
+    #[error("the password is wrong")]
+    WrongPassword,
+    #[error("the setup token is wrong")]
+    WrongSetupToken,
+    #[error("no password is set yet; finish the first-run setup")]
+    SetupRequired,
+    #[error("a password is set already")]
+    AlreadySetUp,
+    #[error(transparent)]
+    Service(#[from] ServiceError),
+}
+
+/// A new token for [`SignIn::new`]: 32 random bytes in lowercase hex.
+pub fn new_setup_token() -> Result<String, getrandom::Error> {
+    new_token()
+}
+
+/// Turns a password, or a setup token and the first password, into a session. Clones share one
+/// turn and one line for it.
+#[derive(Clone)]
+pub struct SignIn {
+    service: Service,
+    setup_token_digest: Option<Arc<str>>,
+    turn: Arc<Mutex<()>>,
+    places: Arc<Semaphore>,
+}
+
+impl SignIn {
+    /// Without a `setup_token`, setup is refused.
+    pub fn new(service: Service, setup_token: Option<String>) -> Self {
+        Self {
+            service,
+            setup_token_digest: setup_token.map(|token| digest(&token).into()),
+            turn: Arc::default(),
+            places: Arc::new(Semaphore::new(PLACES_IN_LINE)),
+        }
+    }
+
+    /// The token of a new session.
+    pub async fn log_in(&self, password: String) -> Result<String, SignInError> {
+        if !self.service.has_password().await? {
+            return Err(SignInError::SetupRequired);
+        }
+        let service = self.service.clone();
+        self.in_turn(async move {
+            let hash = service.verified_password_hash(&password).await?;
+            let hash = hash.ok_or(SignInError::WrongPassword)?;
+            // A reset since the check has ended every session, so it gets none.
+            let session = service.start_session_for(&hash).await?;
+            session.ok_or(SignInError::WrongPassword)
+        })
+        .await
+    }
+
+    /// Sets the first password and returns the token of a new session.
+    pub async fn set_up(&self, token: String, password: String) -> Result<String, SignInError> {
+        if self.service.has_password().await? {
+            return Err(SignInError::AlreadySetUp);
+        }
+        // Digests are compared, so the time taken says nothing about the token.
+        let token_is_right = self.setup_token_digest.as_deref() == Some(digest(&token).as_str());
+        let service = self.service.clone();
+        self.in_turn(async move {
+            // Another setup may have had the turn before this one.
+            if service.has_password().await? {
+                return Err(SignInError::AlreadySetUp);
+            }
+            if !token_is_right {
+                return Err(SignInError::WrongSetupToken);
+            }
+            let hash = service.store_first_password(&password).await?;
+            let hash = hash.ok_or(SignInError::AlreadySetUp)?;
+            // A reset since then has replaced this password, so its setter gets no session.
+            let session = service.start_session_for(&hash).await?;
+            session.ok_or(SignInError::AlreadySetUp)
+        })
+        .await
+    }
+
+    async fn in_turn(
+        &self,
+        attempt: impl Future<Output = Result<String, SignInError>> + Send + 'static,
+    ) -> Result<String, SignInError> {
+        let turn = self.turn.clone();
+        // Taken before spawning, or tasks would pile up for clients that have hung up.
+        let place = self.places.clone().try_acquire_owned();
+        let place = place.map_err(|_| SignInError::Busy)?;
+        // Spawned before the wait, so a caller that hangs up cannot withdraw a queued guess.
+        let task = tokio::spawn(async move {
+            let _place = place;
+            let _turn = tokio::time::timeout(TURN_TIMEOUT, turn.lock_owned())
+                .await
+                .map_err(|_| SignInError::Busy)?;
+            let outcome = attempt.await;
+            if matches!(
+                outcome,
+                Err(SignInError::WrongPassword | SignInError::WrongSetupToken)
+            ) {
+                tokio::time::sleep(WRONG_GUESS_WAIT).await;
+            }
+            outcome
+        });
+        task.await
+            .map_err(|error| ServiceError::from(io::Error::from(error)))?
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use sqlx::SqlitePool;
+    use tokio::time::Instant;
+
+    use super::{PLACES_IN_LINE, SignIn, SignInError};
+    use crate::db;
+    use crate::service::Service;
+
+    // No database call is made: a paused clock would run past its time limits.
+    #[tokio::test(start_paused = true)]
+    async fn a_guess_waits_5_seconds_for_its_turn() {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = SqlitePool::connect_lazy("sqlite::memory:").unwrap();
+        let sign_in = SignIn::new(Service::open(pool, dir.path()).unwrap(), None);
+        let _held = sign_in.turn.lock().await;
+        let started = Instant::now();
+
+        let refused = sign_in.in_turn(async { Ok(String::new()) }).await;
+
+        assert!(matches!(refused, Err(SignInError::Busy)));
+        let waited = started.elapsed();
+        let five_seconds = Duration::from_secs(5)..Duration::from_millis(5100);
+        assert!(five_seconds.contains(&waited), "{waited:?}");
+    }
+
+    // Here, since only here can a test see that a guess has been taken in.
+    #[tokio::test]
+    async fn hanging_up_does_not_skip_the_wait() {
+        let dir = tempfile::tempdir().unwrap();
+        let url = format!("sqlite://{}", dir.path().join("inventory.db").display());
+        let pool = db::connect_sqlite(&url).await.unwrap();
+        db::migrate(&pool).await.unwrap();
+        let service = Service::open(pool, dir.path()).unwrap();
+        let password = "correct horse battery";
+        service.set_first_password(password).await.unwrap();
+        let sign_in = SignIn::new(service, None);
+        for taken in 1..=3 {
+            let guessing = sign_in.clone();
+            let guess = async move { guessing.log_in("incorrect horse".to_owned()).await };
+            let guess = tokio::spawn(guess);
+            let taken_in = async {
+                while sign_in.places.available_permits() > PLACES_IN_LINE - taken {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            };
+            tokio::time::timeout(Duration::from_secs(5), taken_in)
+                .await
+                .expect("a wrong guess should keep its place");
+            guess.abort();
+        }
+        let started = Instant::now();
+
+        sign_in.log_in(password.to_owned()).await.unwrap();
+
+        assert!(started.elapsed() >= Duration::from_millis(2500));
+    }
+}

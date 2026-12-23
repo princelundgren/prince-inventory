@@ -6,7 +6,7 @@ use axum::Router;
 use axum::http::header::{CONTENT_TYPE, LOCATION};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::routing::any;
-use common::{serve, serve_with_upload_limit};
+use common::{TEST_KEY, serve, serve_with_upload_limit};
 use prince_inventory_client::{ClientError, InventoryClient};
 use prince_inventory_core::{
     ArchivedFilter, AttachmentTarget, DeleteMode, EntityType, FieldDeleteMode, FieldDraft,
@@ -20,7 +20,8 @@ use tokio::net::TcpListener;
 async fn client() -> (InventoryClient, Service, TempDir) {
     let (base, service, dir) = serve().await;
     let base = base.strip_suffix("/api/v1").unwrap();
-    (InventoryClient::new(base, None).unwrap(), service, dir)
+    let client = InventoryClient::new(base, Some(TEST_KEY.to_owned())).unwrap();
+    (client, service, dir)
 }
 
 #[track_caller]
@@ -199,7 +200,8 @@ async fn files_are_uploaded_downloaded_and_deleted() {
 #[tokio::test]
 async fn an_upload_over_the_limit_is_a_typed_problem() {
     let (base, service, _dir) = serve_with_upload_limit(1024 * 1024).await;
-    let client = InventoryClient::new(base.strip_suffix("/api/v1").unwrap(), None).unwrap();
+    let base = base.strip_suffix("/api/v1").unwrap();
+    let client = InventoryClient::new(base, Some(TEST_KEY.to_owned())).unwrap();
     let item = service
         .create_item(&ItemDraft::new("drill"))
         .await

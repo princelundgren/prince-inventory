@@ -2,13 +2,13 @@ mod common;
 
 use common::{problem, serve};
 use prince_inventory_core::{ItemDraft, Page, Tag};
-use reqwest::{Client, header};
+use reqwest::header;
 use serde_json::json;
 
 #[tokio::test]
 async fn a_tag_is_created_renamed_and_deleted() {
     let (base, _service, _dir) = serve().await;
-    let http = Client::new();
+    let http = common::http();
     let tags = format!("{base}/tags");
 
     let created = http.post(&tags).json(&json!({"name": "wood"}));
@@ -38,7 +38,7 @@ async fn an_item_gains_and_loses_a_tag() {
     // Gives the tag under test an ID unlike the item's, so the two cannot be swapped.
     service.create_tag("metal").await.unwrap();
     let tag = service.create_tag("wood").await.unwrap();
-    let http = Client::new();
+    let http = common::http();
     let of_item = format!("{base}/items/{}/tags", item.id.0);
     let one = format!("{of_item}/{}", tag.id.0);
 
