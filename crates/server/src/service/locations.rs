@@ -1,6 +1,9 @@
+use std::collections::HashMap;
+
 use prince_inventory_core::{
-    AttachmentTarget, DeleteMode, EntityType, Location, LocationDraft, LocationId, LocationPatch,
-    Page, PageRequest, check_extra_size, validate_description, validate_name,
+    AttachmentTarget, DeleteMode, EntityType, Location, LocationDraft, LocationId, LocationNode,
+    LocationPatch, MAX_LOCATION_DEPTH, Page, PageRequest, ValidationError, check_extra_size,
+    validate_description, validate_name,
 };
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
@@ -42,6 +45,9 @@ impl Service {
         .execute(&mut *tx)
         .await?
         .last_insert_rowid();
+        if draft.parent_id.is_some() {
+            refuse_too_deep(&mut tx).await?;
+        }
         let location = fetch_location(&mut tx, LocationId(id)).await?;
         tx.commit().await?;
         Ok(location)
@@ -68,6 +74,22 @@ impl Service {
             .map(location_from_row)
             .collect::<Result<_, _>>()?;
         Ok(page.answer(locations, total))
+    }
+
+    /// The top-level locations, each with the locations in it, ordered by name.
+    pub async fn location_tree(&self) -> ServiceResult<Vec<LocationNode>> {
+        let rows = sqlx::query(
+            "SELECT id, parent_id, name FROM locations ORDER BY name COLLATE NOCASE, id",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        let mut children: HashMap<Option<i64>, Vec<(i64, String)>> = HashMap::new();
+        for row in rows {
+            let child = (row.try_get("id")?, row.try_get("name")?);
+            let parent = row.try_get("parent_id")?;
+            children.entry(parent).or_default().push(child);
+        }
+        Ok(nodes_under(None, &mut children))
     }
 
     /// Changes what the patch names and leaves the rest; a parent inside the location itself is
@@ -107,6 +129,9 @@ impl Service {
         .bind(id.0)
         .execute(&mut *tx)
         .await?;
+        if matches!(patch.parent_id, Some(Some(_))) {
+            refuse_too_deep(&mut tx).await?;
+        }
         let location = fetch_location(&mut tx, id).await?;
         tx.commit().await?;
         Ok(location)
@@ -126,6 +151,7 @@ impl Service {
                     require(&mut tx, Entity::Location, target.0).await?;
                     refuse_cycle(&mut tx, id, target).await?;
                     move_contents(&mut tx, id, Some(target), Some(target)).await?;
+                    refuse_too_deep(&mut tx).await?;
                 }
                 DeleteMode::Unlink => {
                     move_contents(&mut tx, id, None, location.parent_id).await?;
@@ -153,6 +179,23 @@ async fn fetch_location(conn: &mut SqliteConnection, id: LocationId) -> ServiceR
     Ok(location_from_row(&row)?)
 }
 
+/// Recurses once per level, which [`MAX_LOCATION_DEPTH`] bounds.
+fn nodes_under(
+    parent: Option<i64>,
+    children: &mut HashMap<Option<i64>, Vec<(i64, String)>>,
+) -> Vec<LocationNode> {
+    children
+        .remove(&parent)
+        .into_iter()
+        .flatten()
+        .map(|(id, name)| LocationNode {
+            id: LocationId(id),
+            name,
+            children: nodes_under(Some(id), children),
+        })
+        .collect()
+}
+
 /// Fails if `parent` is `location` or lies below it.
 async fn refuse_cycle(
     conn: &mut SqliteConnection,
@@ -173,6 +216,25 @@ async fn refuse_cycle(
     .await?;
     match found {
         Some(_) => Err(ServiceError::Cycle { location, parent }),
+        None => Ok(()),
+    }
+}
+
+/// Fails if the writes so far left a location more than [`MAX_LOCATION_DEPTH`] deep.
+async fn refuse_too_deep(conn: &mut SqliteConnection) -> ServiceResult<()> {
+    let found = sqlx::query(
+        "WITH RECURSIVE tree (id, depth) AS ( \
+             SELECT id, 1 FROM locations WHERE parent_id IS NULL \
+             UNION ALL \
+             SELECT l.id, t.depth + 1 FROM locations l JOIN tree t ON l.parent_id = t.id \
+             WHERE t.depth <= ?1 \
+         ) SELECT 1 FROM tree WHERE depth > ?1 LIMIT 1",
+    )
+    .bind(MAX_LOCATION_DEPTH as i64)
+    .fetch_optional(conn)
+    .await?;
+    match found {
+        Some(_) => Err(ValidationError::LocationTooDeep.into()),
         None => Ok(()),
     }
 }

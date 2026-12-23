@@ -3,7 +3,7 @@ mod common;
 use common::{define, service};
 use prince_inventory_core::{
     DeleteMode, EntityType, FieldType, ItemDraft, ItemId, ItemPatch, LocationDraft, LocationId,
-    LocationPatch, PageRequest,
+    LocationPatch, MAX_LOCATION_DEPTH, PageRequest, ValidationError,
 };
 use prince_inventory_server::service::{Entity, Service, ServiceError};
 use serde_json::json;
@@ -359,4 +359,52 @@ async fn concurrent_patches_of_different_members_both_land() {
             ("barn", "red")
         );
     }
+}
+
+/// A straight line of `length` locations, outermost first.
+async fn chain(service: &Service, length: usize) -> Vec<LocationId> {
+    let mut ids = Vec::new();
+    for _ in 0..length {
+        ids.push(add(service, "level", ids.last().copied()).await);
+    }
+    ids
+}
+
+#[tokio::test]
+async fn nesting_stops_at_the_depth_limit_however_it_is_reached() {
+    let (service, _dir) = service().await;
+    let deepest = chain(&service, MAX_LOCATION_DEPTH).await;
+    let (bottom, above) = (
+        deepest[MAX_LOCATION_DEPTH - 1],
+        deepest[MAX_LOCATION_DEPTH - 2],
+    );
+    let pair = chain(&service, 2).await;
+    let holder = add(&service, "holder", None).await;
+    let held = add(&service, "held", Some(holder)).await;
+    let mut draft = LocationDraft::new("too deep");
+    draft.parent_id = Some(bottom);
+
+    for result in [
+        service.create_location(&draft).await.map(drop),
+        service
+            .patch_location(pair[0], &move_to(above))
+            .await
+            .map(drop),
+        service
+            .delete_location(holder, DeleteMode::ReassignTo(bottom))
+            .await,
+    ] {
+        assert!(matches!(
+            result,
+            Err(ServiceError::Validation(ValidationError::LocationTooDeep))
+        ));
+    }
+    assert_eq!(parent_of(&service, pair[0]).await, None);
+    assert_eq!(parent_of(&service, held).await, Some(holder));
+    let kept = service.list_locations(PageRequest::default()).await;
+    assert_eq!(kept.unwrap().total, MAX_LOCATION_DEPTH as i64 + 4);
+    service
+        .patch_location(pair[1], &move_to(above))
+        .await
+        .unwrap();
 }

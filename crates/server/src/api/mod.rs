@@ -4,6 +4,7 @@ mod cross_site;
 mod extract;
 mod health;
 mod items;
+mod locations;
 mod problem;
 mod tags;
 
@@ -49,6 +50,16 @@ fn documented_routes() -> OpenApiRouter<Service> {
             items::delete_item
         ))
         .routes(routes!(items::adjust_quantity))
+        .routes(routes!(
+            locations::list_locations,
+            locations::create_location
+        ))
+        .routes(routes!(locations::location_tree))
+        .routes(routes!(
+            locations::get_location,
+            locations::patch_location,
+            locations::delete_location
+        ))
         .routes(routes!(tags::list_tags, tags::create_tag))
         .routes(routes!(tags::get_tag, tags::rename_tag, tags::delete_tag))
         .routes(routes!(tags::list_item_tags))

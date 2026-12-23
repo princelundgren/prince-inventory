@@ -113,10 +113,12 @@ impl ItemDraft {
 }
 
 /// A stored location. Timestamps are UTC RFC 3339.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Location {
     pub id: LocationId,
     pub name: String,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
     pub parent_id: Option<LocationId>,
     pub description: String,
     pub extra: Map<String, Value>,
@@ -124,8 +126,19 @@ pub struct Location {
     pub updated_at: String,
 }
 
+/// A location with the locations in it, ordered by name.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LocationNode {
+    pub id: LocationId,
+    pub name: String,
+    #[cfg_attr(feature = "openapi", schema(no_recursion))]
+    pub children: Vec<LocationNode>,
+}
+
 /// The writable fields of a location. Read from JSON, only `name` is required and an unknown
 /// member is refused.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LocationDraft {
