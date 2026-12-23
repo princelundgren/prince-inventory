@@ -1330,6 +1330,8 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "clap",
+ "http-body",
+ "http-body-util",
  "mime_guess",
  "prince-inventory-client",
  "prince-inventory-core",

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 use prince_inventory_server::service::Service;
-use prince_inventory_server::{build_router, db, openapi_document};
+use prince_inventory_server::{DEFAULT_MAX_UPLOAD_BYTES, build_router, db, openapi_document};
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
@@ -34,6 +34,14 @@ struct Args {
         default_value = "attachments"
     )]
     attachments_dir: PathBuf,
+
+    /// The largest file an upload can have.
+    #[arg(
+        long,
+        env = "PRINCE_INVENTORY_MAX_UPLOAD_BYTES",
+        default_value_t = DEFAULT_MAX_UPLOAD_BYTES
+    )]
+    max_upload_bytes: u64,
 }
 
 #[derive(Debug, Subcommand)]
@@ -66,7 +74,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let local_addr = listener.local_addr()?;
     tracing::info!(%local_addr, "prince-inventory server listening");
 
-    axum::serve(listener, build_router(service))
+    axum::serve(listener, build_router(service, args.max_upload_bytes))
         .with_graceful_shutdown(shutdown_signal())
         .await?;
     pool.close().await;

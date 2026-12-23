@@ -1,6 +1,6 @@
 use prince_inventory_core::{EntityType, FieldDraft, FieldKey, FieldType, ProblemDetails};
 use prince_inventory_server::service::Service;
-use prince_inventory_server::{build_router, db};
+use prince_inventory_server::{DEFAULT_MAX_UPLOAD_BYTES, build_router, db};
 use reqwest::Response;
 use tempfile::TempDir;
 use tokio::net::TcpListener;
@@ -26,10 +26,16 @@ pub async fn define(service: &Service, entity: EntityType, key: &str, field_type
 /// The API served on a free port over a fresh database, with its base URL ending in `/api/v1`.
 #[allow(dead_code)]
 pub async fn serve() -> (String, Service, TempDir) {
+    serve_with_upload_limit(DEFAULT_MAX_UPLOAD_BYTES).await
+}
+
+/// As [`serve`], taking files of at most `max_upload_bytes`.
+#[allow(dead_code)]
+pub async fn serve_with_upload_limit(max_upload_bytes: u64) -> (String, Service, TempDir) {
     let (service, dir) = service().await;
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}/api/v1", listener.local_addr().unwrap());
-    let router = build_router(service.clone());
+    let router = build_router(service.clone(), max_upload_bytes);
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
     (base, service, dir)
 }

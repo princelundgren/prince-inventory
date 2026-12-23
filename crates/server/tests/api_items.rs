@@ -2,7 +2,7 @@ mod common;
 
 use common::{problem, serve};
 use prince_inventory_core::{Item, LocationDraft, Page};
-use prince_inventory_server::{build_router, db, service::Service};
+use prince_inventory_server::{DEFAULT_MAX_UPLOAD_BYTES, build_router, db, service::Service};
 use reqwest::{Client, header};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
@@ -151,15 +151,42 @@ async fn a_failing_database_is_a_500_that_does_not_say_why() {
     let pool = db::connect_sqlite("sqlite::memory:").await.unwrap();
     let dir = tempfile::tempdir().unwrap();
     let service = Service::open(pool.clone(), dir.path()).unwrap();
+    let router = build_router(service, DEFAULT_MAX_UPLOAD_BYTES);
     pool.close().await;
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/api/v1/items", listener.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(listener, build_router(service)).await });
+    tokio::spawn(async move { axum::serve(listener, router).await });
 
     let response = Client::new().get(url).send().await.unwrap();
 
     let problem = problem(response, 500, "internal").await;
     assert_eq!(problem.detail, "internal server error");
+}
+
+#[tokio::test]
+async fn a_client_still_sending_a_refused_write_gets_the_refusal() {
+    let (base, _service, _dir) = serve().await;
+    let http = Client::new();
+
+    // A reset in place of the answer is a race, so one try proves little.
+    for _ in 0..20 {
+        let refused = http
+            .post(format!("{base}/items"))
+            .header("sec-fetch-site", "cross-site")
+            .body(vec![b' '; 8 * 1024 * 1024]);
+        problem(refused.send().await.unwrap(), 403, "cross_site_request").await;
+        // No route takes this one, so it is a fallback that leaves the body unread.
+        let lost = http
+            .post(format!("{base}/nothing"))
+            .body(vec![b' '; 8 * 1024 * 1024]);
+        problem(lost.send().await.unwrap(), 404, "not_found").await;
+        // Expecting anything but `100-continue`, a client sends its body right away.
+        let expecting = http
+            .post(format!("{base}/nothing"))
+            .header(header::EXPECT, "anything")
+            .body(vec![b' '; 8 * 1024 * 1024]);
+        problem(expecting.send().await.unwrap(), 404, "not_found").await;
+    }
 }
 
 #[tokio::test]
