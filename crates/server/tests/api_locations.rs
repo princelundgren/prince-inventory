@@ -1,0 +1,76 @@
+mod common;
+
+use common::{problem, serve};
+use prince_inventory_core::{ItemDraft, Location, LocationDraft, LocationId, Page};
+use prince_inventory_server::service::Service;
+use reqwest::{Client, header};
+use serde_json::json;
+
+async fn add(service: &Service, name: &str, parent: Option<LocationId>) -> LocationId {
+    let mut draft = LocationDraft::new(name);
+    draft.parent_id = parent;
+    service.create_location(&draft).await.unwrap().id
+}
+
+#[tokio::test]
+async fn a_location_is_created_read_patched_and_deleted() {
+    let (base, service, _dir) = serve().await;
+    let house = add(&service, "house", None).await;
+    let http = Client::new();
+    let locations = format!("{base}/locations");
+
+    let created = http
+        .post(&locations)
+        .json(&json!({"name": "shed", "parent_id": house.0}));
+    let created = created.send().await.unwrap();
+
+    assert_eq!(created.status(), 201);
+    assert_eq!(created.headers()[header::LOCATION], "/api/v1/locations/2");
+    let url = format!("{locations}/2");
+    let patched = http.patch(&url).json(&json!({"parent_id": null}));
+    let patched: Location = patched.send().await.unwrap().json().await.unwrap();
+    assert_eq!((patched.name.as_str(), patched.parent_id), ("shed", None));
+    let into_itself = http.patch(&url).json(&json!({"parent_id": 2}));
+    problem(into_itself.send().await.unwrap(), 409, "cycle").await;
+    let read = http.get(&url).send().await.unwrap();
+    assert_eq!(read.json::<Location>().await.unwrap(), patched);
+    let page = http.get(format!("{locations}?offset=1")).send();
+    let page: Page<Location> = page.await.unwrap().json().await.unwrap();
+    assert_eq!((page.total, page.items), (2, vec![patched]));
+    assert_eq!(http.delete(&url).send().await.unwrap().status(), 204);
+    problem(http.get(&url).send().await.unwrap(), 404, "not_found").await;
+}
+
+#[tokio::test]
+async fn deleting_follows_the_mode() {
+    let (base, service, _dir) = serve().await;
+    let full = add(&service, "full", None).await;
+    let other = add(&service, "other", None).await;
+    let mut draft = ItemDraft::new("saw");
+    draft.location_id = Some(full);
+    let item = service.create_item(&draft).await.unwrap();
+    let http = Client::new();
+    let url = format!("{base}/locations/{}", full.0);
+    let delete = async |query: String| {
+        let request = http.delete(format!("{url}{query}"));
+        request.send().await.unwrap()
+    };
+
+    problem(delete(String::new()).await, 409, "not_empty").await;
+    for query in [
+        "?mode=reassign_to".to_owned(),
+        format!("?mode=unlink&target={}", other.0),
+        format!("?target={}", other.0),
+        "?mode=burn".to_owned(),
+        "?force=true".to_owned(),
+    ] {
+        problem(delete(query).await, 400, "invalid_request").await;
+    }
+    let moved = delete(format!("?mode=reassign_to&target={}", other.0)).await;
+    assert_eq!(moved.status(), 204);
+    let item = service.get_item(item.id).await.unwrap();
+    assert_eq!(item.location_id, Some(other));
+    let other_url = format!("{base}/locations/{}?mode=unlink", other.0);
+    assert_eq!(http.delete(other_url).send().await.unwrap().status(), 204);
+    assert_eq!(service.get_item(item.id).await.unwrap().location_id, None);
+}
