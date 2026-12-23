@@ -1,4 +1,4 @@
-use prince_inventory_core::{ItemId, Tag, TagId, validate_name};
+use prince_inventory_core::{ItemId, Page, PageRequest, Tag, TagId, validate_name};
 use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
 
@@ -30,12 +30,20 @@ impl Service {
         Ok(tag_from_row(&row)?)
     }
 
-    /// All tags, ordered by name ignoring case.
-    pub async fn list_tags(&self) -> ServiceResult<Vec<Tag>> {
-        let rows = sqlx::query("SELECT id, name FROM tags ORDER BY name_key")
-            .fetch_all(&self.pool)
+    /// Tags, ordered by name ignoring case.
+    pub async fn list_tags(&self, page: PageRequest) -> ServiceResult<Page<Tag>> {
+        // One snapshot for both reads, so the total agrees with the rows.
+        let mut tx = self.pool.begin().await?;
+        let total = sqlx::query_scalar("SELECT COUNT(*) FROM tags")
+            .fetch_one(&mut *tx)
             .await?;
-        Ok(rows.iter().map(tag_from_row).collect::<Result<_, _>>()?)
+        let rows = sqlx::query("SELECT id, name FROM tags ORDER BY name_key LIMIT ? OFFSET ?")
+            .bind(page.limit())
+            .bind(page.offset())
+            .fetch_all(&mut *tx)
+            .await?;
+        let tags = rows.iter().map(tag_from_row).collect::<Result<_, _>>()?;
+        Ok(page.answer(tags, total))
     }
 
     pub async fn rename_tag(&self, id: TagId, name: &str) -> ServiceResult<Tag> {

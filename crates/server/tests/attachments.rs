@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use common::service;
 use prince_inventory_core::{
-    AttachmentId, AttachmentTarget, DeleteMode, ItemDraft, ItemId, LocationDraft, ValidationError,
+    AttachmentId, AttachmentTarget, DeleteMode, ItemDraft, ItemId, LocationDraft, PageRequest,
+    ValidationError,
 };
 use prince_inventory_server::db;
 use prince_inventory_server::service::{Entity, Service, ServiceError};
@@ -53,7 +54,11 @@ async fn stores_content_once_under_its_digest_until_the_last_reference_goes() {
     let second = attach(&service, target, "abc").await;
 
     assert_eq!(blobs(&dir), [ABC_SHA256]);
-    let listed = service.list_attachments(target).await.unwrap();
+    let listed = service
+        .list_attachments(target, PageRequest::default())
+        .await
+        .unwrap()
+        .items;
     assert_eq!(listed.len(), 2);
     assert_eq!(listed[0], service.get_attachment(first).await.unwrap());
     assert_eq!(listed[0].target, target);
@@ -212,7 +217,13 @@ async fn an_upload_the_caller_abandons_still_completes() {
 
     let stored = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            if let Some(attachment) = service.list_attachments(target).await.unwrap().pop() {
+            if let Some(attachment) = service
+                .list_attachments(target, PageRequest::default())
+                .await
+                .unwrap()
+                .items
+                .pop()
+            {
                 return attachment;
             }
             tokio::time::sleep(Duration::from_millis(5)).await;
@@ -288,12 +299,16 @@ async fn lists_only_the_attachments_of_an_existing_target() {
 
     for (target, content) in [(on_item, "item"), (on_place, "place")] {
         let id = attach(&service, target, content).await;
-        let listed = service.list_attachments(target).await.unwrap();
+        let listed = service
+            .list_attachments(target, PageRequest::default())
+            .await
+            .unwrap()
+            .items;
         assert_eq!(listed.iter().map(|a| a.id).collect::<Vec<_>>(), [id]);
     }
     assert!(matches!(
         service
-            .list_attachments(AttachmentTarget::Item(ItemId(99)))
+            .list_attachments(AttachmentTarget::Item(ItemId(99)), PageRequest::default())
             .await,
         Err(ServiceError::NotFound { .. })
     ));

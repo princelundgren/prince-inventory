@@ -3,7 +3,7 @@ mod common;
 use common::{define, service};
 use prince_inventory_core::{
     EntityType, FieldType, ItemDraft, ItemId, LocationDraft, LocationId, MAX_DESCRIPTION_LEN,
-    Quantity, ValidationError,
+    PageRequest, Quantity, ValidationError,
 };
 use prince_inventory_server::service::{Entity, ServiceError};
 use serde_json::json;
@@ -38,12 +38,23 @@ async fn item_create_read_update_delete() {
     assert!(updated.archived);
     let second = service.create_item(&ItemDraft::new("Awl")).await.unwrap();
     assert_eq!(
-        service.list_items().await.unwrap(),
+        service
+            .list_items(PageRequest::default())
+            .await
+            .unwrap()
+            .items,
         [updated, second.clone()]
     );
 
     service.delete_item(created.id).await.unwrap();
-    assert_eq!(service.list_items().await.unwrap(), [second]);
+    assert_eq!(
+        service
+            .list_items(PageRequest::default())
+            .await
+            .unwrap()
+            .items,
+        [second]
+    );
 }
 
 #[tokio::test]
@@ -91,7 +102,14 @@ async fn item_operations_report_missing_records_and_bad_names() {
         service.create_item(&ItemDraft::new("  ")).await,
         Err(ServiceError::Validation(ValidationError::EmptyName))
     ));
-    assert!(service.list_items().await.unwrap().is_empty());
+    assert!(
+        service
+            .list_items(PageRequest::default())
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
 }
 
 #[tokio::test]

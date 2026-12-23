@@ -66,6 +66,7 @@ SQLite runs with `WAL` journal mode, `foreign_keys = ON`, and a connection `busy
 ## API, Auth, and CLI Contract
 
 - **REST API**: Versioned under `/api/v1/*` (`health`, `auth`, `api-keys`, `items` including atomic `POST /api/v1/items/{id}/adjust`, `locations` with tree endpoint, `tags`, `fields`, `attachments`, `search`, `export`/`import`).
+- **Paging**: Lists of items, search results, locations, tags and attachments take `limit` (1 to 200, default 50) and `offset` (default 0) and report the `total`; a value out of range is refused, not clamped. Fields and the location tree are not paged.
 - **Errors**: Structured JSON responses following RFC 9457 Problem Details.
 - **OpenAPI**: Zero-DB `prince-inventory openapi` subcommand emits OpenAPI 3.1 JSON to stdout for generating TypeScript types/client in `web/` (checked for drift in CI).
 - **Authentication**: Fail closed by default with no hardcoded password. Bootstrap admin password via `PRINCE_INVENTORY_ADMIN_PASSWORD` or a first-run setup flow gated by a one-time bootstrap token printed to server logs (disabled once initialized), Argon2id hashing, and `prince-inventory reset-password` recovery. Browser sessions use `HttpOnly` + `SameSite=Lax` cookies (`Secure` over HTTPS) with CSRF/same-origin checks; CLI/automation uses revocable, hashed `pinv_` bearer tokens shown once on creation.

@@ -1,5 +1,5 @@
 use prince_inventory_core::{
-    AttachmentTarget, EntityType, Item, ItemDraft, ItemId, LocationId, Quantity,
+    AttachmentTarget, EntityType, Item, ItemDraft, ItemId, LocationId, Page, PageRequest, Quantity,
     validate_description, validate_name,
 };
 use sqlx::Row;
@@ -52,12 +52,20 @@ impl Service {
         fetch_item(&mut *self.pool.acquire().await?, id).await
     }
 
-    /// All items, archived ones included, oldest first.
-    pub async fn list_items(&self) -> ServiceResult<Vec<Item>> {
-        let rows = sqlx::query(select_items!("ORDER BY id"))
-            .fetch_all(&self.pool)
+    /// Items, archived ones included, oldest first.
+    pub async fn list_items(&self, page: PageRequest) -> ServiceResult<Page<Item>> {
+        // One snapshot for both reads, so the total agrees with the rows.
+        let mut tx = self.pool.begin().await?;
+        let total = sqlx::query_scalar("SELECT COUNT(*) FROM items")
+            .fetch_one(&mut *tx)
             .await?;
-        Ok(rows.iter().map(item_from_row).collect::<Result<_, _>>()?)
+        let rows = sqlx::query(select_items!("ORDER BY id LIMIT ? OFFSET ?"))
+            .bind(page.limit())
+            .bind(page.offset())
+            .fetch_all(&mut *tx)
+            .await?;
+        let items = rows.iter().map(item_from_row).collect::<Result<_, _>>()?;
+        Ok(page.answer(items, total))
     }
 
     /// Replaces every writable field, the quantity included. `extra` is checked as on create,

@@ -2,8 +2,8 @@ use std::future::Future;
 use std::io::ErrorKind;
 
 use prince_inventory_core::{
-    Attachment, AttachmentId, AttachmentTarget, Filename, ItemId, LocationId, MimeType,
-    Sha256Digest,
+    Attachment, AttachmentId, AttachmentTarget, Filename, ItemId, LocationId, MimeType, Page,
+    PageRequest, Sha256Digest,
 };
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
@@ -60,21 +60,32 @@ impl Service {
     pub async fn list_attachments(
         &self,
         target: AttachmentTarget,
-    ) -> ServiceResult<Vec<Attachment>> {
-        // One snapshot for both reads, so a deleted target can't look like an empty one.
+        page: PageRequest,
+    ) -> ServiceResult<Page<Attachment>> {
+        // One snapshot for all reads, so a deleted target can't look like an empty one.
         let mut tx = self.pool.begin().await?;
         require(&mut tx, entity_of(target), target.entity_id()).await?;
+        let total = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM attachments WHERE entity_type = ? AND entity_id = ?",
+        )
+        .bind(target.entity_type().as_str())
+        .bind(target.entity_id())
+        .fetch_one(&mut *tx)
+        .await?;
         let rows = sqlx::query(select_attachments!(
-            "WHERE entity_type = ? AND entity_id = ? ORDER BY id"
+            "WHERE entity_type = ? AND entity_id = ? ORDER BY id LIMIT ? OFFSET ?"
         ))
         .bind(target.entity_type().as_str())
         .bind(target.entity_id())
+        .bind(page.limit())
+        .bind(page.offset())
         .fetch_all(&mut *tx)
         .await?;
-        Ok(rows
+        let attachments = rows
             .iter()
             .map(attachment_from_row)
-            .collect::<Result<_, _>>()?)
+            .collect::<Result<_, _>>()?;
+        Ok(page.answer(attachments, total))
     }
 
     /// The content of one attachment.

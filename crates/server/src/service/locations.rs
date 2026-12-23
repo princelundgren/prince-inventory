@@ -1,6 +1,6 @@
 use prince_inventory_core::{
-    AttachmentTarget, DeleteMode, EntityType, Location, LocationDraft, LocationId,
-    validate_description, validate_name,
+    AttachmentTarget, DeleteMode, EntityType, Location, LocationDraft, LocationId, Page,
+    PageRequest, validate_description, validate_name,
 };
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
@@ -51,15 +51,23 @@ impl Service {
         fetch_location(&mut *self.pool.acquire().await?, id).await
     }
 
-    /// All locations, oldest first; `parent_id` gives the tree.
-    pub async fn list_locations(&self) -> ServiceResult<Vec<Location>> {
-        let rows = sqlx::query(select_locations!("ORDER BY id"))
-            .fetch_all(&self.pool)
+    /// Locations, oldest first.
+    pub async fn list_locations(&self, page: PageRequest) -> ServiceResult<Page<Location>> {
+        // One snapshot for both reads, so the total agrees with the rows.
+        let mut tx = self.pool.begin().await?;
+        let total = sqlx::query_scalar("SELECT COUNT(*) FROM locations")
+            .fetch_one(&mut *tx)
             .await?;
-        Ok(rows
+        let rows = sqlx::query(select_locations!("ORDER BY id LIMIT ? OFFSET ?"))
+            .bind(page.limit())
+            .bind(page.offset())
+            .fetch_all(&mut *tx)
+            .await?;
+        let locations = rows
             .iter()
             .map(location_from_row)
-            .collect::<Result<_, _>>()?)
+            .collect::<Result<_, _>>()?;
+        Ok(page.answer(locations, total))
     }
 
     /// Replaces every writable field; a parent inside the location itself is refused. `extra` is
