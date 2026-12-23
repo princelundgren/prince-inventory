@@ -2,6 +2,7 @@ mod cli;
 #[path = "../../server/tests/common/mod.rs"]
 mod common;
 
+use std::fs;
 use std::process::Stdio;
 
 use cli::Pinv;
@@ -42,4 +43,23 @@ async fn errors_are_json_when_asked() {
     assert_eq!(error["code"], "network");
     assert!(error["detail"].is_string());
     assert!(error.get("status").is_none());
+}
+
+#[tokio::test]
+async fn the_config_file_supplies_the_url_and_token_file() {
+    let (base, _service, _dir) = serve().await;
+    let pinv = Pinv::new("");
+    let folder = pinv.config_home().join("pinv");
+    fs::create_dir(&folder).unwrap();
+    let settings = format!("url = '{}'\ntoken_file = 'key'\n", root(&base));
+    fs::write(folder.join("config.toml"), settings).unwrap();
+    let mut command = pinv.command(&["status"]);
+    command.env_remove("PINV_TOKEN");
+
+    let without_key = command.output().await.unwrap();
+    fs::write(folder.join("key"), common::TEST_KEY).unwrap();
+    let with_key = command.output().await.unwrap();
+
+    assert_eq!(without_key.status.code(), Some(2));
+    assert_eq!(with_key.status.code(), Some(0));
 }

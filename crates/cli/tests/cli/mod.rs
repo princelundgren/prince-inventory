@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::process::Stdio;
 
 use tempfile::TempDir;
@@ -23,6 +24,11 @@ impl Pinv {
             url: url.to_owned(),
             config_home: tempfile::tempdir().unwrap(),
         }
+    }
+
+    /// The folder `XDG_CONFIG_HOME` names.
+    pub fn config_home(&self) -> &Path {
+        self.config_home.path()
     }
 
     /// The binary with its environment set and standard input closed.

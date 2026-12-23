@@ -146,20 +146,18 @@ async fn error_body(mut response: Response) -> String {
 
 fn redact_raw_url(raw: &str) -> String {
     let trimmed = raw.trim();
-    let (prefix, authority_and_rest) = match trimmed.split_once("://") {
-        Some((scheme, rest)) => {
-            let trimmed_rest = rest.trim_start_matches(['/', '\\']);
-            let extra = &rest[..rest.len() - trimmed_rest.len()];
-            (format!("{scheme}://{extra}"), trimmed_rest)
-        }
-        None => (String::new(), trimmed),
+    // Without a scheme it may be a token put in the wrong place.
+    let Some((scheme, rest)) = trimmed.split_once("://") else {
+        return "[REDACTED]".to_owned();
     };
+    let authority_and_rest = rest.trim_start_matches(['/', '\\']);
+    let slashes = &rest[..rest.len() - authority_and_rest.len()];
     let authority_end = authority_and_rest
         .find(['/', '\\', '?', '#'])
         .unwrap_or(authority_and_rest.len());
     let (authority, rest) = authority_and_rest.split_at(authority_end);
     if let Some((_, host)) = authority.rsplit_once('@') {
-        format!("{prefix}[REDACTED]@{host}{rest}")
+        format!("{scheme}://{slashes}[REDACTED]@{host}{rest}")
     } else {
         trimmed.to_owned()
     }
