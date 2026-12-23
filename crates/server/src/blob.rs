@@ -49,6 +49,11 @@ impl BlobStore {
         self.lock.clone().lock_owned().await
     }
 
+    pub(crate) async fn exists(&self, digest: &Sha256Digest) -> io::Result<bool> {
+        let path = self.path(digest);
+        blocking(move || path.try_exists()).await
+    }
+
     pub(crate) async fn put(&self, digest: &Sha256Digest, bytes: Vec<u8>) -> io::Result<()> {
         let (root, path) = (self.root.clone(), self.path(digest));
         blocking(move || write_atomically(&root, &path, &bytes)).await

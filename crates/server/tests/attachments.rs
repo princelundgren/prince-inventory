@@ -358,3 +358,52 @@ async fn the_directory_and_its_lock_are_created_for_their_owner_only() {
         assert_eq!(made.permissions().mode() & 0o777, mode, "{path}");
     }
 }
+
+async fn migrated_pool() -> sqlx::SqlitePool {
+    let pool = db::connect_sqlite("sqlite::memory:").await.unwrap();
+    db::migrate(&pool).await.unwrap();
+    pool
+}
+
+async fn pending(pool: &sqlx::SqlitePool) -> Vec<String> {
+    sqlx::query_scalar("SELECT sha256 FROM pending_blobs")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_failed_attach_keeps_a_file_this_database_did_not_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = migrated_pool().await;
+    let service = Service::open(pool.clone(), dir.path().join("attachments")).unwrap();
+    fs::write(dir.path().join("attachments").join(ABC_SHA256), "abc").unwrap();
+
+    let nowhere = AttachmentTarget::Item(ItemId(99));
+    let result = service
+        .attach(nowhere, "a", "text/plain", b"abc".to_vec())
+        .await;
+
+    assert!(result.is_err());
+    assert_eq!(blobs(&dir), [ABC_SHA256]);
+    assert!(pending(&pool).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_file_that_cannot_be_unlinked_stays_pending() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = migrated_pool().await;
+    let attachments = dir.path().join("attachments");
+    let service = Service::open(pool.clone(), &attachments).unwrap();
+    let target = item(&service).await;
+    let id = attach(&service, target, "abc").await;
+    assert!(pending(&pool).await.is_empty());
+    // A directory where the file was cannot be unlinked as one, on any platform.
+    let blob = attachments.join(ABC_SHA256);
+    fs::remove_file(&blob).unwrap();
+    fs::create_dir(&blob).unwrap();
+
+    service.delete_attachment(id).await.unwrap();
+
+    assert_eq!(pending(&pool).await, [ABC_SHA256]);
+}

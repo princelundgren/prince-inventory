@@ -53,6 +53,7 @@ async fn migrations_run_twice_and_create_the_tables() {
             "item_tags",
             "items",
             "locations",
+            "pending_blobs",
             "tags",
         ]
     );

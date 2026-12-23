@@ -38,7 +38,7 @@ impl Service {
             let (digest, bytes) = with_digest(bytes).await?;
             let _guard = service.blobs.lock().await;
             let attached = async {
-                service.blobs.put(&digest, bytes).await?;
+                service.store_blob(&digest, bytes).await?;
                 service
                     .insert_attachment(target, &filename, &mime_type, &digest, size)
                     .await
@@ -112,11 +112,24 @@ impl Service {
                 .bind(id.0)
                 .execute(&mut *tx)
                 .await?;
+            mark_pending(&mut tx, &attachment.sha256).await?;
             tx.commit().await?;
             service.release_blobs(vec![attachment.sha256]).await;
             Ok(())
         })
         .await
+    }
+
+    /// Writes the file unless it is already there. A new one is listed as pending first, so that
+    /// an interrupted upload can't leave a file this database does not know about. The caller
+    /// holds the blob lock.
+    async fn store_blob(&self, digest: &Sha256Digest, bytes: Vec<u8>) -> ServiceResult<()> {
+        if !self.blobs.exists(digest).await? {
+            let mut tx = self.begin_write().await?;
+            mark_pending(&mut tx, digest).await?;
+            tx.commit().await?;
+        }
+        Ok(self.blobs.put(digest, bytes).await?)
     }
 
     async fn insert_attachment(
@@ -144,11 +157,13 @@ impl Service {
         .await?
         .last_insert_rowid();
         let attachment = fetch_attachment(&mut tx, AttachmentId(id)).await?;
+        clear_pending(&mut tx, digest).await?;
         tx.commit().await?;
         Ok(attachment)
     }
 
-    /// Removes the files no row refers to. The caller holds the blob lock.
+    /// Removes the pending files no row refers to. A file that is not pending stays, since another
+    /// database may own it. The caller holds the blob lock.
     pub(super) async fn release_blobs(&self, digests: Vec<Sha256Digest>) {
         for digest in digests {
             // The rows are already settled, so a leftover file is logged rather than reported.
@@ -159,15 +174,38 @@ impl Service {
     }
 
     async fn release_blob(&self, digest: &Sha256Digest) -> ServiceResult<()> {
-        let used = sqlx::query("SELECT 1 FROM attachments WHERE sha256 = ? LIMIT 1")
-            .bind(digest.as_str())
-            .fetch_optional(&self.pool)
-            .await?;
-        if used.is_none() {
+        let used: Option<bool> = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM attachments WHERE sha256 = p.sha256) \
+             FROM pending_blobs p WHERE p.sha256 = ?",
+        )
+        .bind(digest.as_str())
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some(used) = used else {
+            return Ok(());
+        };
+        if !used {
             self.blobs.remove(digest).await?;
         }
+        clear_pending(&mut *self.pool.acquire().await?, digest).await?;
         Ok(())
     }
+}
+
+async fn mark_pending(conn: &mut SqliteConnection, digest: &Sha256Digest) -> ServiceResult<()> {
+    sqlx::query("INSERT OR IGNORE INTO pending_blobs (sha256) VALUES (?)")
+        .bind(digest.as_str())
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+async fn clear_pending(conn: &mut SqliteConnection, digest: &Sha256Digest) -> ServiceResult<()> {
+    sqlx::query("DELETE FROM pending_blobs WHERE sha256 = ?")
+        .bind(digest.as_str())
+        .execute(conn)
+        .await?;
+    Ok(())
 }
 
 /// Runs on its own task, so a caller that stops waiting can't leave files and rows out of step.
@@ -179,7 +217,8 @@ pub(super) async fn run_to_completion<T: Send + 'static>(
         .map_err(std::io::Error::from)?
 }
 
-/// Deletes the rows and returns their digests, for release after the commit.
+/// Deletes the rows, lists their files as pending and returns the digests, for release after the
+/// commit.
 pub(super) async fn delete_attachment_rows(
     conn: &mut SqliteConnection,
     target: AttachmentTarget,
@@ -189,9 +228,13 @@ pub(super) async fn delete_attachment_rows(
     )
     .bind(target.entity_type().as_str())
     .bind(target.entity_id())
-    .fetch_all(conn)
+    .fetch_all(&mut *conn)
     .await?;
-    Ok(rows.iter().map(digest_from_row).collect::<Result<_, _>>()?)
+    let digests: Vec<Sha256Digest> = rows.iter().map(digest_from_row).collect::<Result<_, _>>()?;
+    for digest in &digests {
+        mark_pending(conn, digest).await?;
+    }
+    Ok(digests)
 }
 
 fn entity_of(target: AttachmentTarget) -> Entity {
