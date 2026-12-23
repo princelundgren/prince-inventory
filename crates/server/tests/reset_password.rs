@@ -1,8 +1,8 @@
-//! The first password from the environment, on the real binary.
+//! The `reset-password` command and the first password from the environment, on the real binary.
 
 mod common;
 
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::path::Path;
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::mpsc;
@@ -62,6 +62,24 @@ fn finish(mut child: Child) -> Output {
     child.wait_with_output().unwrap()
 }
 
+fn reset(dir: &Path, input: &str) -> Output {
+    reset_with(
+        dir,
+        &["--database-url", &database_url(dir), "reset-password"],
+        input,
+    )
+}
+
+fn reset_with(dir: &Path, args: &[&str], input: &str) -> Output {
+    let mut child = binary(dir).args(args).spawn().unwrap();
+    let stdin = child.stdin.as_mut().unwrap();
+    // A refusal can come before the password is read, which closes the pipe.
+    if let Err(error) = stdin.write_all(input.as_bytes()) {
+        assert_eq!(error.kind(), ErrorKind::BrokenPipe);
+    }
+    finish(child)
+}
+
 /// A server that has said it is listening; killed when dropped.
 struct Running(Child);
 
@@ -95,6 +113,138 @@ async fn pool(dir: &Path) -> SqlitePool {
 /// A service on the same database as a running server, with a directory of its own.
 async fn beside_server(dir: &Path) -> Service {
     Service::open(pool(dir).await, dir.join("test-attachments")).unwrap()
+}
+
+#[tokio::test]
+async fn resets_while_the_server_runs() {
+    let (service, dir) = service().await;
+    service.set_first_password(OLD).await.unwrap();
+    let pool = pool(dir.path()).await;
+    sqlx::query("INSERT INTO sessions (token_hash, expires_at) VALUES ('a', '9999')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO api_keys (name, scope, token_hash) VALUES (?, 'read', 'b')")
+        .bind("kitchen tablet")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let mut running = start(server(dir.path()));
+
+    let output = reset(dir.path(), &format!("{NEW}\n"));
+
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        running.0.try_wait().unwrap().is_none(),
+        "the server stopped"
+    );
+    assert!(service.check_password(NEW).await.unwrap());
+    assert!(!service.check_password(OLD).await.unwrap());
+    let sessions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sessions")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(sessions, 0);
+    let said = String::from_utf8(output.stdout).unwrap();
+    assert!(said.contains("kitchen tablet"), "{said}");
+    assert!(!said.contains(NEW));
+}
+
+#[tokio::test]
+async fn a_key_name_cannot_rewrite_the_list_of_keys() {
+    let (service, dir) = service().await;
+    service.set_first_password(OLD).await.unwrap();
+    sqlx::query("INSERT INTO api_keys (name, scope, token_hash) VALUES (?, 'manage', 'b')")
+        .bind("hidden\r\u{1b}[2K")
+        .execute(&pool(dir.path()).await)
+        .await
+        .unwrap();
+
+    let output = reset(dir.path(), &format!("{NEW}\n"));
+
+    let said = String::from_utf8(output.stdout).unwrap();
+    assert!(said.contains("hidden"), "{said}");
+    assert!(!said.contains(['\r', '\u{1b}']), "{said:?}");
+}
+
+#[tokio::test]
+async fn what_a_key_name_would_hide_is_written_out() {
+    let (service, dir) = service().await;
+    service.set_first_password(OLD).await.unwrap();
+    let pool = pool(dir.path()).await;
+    let names = [
+        "zero\u{200b}width",
+        "right\u{202e}left",
+        "two\nlines",
+        "Åke's \"å\" tablet",
+    ];
+    for (name, hash) in names.into_iter().zip(["b", "c", "d", "e"]) {
+        sqlx::query("INSERT INTO api_keys (name, scope, token_hash) VALUES (?, 'read', ?)")
+            .bind(name)
+            .bind(hash)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+
+    let output = reset(dir.path(), &format!("{NEW}\n"));
+
+    let said = String::from_utf8(output.stdout).unwrap();
+    for shown in [
+        r"  zero\u{200b}width",
+        r"  right\u{202e}left",
+        r"  two\nlines",
+        "  Åke's \"å\" tablet",
+    ] {
+        assert!(said.lines().any(|line| line == shown), "{shown}: {said:?}");
+    }
+}
+
+#[test]
+fn a_missing_database_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+
+    let output = reset(dir.path(), &format!("{NEW}\n"));
+
+    assert!(!output.status.success());
+    assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+}
+
+#[tokio::test]
+async fn the_database_can_be_named_after_the_command() {
+    let (service, dir) = service().await;
+    let url = database_url(dir.path());
+
+    let output = reset_with(
+        dir.path(),
+        &["reset-password", "--database-url", &url],
+        &format!("{NEW}\n"),
+    );
+
+    assert!(output.status.success(), "{output:?}");
+    assert!(service.check_password(NEW).await.unwrap());
+}
+
+#[tokio::test]
+async fn a_line_ending_is_not_part_of_the_password() {
+    let (service, dir) = service().await;
+    for (ending, password) in [("\n", "ends with a newline"), ("\r\n", "ends the DOS way")] {
+        let output = reset(dir.path(), &format!("{password}{ending}"));
+
+        assert!(output.status.success(), "{output:?}");
+        assert!(service.check_password(password).await.unwrap());
+    }
+}
+
+#[tokio::test]
+async fn a_short_password_is_refused() {
+    let (service, dir) = service().await;
+    service.set_first_password(OLD).await.unwrap();
+
+    let output = reset(dir.path(), "too short\n");
+
+    assert!(!output.status.success());
+    assert!(service.check_password(OLD).await.unwrap());
 }
 
 #[test]
@@ -151,6 +301,6 @@ fn help_does_not_show_the_password() {
     );
 
     let help = String::from_utf8(output.stdout).unwrap();
-    assert!(help.contains("--database-url"), "{help}");
+    assert!(help.contains("reset-password"), "{help}");
     assert!(!help.contains(NEW) && !help.contains(VARIABLE), "{help}");
 }

@@ -1,8 +1,9 @@
+use std::io::{BufRead, IsTerminal};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
-use prince_inventory_server::service::Service;
+use prince_inventory_server::service::{self, Service};
 use prince_inventory_server::{DEFAULT_MAX_UPLOAD_BYTES, build_router, db, openapi_document};
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
@@ -25,6 +26,7 @@ struct Args {
 
     #[arg(
         long,
+        global = true,
         env = "PRINCE_INVENTORY_DATABASE_URL",
         default_value = "sqlite://prince-inventory.db"
     )]
@@ -51,6 +53,8 @@ struct Args {
 enum Command {
     /// Print the OpenAPI description of the API and exit, without touching any file.
     Openapi,
+    /// Set a new admin password, read from the terminal or standard input, and end every session.
+    ResetPassword,
 }
 
 #[tokio::main]
@@ -61,6 +65,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("{}", openapi_document().to_pretty_json()?);
             return Ok(());
         }
+        Some(Command::ResetPassword) => return reset_password(&args.database_url).await,
         None => {}
     }
 
@@ -106,6 +111,55 @@ async fn set_password_from_environment(service: &Service) -> Result<(), String> 
         .await
         .map_err(|error| format!("{ADMIN_PASSWORD_VARIABLE}: {error}"))?;
     Ok(())
+}
+
+async fn reset_password(database_url: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let pool = db::connect_existing_sqlite(database_url)
+        .await
+        // `main` would print the error's Debug form.
+        .map_err(|error| format!("cannot open the database {database_url}: {error}"))?;
+    db::migrate(&pool).await?;
+    let password = read_new_password()?;
+    let keys = service::reset_password(&pool, &password)
+        .await
+        .map_err(|error| error.to_string())?;
+    pool.close().await;
+
+    println!("The password is reset and every session has ended.");
+    if keys.is_empty() {
+        println!("There are no API keys.");
+    } else {
+        println!("These API keys still work:");
+        for name in keys {
+            println!("  {}", visible(&name));
+        }
+    }
+    Ok(())
+}
+
+/// `name` with what would hide it, or move the cursor, written out, as in `\u{200b}`.
+fn visible(name: &str) -> String {
+    let escaped = name.escape_debug().to_string();
+    escaped.replace("\\'", "'").replace("\\\"", "\"")
+}
+
+/// Asks twice on a terminal; otherwise takes one line, without its line ending.
+fn read_new_password() -> Result<String, Box<dyn std::error::Error>> {
+    let stdin = std::io::stdin();
+    if stdin.is_terminal() {
+        let password = rpassword::prompt_password("New password: ")?;
+        if rpassword::prompt_password("The same again: ")? != password {
+            return Err("the two passwords differ".into());
+        }
+        return Ok(password);
+    }
+    let mut line = String::new();
+    stdin.lock().read_line(&mut line)?;
+    if let Some(rest) = line.strip_suffix('\n') {
+        let length = rest.strip_suffix('\r').unwrap_or(rest).len();
+        line.truncate(length);
+    }
+    Ok(line)
 }
 
 async fn shutdown_signal() {

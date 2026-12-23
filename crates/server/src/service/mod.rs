@@ -18,6 +18,8 @@ use thiserror::Error;
 
 use crate::blob::BlobStore;
 
+pub use admin::reset_password;
+
 /// The kind of record an error is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Entity {
