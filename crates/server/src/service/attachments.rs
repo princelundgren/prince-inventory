@@ -168,6 +168,21 @@ pub(super) async fn run_to_completion<T: Send + 'static>(
         .map_err(std::io::Error::from)?
 }
 
+/// Deletes the rows and returns their digests, for release after the commit.
+pub(super) async fn delete_attachment_rows(
+    conn: &mut SqliteConnection,
+    target: AttachmentTarget,
+) -> ServiceResult<Vec<Sha256Digest>> {
+    let rows = sqlx::query(
+        "DELETE FROM attachments WHERE entity_type = ? AND entity_id = ? RETURNING sha256",
+    )
+    .bind(target.entity_type().as_str())
+    .bind(target.entity_id())
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.iter().map(digest_from_row).collect::<Result<_, _>>()?)
+}
+
 fn entity_of(target: AttachmentTarget) -> Entity {
     match target {
         AttachmentTarget::Item(_) => Entity::Item,

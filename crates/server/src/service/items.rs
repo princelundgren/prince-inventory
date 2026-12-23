@@ -1,9 +1,12 @@
-use prince_inventory_core::{Item, ItemDraft, ItemId, LocationId, Quantity, validate_name};
+use prince_inventory_core::{
+    AttachmentTarget, Item, ItemDraft, ItemId, LocationId, Quantity, validate_name,
+};
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
 use sqlx::types::Json;
 
-use super::{Entity, Service, ServiceError, ServiceResult};
+use super::attachments::{delete_attachment_rows, run_to_completion};
+use super::{Entity, Service, ServiceError, ServiceResult, require};
 
 macro_rules! select_items {
     ($tail:literal) => {
@@ -78,15 +81,23 @@ impl Service {
         Ok(item)
     }
 
+    /// Deletes the item with its attachments.
     pub async fn delete_item(&self, id: ItemId) -> ServiceResult<()> {
-        let deleted = sqlx::query("DELETE FROM items WHERE id = ?")
-            .bind(id.0)
-            .execute(&self.pool)
-            .await?;
-        if deleted.rows_affected() == 0 {
-            return Err(ServiceError::not_found(Entity::Item, id.0));
-        }
-        Ok(())
+        let service = self.clone();
+        run_to_completion(async move {
+            let _guard = service.blobs.lock().await;
+            let mut tx = service.begin_write().await?;
+            require(&mut tx, Entity::Item, id.0).await?;
+            let digests = delete_attachment_rows(&mut tx, AttachmentTarget::Item(id)).await?;
+            sqlx::query("DELETE FROM items WHERE id = ?")
+                .bind(id.0)
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await?;
+            service.release_blobs(digests).await;
+            Ok(())
+        })
+        .await
     }
 
     /// Adds `delta` to the quantity; a result below zero or above `i64::MAX` changes nothing.

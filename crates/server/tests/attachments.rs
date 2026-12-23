@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use common::service;
 use prince_inventory_core::{
-    AttachmentId, AttachmentTarget, ItemDraft, ItemId, LocationDraft, ValidationError,
+    AttachmentId, AttachmentTarget, DeleteMode, ItemDraft, ItemId, LocationDraft, ValidationError,
 };
 use prince_inventory_server::db;
 use prince_inventory_server::service::{Entity, Service, ServiceError};
@@ -135,6 +135,36 @@ async fn a_rejected_insert_leaves_no_blob() {
 
     assert!(matches!(result, Err(ServiceError::Database(_))));
     assert!(blobs(&dir).is_empty());
+}
+
+#[tokio::test]
+async fn deleting_an_item_or_location_removes_only_its_attachments() {
+    let (service, dir) = service().await;
+    let first = item(&service).await;
+    let second = item(&service).await;
+    let place = service
+        .create_location(&LocationDraft::new("bench"))
+        .await
+        .unwrap()
+        .id;
+    let AttachmentTarget::Item(first_item) = first else {
+        unreachable!()
+    };
+    attach(&service, first, "abc").await;
+    attach(&service, first, "only first").await;
+    let kept = attach(&service, second, "abc").await;
+    attach(&service, AttachmentTarget::Location(place), "on the bench").await;
+    assert_eq!(blobs(&dir).len(), 3);
+
+    service.delete_item(first_item).await.unwrap();
+    assert_eq!(blobs(&dir).len(), 2);
+    service
+        .delete_location(place, DeleteMode::Unlink)
+        .await
+        .unwrap();
+
+    assert_eq!(blobs(&dir), [ABC_SHA256]);
+    assert_eq!(service.read_attachment(kept).await.unwrap(), b"abc");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
