@@ -24,7 +24,7 @@ Prerequisites: Rust stable toolchain (`rust-toolchain.toml`), Node.js, and `pnpm
 cargo run -p prince-inventory-server
 ```
 
-Defaults: `--bind 127.0.0.1:8080` (`PRINCE_INVENTORY_BIND`) and `--database-url sqlite://prince-inventory.db` (`PRINCE_INVENTORY_DATABASE_URL`). Attachment files go in `attachments/` under the working directory.
+Defaults: `--bind 127.0.0.1:8080` (`PRINCE_INVENTORY_BIND`), `--database-url sqlite://prince-inventory.db` (`PRINCE_INVENTORY_DATABASE_URL`) and `--attachments-dir attachments` (`PRINCE_INVENTORY_ATTACHMENTS_DIR`). The attachments directory is created readable by its owner only, and only one server at a time can use it.
 
 ### Check status with `pinv`
 

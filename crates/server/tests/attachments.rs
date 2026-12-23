@@ -18,6 +18,7 @@ fn blobs(dir: &TempDir) -> Vec<String> {
     let mut names: Vec<String> = fs::read_dir(dir.path().join("attachments"))
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name != ".lock")
         .collect();
     names.sort();
     names
@@ -312,4 +313,48 @@ async fn lists_only_the_attachments_of_an_existing_target() {
             .await,
         Err(ServiceError::NotFound { .. })
     ));
+}
+
+#[tokio::test]
+async fn one_service_at_a_time_holds_the_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = db::connect_sqlite("sqlite::memory:").await.unwrap();
+    let attachments = dir.path().join("attachments");
+    let first = Service::open(pool.clone(), &attachments).unwrap();
+    let clone = first.clone();
+
+    let second = Service::open(pool.clone(), &attachments);
+
+    assert!(matches!(second, Err(ServiceError::DirectoryInUse(_))));
+    drop(first);
+    assert!(Service::open(pool.clone(), &attachments).is_err());
+    drop(clone);
+    Service::open(pool, &attachments).unwrap();
+}
+
+#[tokio::test]
+async fn a_directory_that_cannot_be_opened_is_named_with_the_cause() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = db::connect_sqlite("sqlite::memory:").await.unwrap();
+    let in_the_way = dir.path().join("attachments");
+    fs::write(&in_the_way, "a file").unwrap();
+
+    let message = Service::open(pool, &in_the_way).unwrap_err().to_string();
+
+    let cause = fs::create_dir(&in_the_way).unwrap_err().to_string();
+    assert!(message.contains(in_the_way.to_str().unwrap()), "{message}");
+    assert!(message.contains(&cause), "{message}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_directory_and_its_lock_are_created_for_their_owner_only() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (_service, dir) = service().await;
+
+    for (path, mode) in [("attachments", 0o700), ("attachments/.lock", 0o600)] {
+        let made = fs::metadata(dir.path().join(path)).unwrap();
+        assert_eq!(made.permissions().mode() & 0o777, mode, "{path}");
+    }
 }
