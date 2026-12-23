@@ -2,6 +2,7 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use sqlx::SqlitePool;
+use sqlx::migrate::MigrateError;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
 
 pub async fn connect_sqlite(database_url: &str) -> Result<SqlitePool, sqlx::Error> {
@@ -32,4 +33,9 @@ pub async fn connect_sqlite(database_url: &str) -> Result<SqlitePool, sqlx::Erro
 
     sqlx::query("SELECT 1").execute(&pool).await?;
     Ok(pool)
+}
+
+/// Applies every embedded migration that the database does not have yet.
+pub async fn migrate(pool: &SqlitePool) -> Result<(), MigrateError> {
+    sqlx::migrate!().run(pool).await
 }

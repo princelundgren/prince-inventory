@@ -1,5 +1,9 @@
+mod inventory;
+
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+
+pub use inventory::*;
 
 pub const MAX_FIELD_KEY_LEN: usize = 64;
 pub const MAX_NAME_LEN: usize = 256;
@@ -29,6 +33,8 @@ pub enum ValidationError {
     EmptyName,
     #[error("name exceeds maximum length of {max} characters (got {actual})")]
     NameTooLong { max: usize, actual: usize },
+    #[error("quantity cannot be negative (got {0})")]
+    NegativeQuantity(i64),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -142,6 +148,17 @@ mod tests {
     }
 
     #[test]
+    fn quantity_rejects_negative_values_also_from_json() {
+        assert_eq!(Quantity::new(0).unwrap().get(), 0);
+        assert_eq!(
+            Quantity::new(-1),
+            Err(ValidationError::NegativeQuantity(-1))
+        );
+        assert!(serde_json::from_str::<Quantity>("-1").is_err());
+        assert!(serde_json::from_str::<Quantity>("1.5").is_err());
+    }
+
+    #[test]
     fn core_types_round_trip_json() {
         let health = HealthStatus {
             status: "ok".to_owned(),
@@ -161,5 +178,19 @@ mod tests {
             serde_json::to_string(&EntityType::Location).unwrap(),
             "\"location\""
         );
+    }
+
+    #[test]
+    fn inventory_types_have_a_stable_json_form() {
+        assert_eq!(serde_json::to_string(&Quantity::ONE).unwrap(), "1");
+        assert_eq!(serde_json::from_str::<Quantity>("0").unwrap().get(), 0);
+        assert_eq!(serde_json::to_string(&ItemId(42)).unwrap(), "42");
+        for (mode, json) in [
+            (DeleteMode::RefuseIfNotEmpty, "\"refuse_if_not_empty\""),
+            (DeleteMode::ReassignTo(LocationId(3)), "{\"reassign_to\":3}"),
+            (DeleteMode::Unlink, "\"unlink\""),
+        ] {
+            assert_eq!(serde_json::to_string(&mode).unwrap(), json);
+        }
     }
 }

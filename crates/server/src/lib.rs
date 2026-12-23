@@ -1,4 +1,5 @@
 pub mod db;
+pub mod service;
 #[cfg(feature = "embed-web")]
 pub mod web;
 

@@ -1,0 +1,157 @@
+use prince_inventory_core::{Item, ItemDraft, ItemId, LocationId, Quantity, validate_name};
+use sqlx::Row;
+use sqlx::sqlite::{SqliteConnection, SqliteRow};
+use sqlx::types::Json;
+
+use super::{Entity, Service, ServiceError, ServiceResult};
+
+macro_rules! select_items {
+    ($tail:literal) => {
+        concat!(
+            "SELECT id, name, description, quantity, location_id, extra, archived, ",
+            "created_at, updated_at FROM items ",
+            $tail
+        )
+    };
+}
+
+impl Service {
+    pub async fn create_item(&self, draft: &ItemDraft) -> ServiceResult<Item> {
+        let name = validate_name(&draft.name)?;
+        let mut tx = self.begin_write().await?;
+        let id = sqlx::query(
+            "INSERT INTO items (name, description, quantity, location_id, extra, archived) \
+             VALUES (?, ?, ?, ?, ?, ?)",
+        )
+        .bind(name)
+        .bind(&draft.description)
+        .bind(draft.quantity.get())
+        .bind(draft.location_id.map(|id| id.0))
+        .bind(Json(&draft.extra))
+        .bind(draft.archived)
+        .execute(&mut *tx)
+        .await
+        .map_err(|err| missing_location(err, draft.location_id))?
+        .last_insert_rowid();
+        let item = fetch_item(&mut tx, ItemId(id)).await?;
+        tx.commit().await?;
+        Ok(item)
+    }
+
+    pub async fn get_item(&self, id: ItemId) -> ServiceResult<Item> {
+        fetch_item(&mut *self.pool.acquire().await?, id).await
+    }
+
+    /// All items, archived ones included, oldest first.
+    pub async fn list_items(&self) -> ServiceResult<Vec<Item>> {
+        let rows = sqlx::query(select_items!("ORDER BY id"))
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(rows.iter().map(item_from_row).collect::<Result<_, _>>()?)
+    }
+
+    /// Replaces every writable field, the quantity included.
+    pub async fn update_item(&self, id: ItemId, draft: &ItemDraft) -> ServiceResult<Item> {
+        let name = validate_name(&draft.name)?;
+        let mut tx = self.begin_write().await?;
+        let updated = sqlx::query(
+            "UPDATE items SET name = ?, description = ?, quantity = ?, location_id = ?, \
+             extra = ?, archived = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') \
+             WHERE id = ?",
+        )
+        .bind(name)
+        .bind(&draft.description)
+        .bind(draft.quantity.get())
+        .bind(draft.location_id.map(|id| id.0))
+        .bind(Json(&draft.extra))
+        .bind(draft.archived)
+        .bind(id.0)
+        .execute(&mut *tx)
+        .await
+        .map_err(|err| missing_location(err, draft.location_id))?;
+        if updated.rows_affected() == 0 {
+            return Err(ServiceError::not_found(Entity::Item, id.0));
+        }
+        let item = fetch_item(&mut tx, id).await?;
+        tx.commit().await?;
+        Ok(item)
+    }
+
+    pub async fn delete_item(&self, id: ItemId) -> ServiceResult<()> {
+        let deleted = sqlx::query("DELETE FROM items WHERE id = ?")
+            .bind(id.0)
+            .execute(&self.pool)
+            .await?;
+        if deleted.rows_affected() == 0 {
+            return Err(ServiceError::not_found(Entity::Item, id.0));
+        }
+        Ok(())
+    }
+
+    /// Adds `delta` to the quantity; a result below zero or above `i64::MAX` changes nothing.
+    /// A `delta` of zero leaves the item as it is, its timestamp included.
+    pub async fn adjust_quantity(&self, id: ItemId, delta: i64) -> ServiceResult<Item> {
+        if delta == 0 {
+            return self.get_item(id).await;
+        }
+        let mut tx = self.begin_write().await?;
+        // The bounds are checked without computing an overflowing sum, which SQLite turns into a float.
+        let updated = sqlx::query(
+            "UPDATE items SET quantity = quantity + ?1, \
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') \
+             WHERE id = ?2 AND CASE WHEN ?1 > 0 THEN quantity <= 9223372036854775807 - ?1 \
+             ELSE quantity + ?1 >= 0 END",
+        )
+        .bind(delta)
+        .bind(id.0)
+        .execute(&mut *tx)
+        .await?;
+        let item = fetch_item(&mut tx, id).await?;
+        if updated.rows_affected() == 0 {
+            let available = item.quantity.get();
+            return Err(if delta < 0 {
+                ServiceError::InsufficientQuantity { available, delta }
+            } else {
+                ServiceError::QuantityOverflow { available, delta }
+            });
+        }
+        tx.commit().await?;
+        Ok(item)
+    }
+}
+
+async fn fetch_item(conn: &mut SqliteConnection, id: ItemId) -> ServiceResult<Item> {
+    let row = sqlx::query(select_items!("WHERE id = ?"))
+        .bind(id.0)
+        .fetch_optional(conn)
+        .await?
+        .ok_or(ServiceError::not_found(Entity::Item, id.0))?;
+    Ok(item_from_row(&row)?)
+}
+
+/// The location is the only foreign key an item has.
+fn missing_location(err: sqlx::Error, location: Option<LocationId>) -> ServiceError {
+    match (&err, location) {
+        (sqlx::Error::Database(db), Some(id)) if db.is_foreign_key_violation() => {
+            ServiceError::not_found(Entity::Location, id.0)
+        }
+        _ => err.into(),
+    }
+}
+
+fn item_from_row(row: &SqliteRow) -> Result<Item, sqlx::Error> {
+    Ok(Item {
+        id: ItemId(row.try_get("id")?),
+        name: row.try_get("name")?,
+        description: row.try_get("description")?,
+        quantity: Quantity::new(row.try_get("quantity")?)
+            .map_err(|err| sqlx::Error::Decode(Box::new(err)))?,
+        location_id: row
+            .try_get::<Option<i64>, _>("location_id")?
+            .map(LocationId),
+        extra: row.try_get::<Json<_>, _>("extra")?.0,
+        archived: row.try_get("archived")?,
+        created_at: row.try_get("created_at")?,
+        updated_at: row.try_get("updated_at")?,
+    })
+}
