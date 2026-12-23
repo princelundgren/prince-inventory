@@ -4,18 +4,12 @@ use axum::http::{Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use rust_embed::RustEmbed;
 
-use crate::api::ApiError;
-
 #[derive(RustEmbed)]
 #[folder = "../../web/dist"]
 struct WebAssets;
 
 pub async fn static_or_spa(method: Method, uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
-    if path == "api" || path.starts_with("api/") {
-        return ApiError::unknown_path().into_response();
-    }
-
     if method != Method::GET && method != Method::HEAD {
         return (
             StatusCode::METHOD_NOT_ALLOWED,

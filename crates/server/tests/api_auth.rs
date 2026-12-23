@@ -60,6 +60,11 @@ fn attributes(response: &Response) -> Vec<&str> {
     attributes
 }
 
+async fn items_with(base: &str, cookie: &str) -> Response {
+    let items = Client::new().get(format!("{base}/items"));
+    items.header("cookie", cookie).send().await.unwrap()
+}
+
 async fn state(base: &str, request: impl FnOnce(RequestBuilder) -> RequestBuilder) -> Value {
     let session = Client::new().get(format!("{base}/auth/session"));
     let response = request(session).send().await.unwrap();
@@ -181,8 +186,8 @@ async fn signing_out_ends_the_session_and_clears_the_cookie() {
     let cleared = attributes(&out);
     assert!(cleared.contains(&"Path=/api"), "{cleared:?}");
     assert!(cleared.contains(&"Max-Age=0"), "{cleared:?}");
-    let after = state(&base, |r| r.header("cookie", &session)).await;
-    assert_eq!(after, "signed_out");
+    let refused = items_with(&base, &session).await;
+    problem(refused, 401, "unauthenticated").await;
 }
 
 #[tokio::test]

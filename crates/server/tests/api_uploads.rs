@@ -89,7 +89,7 @@ async fn the_time_limit_does_not_cover_storing_a_received_body() {
     let held = hold_writes(&dir).await;
     let (body, received) = watched("abc");
     let upload = tokio::spawn(router.oneshot(upload(body)));
-    received.await.unwrap();
+    handed_over(received).await;
 
     tokio::time::pause();
     tokio::time::advance(Duration::from_secs(10 * 60)).await;
@@ -100,13 +100,19 @@ async fn the_time_limit_does_not_cover_storing_a_received_body() {
     assert_eq!(response.status(), StatusCode::CREATED);
 }
 
-/// Drops the request, as a disconnect would, in the poll that hands its bytes to the storing task.
+/// Waits until a body read to its end is with the storing task. Nothing tells of that, and it
+/// follows a last look at the caller in the database, whose time limits a paused clock runs past.
+async fn handed_over(received: oneshot::Receiver<()>) {
+    received.await.unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+}
+
+/// Drops the request, as a disconnect would, once its bytes are with the storing task.
 async fn abandon_once_received(router: Router, content: &'static str) {
     let (body, received) = watched(content);
     tokio::select! {
-        biased;
         _ = router.oneshot(upload(body)) => panic!("answered while writes are held"),
-        _ = received => {}
+        () = handed_over(received) => {}
     }
 }
 

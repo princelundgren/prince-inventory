@@ -28,7 +28,7 @@ Defaults: `--bind 127.0.0.1:8080` (`PRINCE_INVENTORY_BIND`), `--database-url sql
 
 ### The admin password
 
-While no password is set, `PRINCE_INVENTORY_ADMIN_PASSWORD` sets it at startup; it is ignored once one is set. Without it, the server prints a setup token to standard error, and `POST /api/v1/auth/setup` takes `{"token": "...", "password": "..."}`. A password has at least 12 characters and at most 1024 bytes.
+The API is closed: apart from health and signing in, every request needs the admin's session or an API key. While no password is set, `PRINCE_INVENTORY_ADMIN_PASSWORD` sets it at startup; it is ignored once one is set. Without it, the server prints a setup token to standard error, and `POST /api/v1/auth/setup` takes `{"token": "...", "password": "..."}`. A password has at least 12 characters and at most 1024 bytes.
 
 To change it, or when it is lost, run `prince-inventory reset-password` against the same database (`cargo run -p prince-inventory-server -- reset-password`). It asks for the new one, or takes one line of standard input, works while the server runs, ends every session and lists the API keys, which stay valid.
 

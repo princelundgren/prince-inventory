@@ -1,12 +1,114 @@
-//! The session a request carries.
+//! Who may call each operation. A route is closed by being added through [`at`].
 
-use axum::http::HeaderMap;
+use axum::Extension;
+use axum::extract::Request;
+use axum::http::{HeaderMap, header};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
 use axum_extra::extract::cookie::CookieJar;
+use prince_inventory_core::Scope;
+use utoipa::Modify;
+use utoipa::openapi::OpenApi as Document;
+use utoipa::openapi::security::{
+    ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityRequirement, SecurityScheme,
+};
+use utoipa_axum::router::OpenApiRouter;
 
 use super::problem::ApiError;
 use crate::service::Service;
 
 pub(super) const SESSION_COOKIE: &str = "pinv_session";
+const SESSION_SCHEME: &str = "session";
+const KEY_SCHEME: &str = "api_key";
+
+/// The level of an operation. The admin's session opens every level.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Access {
+    Read,
+    Write,
+    Manage,
+    /// No API key opens it.
+    Admin,
+}
+
+impl Access {
+    /// The lowest scope a key needs, if a key can have it at all.
+    fn key_scope(self) -> Option<Scope> {
+        match self {
+            Self::Read => Some(Scope::Read),
+            Self::Write => Some(Scope::Write),
+            Self::Manage => Some(Scope::Manage),
+            Self::Admin => None,
+        }
+    }
+}
+
+enum Caller {
+    Session,
+    Key(Scope),
+}
+
+/// Closes `routes` to callers below `access`, and says so in their documentation. The router
+/// needs the [`Service`] as an extension.
+pub(super) fn at(access: Access, mut routes: OpenApiRouter<Service>) -> OpenApiRouter<Service> {
+    for path in routes.get_openapi_mut().paths.paths.values_mut() {
+        let operations = [
+            &mut path.get,
+            &mut path.put,
+            &mut path.post,
+            &mut path.delete,
+            &mut path.patch,
+        ];
+        for operation in operations.into_iter().flatten() {
+            operation.security = Some(requirements(access));
+        }
+    }
+    routes.route_layer(middleware::from_fn(
+        move |Extension(service): Extension<Service>, request: Request, next: Next| {
+            admit(access, service, request, next)
+        },
+    ))
+}
+
+async fn admit(access: Access, service: Service, request: Request, next: Next) -> Response {
+    match caller(&service, request.headers()).await {
+        Ok(Some(Caller::Session)) => next.run(request).await,
+        Ok(Some(Caller::Key(scope))) if access.key_scope().is_some_and(|need| scope >= need) => {
+            next.run(request).await
+        }
+        Ok(Some(Caller::Key(_))) => ApiError::insufficient_scope().into_response(),
+        Ok(None) => ApiError::unauthenticated().into_response(),
+        Err(error) => error.into_response(),
+    }
+}
+
+/// axum runs this outside every `route_layer`, so it asks for a caller itself.
+pub(super) async fn method_not_allowed(
+    Extension(service): Extension<Service>,
+    headers: HeaderMap,
+) -> ApiError {
+    match require_caller(&service, &headers).await {
+        Ok(()) => ApiError::method_not_allowed(),
+        Err(error) => error,
+    }
+}
+
+/// Refuses a request that has no caller. A write asks again once its body has arrived, since the
+/// session or key it was let in with may have ended while the client held the body back.
+pub(super) async fn require_caller(service: &Service, headers: &HeaderMap) -> Result<(), ApiError> {
+    let caller = caller(service, headers).await?;
+    caller.map(drop).ok_or_else(ApiError::unauthenticated)
+}
+
+/// A bearer token is judged alone: a cookie beside a wrong one does not help.
+async fn caller(service: &Service, headers: &HeaderMap) -> Result<Option<Caller>, ApiError> {
+    if let Some(token) = bearer_token(headers) {
+        let scope = service.scope_of_api_key(token).await?;
+        return Ok(scope.map(Caller::Key));
+    }
+    let signed_in = has_session(service, headers).await?;
+    Ok(signed_in.then_some(Caller::Session))
+}
 
 /// Whether the request carries the cookie of a valid session.
 pub(super) async fn has_session(service: &Service, headers: &HeaderMap) -> Result<bool, ApiError> {
@@ -15,4 +117,39 @@ pub(super) async fn has_session(service: &Service, headers: &HeaderMap) -> Resul
         return Ok(false);
     };
     Ok(service.session_is_valid(cookie.value()).await?)
+}
+
+/// The token of the first `Bearer` authorization; empty, so never valid, if it cannot be read.
+fn bearer_token(headers: &HeaderMap) -> Option<&str> {
+    let values = headers.get_all(header::AUTHORIZATION);
+    values.iter().find_map(|value| {
+        let mut parts = value.as_bytes().splitn(2, u8::is_ascii_whitespace);
+        let scheme = parts.next()?;
+        let token = parts.next().unwrap_or_default().trim_ascii();
+        scheme
+            .eq_ignore_ascii_case(b"bearer")
+            .then(|| std::str::from_utf8(token).unwrap_or_default())
+    })
+}
+
+/// Any one of these opens the operation.
+fn requirements(access: Access) -> Vec<SecurityRequirement> {
+    let session = SecurityRequirement::new(SESSION_SCHEME, [""; 0]);
+    let key = access
+        .key_scope()
+        .map(|scope| SecurityRequirement::new(KEY_SCHEME, [scope.as_str()]));
+    std::iter::once(session).chain(key).collect()
+}
+
+/// Declares the two ways of signing in that the operations refer to.
+pub(super) struct SecuritySchemes;
+
+impl Modify for SecuritySchemes {
+    fn modify(&self, document: &mut Document) {
+        let components = document.components.get_or_insert_default();
+        let cookie = ApiKey::Cookie(ApiKeyValue::new(SESSION_COOKIE));
+        components.add_security_scheme(SESSION_SCHEME, SecurityScheme::ApiKey(cookie));
+        let bearer = HttpBuilder::new().scheme(HttpAuthScheme::Bearer).build();
+        components.add_security_scheme(KEY_SCHEME, SecurityScheme::Http(bearer));
+    }
 }

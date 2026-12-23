@@ -18,6 +18,7 @@ use tokio_util::io::ReaderStream;
 use utoipa::{IntoParams, ToSchema};
 
 use super::extract::{PathParam, QueryParams};
+use super::gate::require_caller;
 use super::problem::{ApiError, Problems};
 use super::{Created, created};
 use crate::service::Service;
@@ -113,6 +114,7 @@ async fn upload(
     let bytes = tokio::time::timeout(BODY_TIMEOUT, receive(body, limit))
         .await
         .map_err(|_| ApiError::body_too_slow())??;
+    require_caller(service, headers).await?;
     let attachment = service
         .attach_holding(target, &query.filename, mime_type, bytes, permit)
         .await?;
