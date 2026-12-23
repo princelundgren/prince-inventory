@@ -56,6 +56,8 @@ impl InventoryClient {
         let normalized = normalize_base_url(base_url.as_ref())?;
         let http = reqwest::Client::builder()
             .connect_timeout(DEFAULT_CONNECT_TIMEOUT)
+            // Following one can turn a write into a read that succeeds, or send a file elsewhere.
+            .redirect(reqwest::redirect::Policy::none())
             .build()?;
         Ok(Self {
             base_url: normalized,

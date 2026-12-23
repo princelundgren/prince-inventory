@@ -3,14 +3,15 @@
 mod common;
 
 use axum::Router;
-use axum::http::header::CONTENT_TYPE;
+use axum::http::header::{CONTENT_TYPE, LOCATION};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::routing::any;
 use common::{serve, serve_with_upload_limit};
 use prince_inventory_client::{ClientError, InventoryClient};
 use prince_inventory_core::{
     ArchivedFilter, AttachmentTarget, DeleteMode, EntityType, FieldDeleteMode, FieldDraft,
-    FieldKey, FieldPreset, FieldType, Filename, ItemDraft, ItemPatch, LocationDraft, LocationPatch,
-    MimeType, PageRequest, TagDraft,
+    FieldKey, FieldPreset, FieldType, Filename, ItemDraft, ItemId, ItemPatch, LocationDraft,
+    LocationPatch, MimeType, PageRequest, TagDraft,
 };
 use prince_inventory_server::service::Service;
 use tempfile::TempDir;
@@ -273,4 +274,36 @@ async fn only_the_start_of_a_huge_error_body_is_read() {
         panic!("{error}");
     };
     assert_eq!(body.len(), 64 * 1024);
+}
+
+/// A client of a server that redirects everything to a path that answers 200.
+async fn client_redirected(status: StatusCode) -> InventoryClient {
+    let router = Router::new()
+        .route("/elsewhere", any(async || StatusCode::OK))
+        .fallback(move || std::future::ready((status, [(LOCATION, "/elsewhere")])));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    InventoryClient::new(url, None).unwrap()
+}
+
+#[tokio::test]
+async fn a_redirect_is_an_error_and_is_not_followed() {
+    let see_other = client_redirected(StatusCode::SEE_OTHER).await;
+    let temporary = client_redirected(StatusCode::TEMPORARY_REDIRECT).await;
+    let name = Filename::parse("a").unwrap();
+    let kind = MimeType::parse("text/plain").unwrap();
+    let target = AttachmentTarget::Item(ItemId(1));
+
+    let deleted = see_other.delete_item(ItemId(1)).await;
+    let uploaded = temporary.upload_attachment(target, &name, &kind, b"a".to_vec());
+
+    assert!(matches!(
+        deleted,
+        Err(ClientError::UnexpectedStatus { status: 303, .. })
+    ));
+    assert!(matches!(
+        uploaded.await,
+        Err(ClientError::UnexpectedStatus { status: 307, .. })
+    ));
 }
