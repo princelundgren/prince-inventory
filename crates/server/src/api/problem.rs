@@ -63,6 +63,14 @@ impl ApiError {
         )
     }
 
+    pub(crate) fn unknown_host() -> Self {
+        Self::new(
+            StatusCode::FORBIDDEN,
+            "unknown_host",
+            "the server is not known by this host name; add it with --public-url",
+        )
+    }
+
     pub(super) fn cross_site() -> Self {
         Self::new(
             StatusCode::FORBIDDEN,
