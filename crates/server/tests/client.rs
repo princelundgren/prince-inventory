@@ -7,6 +7,7 @@ use axum::http::header::CONTENT_TYPE;
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use common::serve;
 use prince_inventory_client::{ClientError, InventoryClient};
+use prince_inventory_core::{ArchivedFilter, ItemDraft, ItemPatch, PageRequest, TagDraft};
 use prince_inventory_server::service::Service;
 use tempfile::TempDir;
 use tokio::net::TcpListener;
@@ -17,11 +18,78 @@ async fn client() -> (InventoryClient, Service, TempDir) {
     (InventoryClient::new(base, None).unwrap(), service, dir)
 }
 
+#[track_caller]
+fn assert_refused<T: std::fmt::Debug>(result: Result<T, ClientError>, status: u16, code: &str) {
+    match result {
+        Err(ClientError::Problem {
+            status: answered,
+            problem,
+        }) => assert_eq!((answered, problem.code.as_str()), (status, code)),
+        other => panic!("expected a {status} problem, got {other:?}"),
+    }
+}
+
 #[tokio::test]
 async fn health_answers() {
     let (client, _service, _dir) = client().await;
 
     assert_eq!(client.health().await.unwrap().status, "ok");
+}
+
+#[tokio::test]
+async fn items_are_managed_listed_and_searched() {
+    let (client, _service, _dir) = client().await;
+    let saw = client
+        .create_item(&ItemDraft::new("bow saw"))
+        .await
+        .unwrap();
+    client.create_item(&ItemDraft::new("hammer")).await.unwrap();
+
+    let patch = ItemPatch {
+        archived: Some(true),
+        ..ItemPatch::default()
+    };
+    let patched = client.patch_item(saw.id, &patch).await.unwrap();
+    let adjusted = client.adjust_quantity(saw.id, 2).await.unwrap();
+
+    assert!(patched.archived);
+    assert_eq!(adjusted.quantity.get(), saw.quantity.get() + 2);
+    assert_eq!(client.get_item(saw.id).await.unwrap(), adjusted);
+    let second = PageRequest::new(Some(1), Some(1)).unwrap();
+    let page = client.list_items(ArchivedFilter::Include, second).await;
+    let page = page.unwrap();
+    assert_eq!((page.total, page.limit, page.offset), (2, 1, 1));
+    let found = client.search_items("sa", ArchivedFilter::Only, PageRequest::default());
+    assert_eq!(found.await.unwrap().items, [adjusted]);
+    client.delete_item(saw.id).await.unwrap();
+    assert_refused(client.get_item(saw.id).await, 404, "not_found");
+    assert_refused(client.adjust_quantity(saw.id, 1).await, 404, "not_found");
+}
+
+#[tokio::test]
+async fn tags_are_managed_and_put_on_items() {
+    let (client, _service, _dir) = client().await;
+    let item = client.create_item(&ItemDraft::new("saw")).await.unwrap().id;
+    let draft = |name: &str| TagDraft {
+        name: name.to_owned(),
+    };
+    let tag = client.create_tag(&draft("wood")).await.unwrap();
+
+    let renamed = client.rename_tag(tag.id, &draft("oak")).await.unwrap();
+    client.add_item_tag(item, tag.id).await.unwrap();
+
+    assert_eq!(client.get_tag(tag.id).await.unwrap(), renamed);
+    assert_eq!(
+        client.item_tags(item).await.unwrap(),
+        std::slice::from_ref(&renamed)
+    );
+    let listed = client.list_tags(PageRequest::default()).await.unwrap();
+    assert_eq!(listed.items, [renamed]);
+    client.remove_item_tag(item, tag.id).await.unwrap();
+    assert!(client.item_tags(item).await.unwrap().is_empty());
+    client.delete_tag(tag.id).await.unwrap();
+    assert_refused(client.get_tag(tag.id).await, 404, "not_found");
+    assert_refused(client.create_tag(&draft(" ")).await, 422, "validation");
 }
 
 /// A client of a server that gives every request the same answer.

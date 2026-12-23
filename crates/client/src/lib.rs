@@ -1,6 +1,8 @@
+mod items;
+
 use std::time::Duration;
 
-use prince_inventory_core::{HealthStatus, ProblemDetails};
+use prince_inventory_core::{HealthStatus, PageRequest, ProblemDetails};
 use reqwest::{RequestBuilder, Response, header};
 use serde::de::DeserializeOwned;
 use thiserror::Error;
@@ -69,6 +71,11 @@ impl InventoryClient {
     /// The URL of an API path, given without its leading slash.
     fn url(&self, path: &str) -> String {
         format!("{}/api/v1/{path}", self.base_url)
+    }
+
+    fn page(&self, path: &str, page: PageRequest) -> RequestBuilder {
+        let range = [("limit", page.limit()), ("offset", page.offset())];
+        self.http.get(self.url(path)).query(&range)
     }
 
     async fn json<T: DeserializeOwned>(&self, request: RequestBuilder) -> Result<T, ClientError> {
