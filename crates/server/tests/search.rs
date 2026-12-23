@@ -3,7 +3,7 @@ mod common;
 use common::{define, service};
 use prince_inventory_core::{
     ArchivedFilter, EntityType, FieldDraft, FieldKey, FieldType, ItemDraft, ItemId, ItemPatch,
-    MAX_SEARCH_QUERY_LEN, PageRequest, ValidationError,
+    PageRequest, ValidationError,
 };
 use prince_inventory_server::db;
 use prince_inventory_server::service::{Service, ServiceError};
@@ -215,7 +215,7 @@ async fn deleting_tagged_and_untagged_items_removes_their_index_rows() {
 async fn refuses_queries_over_the_length_limit() {
     let (service, _dir) = service().await;
     let id = service.create_item(&ItemDraft::new("é")).await.unwrap().id;
-    let longest = "é ".repeat(MAX_SEARCH_QUERY_LEN / 2);
+    let longest = "é ".repeat(50);
 
     assert_eq!(found(&service, &longest).await, [id]);
     assert!(matches!(

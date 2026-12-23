@@ -43,6 +43,13 @@ fn openapi_prints_every_route_and_creates_no_files() {
         "get /api/v1/locations/{id}",
         "patch /api/v1/locations/{id}",
         "delete /api/v1/locations/{id}",
+        "get /api/v1/fields/{entity_type}",
+        "post /api/v1/fields/presets",
+        "get /api/v1/fields/{entity_type}/{key}",
+        "post /api/v1/fields/{entity_type}/{key}",
+        "put /api/v1/fields/{entity_type}/{key}",
+        "delete /api/v1/fields/{entity_type}/{key}",
+        "get /api/v1/search",
         "get /api/v1/tags",
         "post /api/v1/tags",
         "get /api/v1/tags/{id}",
@@ -53,9 +60,24 @@ fn openapi_prints_every_route_and_creates_no_files() {
     routes.sort_unstable();
     assert_eq!(routes, expected);
     assert_references_resolve(&document, &document);
+    let field = &document["components"]["schemas"]["FieldDefinition"];
+    for member in ["entity_type", "key", "name"] {
+        assert!(field["properties"][member].is_object(), "{member}");
+    }
     // Sent as `null` when empty, never left out.
-    let required = &document["components"]["schemas"]["Item"]["required"];
-    assert!(required.as_array().unwrap().contains(&"location_id".into()));
+    for (schema, member) in [
+        ("Item", "location_id"),
+        ("Location", "parent_id"),
+        ("FieldDefinition", "unit"),
+        ("FieldDefinition", "default_value"),
+    ] {
+        let required = &document["components"]["schemas"][schema]["required"];
+        let required = required.as_array().unwrap();
+        assert!(required.contains(&member.into()), "{schema}.{member}");
+    }
+    let put = &document["paths"]["/api/v1/fields/{entity_type}/{key}"]["put"];
+    let description = put["description"].as_str().unwrap();
+    assert!(description.contains("without `entity_type` and `key`"));
 }
 
 fn assert_references_resolve(document: &Value, part: &Value) {

@@ -23,7 +23,7 @@ pub const MAX_NAME_LEN: usize = 256;
 pub const MAX_DESCRIPTION_LEN: usize = 16384;
 /// How many locations deep a location can be, a top-level one counting as the first.
 pub const MAX_LOCATION_DEPTH: usize = 32;
-pub const MAX_SEARCH_QUERY_LEN: usize = 256;
+pub const MAX_SEARCH_QUERY_LEN: usize = 100;
 /// The most bytes a record's `extra` can take as JSON.
 pub const MAX_EXTRA_BYTES: usize = 64 * 1024;
 
@@ -34,6 +34,7 @@ pub struct HealthStatus {
     pub version: String,
 }
 
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EntityType {
@@ -113,6 +114,7 @@ pub enum ValidationError {
     TooManyFields,
 }
 
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct FieldKey(String);

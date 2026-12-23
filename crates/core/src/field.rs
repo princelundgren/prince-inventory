@@ -17,6 +17,7 @@ pub const MAX_CHOICES: usize = 100;
 pub const MAX_FIELD_VALUE_LEN: usize = 4096;
 
 /// What a custom field holds.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FieldType {
@@ -63,24 +64,42 @@ impl FieldType {
 }
 
 /// What deleting a custom field does with the values records hold for it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FieldDeleteMode {
     /// Delete only a field no record has a value for.
+    #[default]
     RefuseIfUsed,
     /// Remove the field's value from every record that has one.
     DiscardValues,
 }
 
-/// The writable part of a custom field definition.
+/// What deleting a custom field did.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FieldDeletion {
+    /// How many records lost a value
+    pub discarded: u64,
+}
+
+/// The writable part of a custom field definition. Read from JSON, only `name` and `field_type`
+/// are required and an unknown member is refused.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct FieldDraft {
     pub name: String,
     pub field_type: FieldType,
+    #[serde(default)]
     pub unit: Option<String>,
+    #[serde(default)]
     pub default_value: Option<Value>,
+    #[serde(default)]
     pub choices: Vec<String>,
+    #[serde(default)]
     pub multi_choice: bool,
+    #[serde(default)]
     pub sort_order: i64,
 }
 
@@ -216,11 +235,64 @@ impl FieldDraft {
 
 /// A stored custom field; its entity type and key identify it and never change.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(from = "FlatFieldDefinition")]
 pub struct FieldDefinition {
     pub entity_type: EntityType,
     pub key: FieldKey,
     #[serde(flatten)]
     pub field: FieldDraft,
+}
+
+// The flat JSON form, since `flatten` can't read into a struct that refuses unknown members.
+/// A stored custom field; its entity type and key identify it and never change.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Deserialize)]
+struct FlatFieldDefinition {
+    entity_type: EntityType,
+    key: FieldKey,
+    name: String,
+    field_type: FieldType,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    unit: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    default_value: Option<Value>,
+    choices: Vec<String>,
+    multi_choice: bool,
+    sort_order: i64,
+}
+
+// Derived from `FieldDefinition` itself, the schema would be an `allOf` that no value matches,
+// since the draft's branch refuses the two other members.
+#[cfg(feature = "openapi")]
+impl utoipa::PartialSchema for FieldDefinition {
+    fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::Schema> {
+        FlatFieldDefinition::schema()
+    }
+}
+
+#[cfg(feature = "openapi")]
+impl utoipa::ToSchema for FieldDefinition {
+    fn schemas(schemas: &mut Vec<(String, utoipa::openapi::RefOr<utoipa::openapi::Schema>)>) {
+        FlatFieldDefinition::schemas(schemas);
+    }
+}
+
+impl From<FlatFieldDefinition> for FieldDefinition {
+    fn from(flat: FlatFieldDefinition) -> Self {
+        Self {
+            entity_type: flat.entity_type,
+            key: flat.key,
+            field: FieldDraft {
+                name: flat.name,
+                field_type: flat.field_type,
+                unit: flat.unit,
+                default_value: flat.default_value,
+                choices: flat.choices,
+                multi_choice: flat.multi_choice,
+                sort_order: flat.sort_order,
+            },
+        }
+    }
 }
 
 /// Fails unless every key of `extra` is one of the entity's `definitions` and its value fits it.
@@ -504,6 +576,24 @@ mod tests {
             serde_json::from_value::<FieldDefinition>(encoded).unwrap(),
             definition
         );
+    }
+
+    #[test]
+    fn a_field_draft_needs_a_name_and_a_type_and_refuses_an_unknown_member() {
+        let draft: FieldDraft =
+            serde_json::from_value(json!({"name": "Radio", "field_type": "text"})).unwrap();
+        assert_eq!(draft, FieldDraft::new("Radio", FieldType::Text));
+
+        for refused in [
+            json!({"name": "Radio"}),
+            json!({"field_type": "text"}),
+            json!({"name": "Radio", "field_type": "text", "multichoice": true}),
+        ] {
+            assert!(
+                serde_json::from_value::<FieldDraft>(refused.clone()).is_err(),
+                "{refused}"
+            );
+        }
     }
 
     #[test]

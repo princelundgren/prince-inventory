@@ -2,10 +2,12 @@
 
 mod cross_site;
 mod extract;
+mod fields;
 mod health;
 mod items;
 mod locations;
 mod problem;
+mod search;
 mod tags;
 
 use axum::extract::DefaultBodyLimit;
@@ -60,6 +62,15 @@ fn documented_routes() -> OpenApiRouter<Service> {
             locations::patch_location,
             locations::delete_location
         ))
+        .routes(routes!(fields::list_fields))
+        .routes(routes!(fields::apply_field_preset))
+        .routes(routes!(
+            fields::get_field,
+            fields::create_field,
+            fields::update_field,
+            fields::delete_field
+        ))
+        .routes(routes!(search::search_items))
         .routes(routes!(tags::list_tags, tags::create_tag))
         .routes(routes!(tags::get_tag, tags::rename_tag, tags::delete_tag))
         .routes(routes!(tags::list_item_tags))
