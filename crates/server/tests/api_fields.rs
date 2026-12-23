@@ -2,13 +2,13 @@ mod common;
 
 use common::{problem, serve};
 use prince_inventory_core::{EntityType, FieldDefinition, FieldDeletion, ItemDraft};
-use reqwest::{Client, header};
+use reqwest::header;
 use serde_json::json;
 
 #[tokio::test]
 async fn a_field_is_created_replaced_and_deleted_with_its_values() {
     let (base, service, _dir) = serve().await;
-    let http = Client::new();
+    let http = common::http();
     let url = format!("{base}/fields/item/size");
 
     let created = http
@@ -64,7 +64,7 @@ async fn a_field_is_created_replaced_and_deleted_with_its_values() {
 #[tokio::test]
 async fn a_bad_field_path_or_body_is_refused() {
     let (base, _service, _dir) = serve().await;
-    let http = Client::new();
+    let http = common::http();
     let draft = json!({"name": "Size", "field_type": "integer"});
 
     for path in ["fields/tag/size", "fields/item/Not-A-Key"] {
@@ -80,7 +80,7 @@ async fn a_bad_field_path_or_body_is_refused() {
 #[tokio::test]
 async fn a_preset_adds_item_fields_once() {
     let (base, _service, _dir) = serve().await;
-    let http = Client::new();
+    let http = common::http();
     let apply = || {
         let request = http.post(format!("{base}/fields/presets"));
         request.json(&json!({"preset": "purchases"})).send()

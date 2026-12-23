@@ -2,7 +2,6 @@ mod common;
 
 use common::{problem, serve};
 use prince_inventory_core::{Item, ItemDraft, MAX_SEARCH_QUERY_LEN, Page};
-use reqwest::Client;
 
 #[tokio::test]
 async fn search_pages_the_matches_and_refuses_a_bad_query() {
@@ -14,7 +13,7 @@ async fn search_pages_the_matches_and_refuses_a_bad_query() {
             saws.push(item);
         }
     }
-    let http = Client::new();
+    let http = common::http();
     let get = async |query: &str| {
         let request = http.get(format!("{base}/search{query}"));
         request.send().await.unwrap()

@@ -2,12 +2,12 @@ mod common;
 
 use std::time::Duration;
 
-use common::{problem, serve, serve_with_upload_limit};
+use common::{TEST_KEY, problem, serve, serve_with_upload_limit};
 use prince_inventory_core::{
     Attachment, AttachmentTarget, ItemDraft, LocationDraft, Page, PageRequest,
 };
 use prince_inventory_server::service::Service;
-use reqwest::{Client, header};
+use reqwest::header;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 
@@ -27,7 +27,7 @@ async fn attachments_are_listed_read_and_deleted() {
     };
     let on_item = attach(AttachmentTarget::Item(item), "item.txt").await;
     let on_place = attach(AttachmentTarget::Location(place), "place.txt").await;
-    let http = Client::new();
+    let http = common::http();
 
     for (path, expected) in [("items/1", &on_item), ("locations/1", &on_place)] {
         let page = http.get(format!("{base}/{path}/attachments")).send();
@@ -51,7 +51,7 @@ async fn an_upload_stores_the_raw_body_with_its_name_and_type() {
         .create_location(&LocationDraft::new("bench"))
         .await
         .unwrap();
-    let http = Client::new();
+    let http = common::http();
     let of_item = format!("{base}/items/1/attachments");
 
     let upload = http.post(format!("{of_item}?filename=manual%201.pdf"));
@@ -97,7 +97,7 @@ async fn a_file_may_be_larger_than_a_json_body_may_be() {
     service.create_item(&ItemDraft::new("drill")).await.unwrap();
     let url = format!("{base}/items/1/attachments?filename=a");
 
-    let upload = Client::new().post(url).body(vec![0; 3 * 1024 * 1024]);
+    let upload = common::http().post(url).body(vec![0; 3 * 1024 * 1024]);
 
     assert_eq!(upload.send().await.unwrap().status(), 201);
 }
@@ -121,9 +121,12 @@ async fn a_file_over_the_limit_is_refused_without_waiting_for_its_end() {
         .await
         .unwrap()
         .id;
-    let head = "POST /api/v1/items/1/attachments?filename=a HTTP/1.1\r\nHost: test\r\n";
+    let head = format!(
+        "POST /api/v1/items/1/attachments?filename=a HTTP/1.1\r\nHost: test\r\n\
+         Authorization: Bearer {TEST_KEY}\r\n"
+    );
 
-    let exact = Client::new().post(format!("{base}/items/1/attachments?filename=a"));
+    let exact = common::http().post(format!("{base}/items/1/attachments?filename=a"));
     assert_eq!(exact.body("12345678").send().await.unwrap().status(), 201);
     // Neither request is ever finished: the first sends no body, the second no last chunk.
     for request in [
@@ -149,7 +152,7 @@ async fn an_upload_that_cannot_succeed_is_refused_before_its_file_is_sent() {
     ] {
         let request = format!(
             "POST /api/v1/{path} HTTP/1.1\r\nHost: test\r\nContent-Type: {content_type}\r\n\
-             Content-Length: 5\r\n\r\n"
+             Authorization: Bearer {TEST_KEY}\r\nContent-Length: 5\r\n\r\n"
         );
         let status = status_line(&base, &request).await;
         assert!(status.contains(expected), "{path}: {status}");
@@ -164,7 +167,7 @@ async fn a_client_still_sending_its_file_gets_the_refusal() {
     service.create_item(&ItemDraft::new("drill")).await.unwrap();
     let too_large = format!("{small}/items/1/attachments?filename=a");
     let file = vec![0; 8 * 1024 * 1024];
-    let http = Client::new();
+    let http = common::http();
 
     // The reset this guards against is a race, so one attempt could miss it.
     for _ in 0..20 {
@@ -181,8 +184,11 @@ async fn a_client_still_sending_its_file_gets_the_refusal() {
 #[tokio::test]
 async fn a_client_waiting_for_leave_to_send_gets_the_refusal_instead() {
     let (base, _service, _dir) = serve().await;
-    let request = "POST /api/v1/items/9/attachments?filename=a HTTP/1.1\r\nHost: test\r\n\
-                   Expect: 100-continue\r\nContent-Length: 5\r\n\r\n";
+    let request = format!(
+        "POST /api/v1/items/9/attachments?filename=a HTTP/1.1\r\nHost: test\r\n\
+         Authorization: Bearer {TEST_KEY}\r\n\
+         Expect: 100-continue\r\nContent-Length: 5\r\n\r\n"
+    );
 
     let address = base.strip_prefix("http://").unwrap();
     let address = address.strip_suffix("/api/v1").unwrap();
@@ -212,7 +218,7 @@ async fn an_attachment_list_takes_a_page_and_nothing_else() {
         let stored = service.attach(target, name, "text/plain", b"abc".to_vec());
         stored.await.unwrap();
     }
-    let http = Client::new();
+    let http = common::http();
     let get = |query: &str| {
         http.get(format!("{base}/items/{}/attachments{query}", item.0))
             .send()
@@ -238,7 +244,7 @@ async fn served_as(base: &str, service: &Service, name: &str, mime_type: &str) -
         .attach(target, name, mime_type, b"abc".to_vec())
         .await;
     let url = format!("{base}/attachments/{}/content", stored.unwrap().id.0);
-    let response = Client::new().get(url).send().await.unwrap();
+    let response = common::http().get(url).send().await.unwrap();
 
     assert_eq!(response.status(), 200);
     assert_eq!(
@@ -320,7 +326,7 @@ async fn a_large_file_comes_back_whole_and_a_missing_one_is_a_404() {
     let stored = service
         .attach(target, "a", "video/mp4", content.clone())
         .await;
-    let http = Client::new();
+    let http = common::http();
     let url = format!("{base}/attachments/{}/content", stored.unwrap().id.0);
 
     let response = http.get(url).send().await.unwrap();

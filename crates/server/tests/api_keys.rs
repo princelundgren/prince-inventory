@@ -60,7 +60,11 @@ async fn keys_are_listed_by_name() {
     let listed = service.list_api_keys().await.unwrap();
 
     assert_eq!(tablet.name, "tablet");
-    assert_eq!(listed, [backup, tablet]);
+    let [first, second, common] = listed.as_slice() else {
+        panic!("{listed:?}");
+    };
+    assert_eq!([first, second], [&backup, &tablet]);
+    assert_eq!(common.name, "test suite");
 }
 
 #[tokio::test]
@@ -83,13 +87,13 @@ async fn a_name_that_is_taken_or_blank_is_refused() {
 async fn revoking_an_unknown_key_is_not_found() {
     let (service, _dir) = service().await;
 
-    let refused = service.revoke_api_key(ApiKeyId(1)).await;
+    let refused = service.revoke_api_key(ApiKeyId(99)).await;
 
     assert!(matches!(
         refused,
         Err(ServiceError::NotFound {
             entity: Entity::ApiKey,
-            id: 1
+            id: 99
         })
     ));
 }
@@ -105,7 +109,8 @@ async fn the_database_holds_no_token() {
 
     let stored: Vec<String> = sqlx::query_scalar(
         "SELECT token_hash || ' ' || expires_at FROM sessions \
-         UNION ALL SELECT name || ' ' || scope || ' ' || token_hash || ' ' || created_at FROM api_keys",
+         UNION ALL SELECT name || ' ' || scope || ' ' || token_hash || ' ' || created_at \
+         FROM api_keys WHERE name = 'tablet'",
     )
     .fetch_all(&pool)
     .await

@@ -5,7 +5,7 @@ use prince_inventory_core::{
     ItemDraft, Location, LocationDraft, LocationId, LocationNode, MAX_LOCATION_DEPTH, Page,
 };
 use prince_inventory_server::service::Service;
-use reqwest::{Client, header};
+use reqwest::header;
 use serde_json::json;
 
 async fn add(service: &Service, name: &str, parent: Option<LocationId>) -> LocationId {
@@ -18,7 +18,7 @@ async fn add(service: &Service, name: &str, parent: Option<LocationId>) -> Locat
 async fn a_location_is_created_read_patched_and_deleted() {
     let (base, service, _dir) = serve().await;
     let house = add(&service, "house", None).await;
-    let http = Client::new();
+    let http = common::http();
     let locations = format!("{base}/locations");
 
     let created = http
@@ -51,7 +51,7 @@ async fn deleting_follows_the_mode() {
     let mut draft = ItemDraft::new("saw");
     draft.location_id = Some(full);
     let item = service.create_item(&draft).await.unwrap();
-    let http = Client::new();
+    let http = common::http();
     let url = format!("{base}/locations/{}", full.0);
     let delete = async |query: String| {
         let request = http.delete(format!("{url}{query}"));
@@ -86,7 +86,7 @@ async fn the_tree_nests_locations_by_parent_and_name() {
     add(&service, "barn", None).await;
     add(&service, "box", Some(attic)).await;
 
-    let tree = Client::new().get(format!("{base}/locations/tree")).send();
+    let tree = common::http().get(format!("{base}/locations/tree")).send();
     let tree: Vec<LocationNode> = tree.await.unwrap().json().await.unwrap();
 
     let outline: Vec<String> = tree.iter().map(outline).collect();
@@ -101,7 +101,7 @@ async fn the_deepest_tree_the_api_allows_is_served_and_read_back() {
         parent = Some(add(&service, "level", parent).await);
     }
 
-    let tree = Client::new().get(format!("{base}/locations/tree")).send();
+    let tree = common::http().get(format!("{base}/locations/tree")).send();
     let tree: Vec<LocationNode> = tree.await.unwrap().json().await.unwrap();
 
     let mut depth = 0;
