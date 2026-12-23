@@ -1,6 +1,7 @@
 //! The operations on the inventory, shared by every front end.
 
 mod attachments;
+mod fields;
 mod items;
 mod locations;
 mod search;
@@ -9,7 +10,7 @@ mod tags;
 use std::fmt;
 use std::path::PathBuf;
 
-use prince_inventory_core::{LocationId, ValidationError};
+use prince_inventory_core::{EntityType, FieldKey, LocationId, ValidationError};
 use sqlx::sqlite::{Sqlite, SqliteConnection, SqlitePool};
 use sqlx::{Error as SqlxError, Transaction};
 use thiserror::Error;
@@ -41,6 +42,8 @@ impl fmt::Display for Entity {
 pub enum ServiceError {
     #[error("{entity} {id} does not exist")]
     NotFound { entity: Entity, id: i64 },
+    #[error("there is no {} field '{}'", entity.as_str(), key.as_str())]
+    FieldNotFound { entity: EntityType, key: FieldKey },
     #[error(transparent)]
     Validation(#[from] ValidationError),
     #[error("{0}")]
