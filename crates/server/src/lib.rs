@@ -1,21 +1,31 @@
 mod api;
 mod blob;
 pub mod db;
+mod host;
 pub mod service;
 pub mod sign_in;
 mod token;
 #[cfg(feature = "embed-web")]
 pub mod web;
 
+use std::sync::Arc;
+
 use axum::Router;
+use axum::http::{HeaderValue, header};
 use axum::middleware;
+use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::trace::TraceLayer;
 
 pub use api::openapi_document;
+pub use host::{PublicUrl, PublicUrlError};
 use service::Service;
 
 /// The default of `max_upload_bytes`, 100 MiB.
 pub const DEFAULT_MAX_UPLOAD_BYTES: u64 = 100 * 1024 * 1024;
+/// Astryx adds `<style>` elements at runtime and takes no nonce.
+const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; \
+                                       object-src 'none'; base-uri 'none'; frame-ancestors 'none'; \
+                                       form-action 'self'";
 
 /// How [`build_router`] serves a [`Service`].
 pub struct ServerOptions {
@@ -23,6 +33,8 @@ pub struct ServerOptions {
     pub max_upload_bytes: u64,
     /// The token that lets first-run setup choose the password; without one, setup is refused.
     pub setup_token: Option<String>,
+    /// The URLs whose host names the server answers to, besides `localhost` and IP addresses.
+    pub public_urls: Vec<PublicUrl>,
 }
 
 impl Default for ServerOptions {
@@ -30,12 +42,14 @@ impl Default for ServerOptions {
         Self {
             max_upload_bytes: DEFAULT_MAX_UPLOAD_BYTES,
             setup_token: None,
+            public_urls: Vec::new(),
         }
     }
 }
 
 /// The API, and with the `embed-web` feature the web app, served from `service`.
-pub fn build_router(service: Service, options: ServerOptions) -> Router {
+pub fn build_router(service: Service, mut options: ServerOptions) -> Router {
+    let public_urls: Arc<[PublicUrl]> = std::mem::take(&mut options.public_urls).into();
     let router = api::router(service, options);
 
     #[cfg(feature = "embed-web")]
@@ -45,6 +59,18 @@ pub fn build_router(service: Service, options: ServerOptions) -> Router {
 
     // Layers wrap only the routes and fallbacks added before them.
     router
+        .layer(middleware::from_fn_with_state(
+            public_urls,
+            host::refuse_unknown,
+        ))
         .layer(middleware::from_fn(api::unread_bodies))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::X_CONTENT_TYPE_OPTIONS,
+            HeaderValue::from_static("nosniff"),
+        ))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(CONTENT_SECURITY_POLICY),
+        ))
         .layer(TraceLayer::new_for_http())
 }

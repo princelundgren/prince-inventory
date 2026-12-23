@@ -16,11 +16,12 @@ mod search;
 mod tags;
 
 use axum::extract::DefaultBodyLimit;
-use axum::http::{HeaderName, StatusCode, header};
+use axum::http::{HeaderName, HeaderValue, StatusCode, header};
 use axum::middleware;
 use axum::routing::any;
 use axum::{Extension, Json, Router};
 use prince_inventory_core::ProblemDetails;
+use tower_http::set_header::SetResponseHeaderLayer;
 use utoipa::OpenApi;
 use utoipa::openapi::OpenApi as Document;
 use utoipa_axum::router::OpenApiRouter;
@@ -134,6 +135,10 @@ pub(crate) fn router(service: Service, options: ServerOptions) -> Router {
         .method_not_allowed_fallback(gate::method_not_allowed)
         .layer(DefaultBodyLimit::max(MAX_JSON_BODY_BYTES))
         .layer(middleware::from_fn(cross_site::refuse))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("no-store"),
+        ))
         .layer(Extension(attachments::Uploads::new(
             options.max_upload_bytes,
         )))

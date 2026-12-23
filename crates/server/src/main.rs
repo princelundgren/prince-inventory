@@ -6,7 +6,7 @@ use clap::{Parser, Subcommand};
 use prince_inventory_server::service::{self, Service};
 use prince_inventory_server::sign_in::new_setup_token;
 use prince_inventory_server::{
-    DEFAULT_MAX_UPLOAD_BYTES, ServerOptions, build_router, db, openapi_document,
+    DEFAULT_MAX_UPLOAD_BYTES, PublicUrl, ServerOptions, build_router, db, openapi_document,
 };
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
@@ -50,6 +50,16 @@ struct Args {
         default_value_t = DEFAULT_MAX_UPLOAD_BYTES
     )]
     max_upload_bytes: u64,
+
+    /// A URL the server is reached by, so that it answers to that host name besides `localhost`
+    /// and IP addresses; repeat it, or separate several with commas.
+    #[arg(
+        long = "public-url",
+        env = "PRINCE_INVENTORY_PUBLIC_URL",
+        value_name = "URL",
+        value_delimiter = ','
+    )]
+    public_urls: Vec<PublicUrl>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -105,6 +115,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let options = ServerOptions {
         max_upload_bytes: args.max_upload_bytes,
         setup_token,
+        public_urls: args.public_urls,
     };
     axum::serve(listener, build_router(service, options))
         .with_graceful_shutdown(shutdown_signal())

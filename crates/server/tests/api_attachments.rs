@@ -122,7 +122,7 @@ async fn a_file_over_the_limit_is_refused_without_waiting_for_its_end() {
         .unwrap()
         .id;
     let head = format!(
-        "POST /api/v1/items/1/attachments?filename=a HTTP/1.1\r\nHost: test\r\n\
+        "POST /api/v1/items/1/attachments?filename=a HTTP/1.1\r\nHost: localhost\r\n\
          Authorization: Bearer {TEST_KEY}\r\n"
     );
 
@@ -151,7 +151,7 @@ async fn an_upload_that_cannot_succeed_is_refused_before_its_file_is_sent() {
         ("items/9/attachments?filename=a", "text/plain", "404"),
     ] {
         let request = format!(
-            "POST /api/v1/{path} HTTP/1.1\r\nHost: test\r\nContent-Type: {content_type}\r\n\
+            "POST /api/v1/{path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: {content_type}\r\n\
              Authorization: Bearer {TEST_KEY}\r\nContent-Length: 5\r\n\r\n"
         );
         let status = status_line(&base, &request).await;
@@ -185,7 +185,7 @@ async fn a_client_still_sending_its_file_gets_the_refusal() {
 async fn a_client_waiting_for_leave_to_send_gets_the_refusal_instead() {
     let (base, _service, _dir) = serve().await;
     let request = format!(
-        "POST /api/v1/items/9/attachments?filename=a HTTP/1.1\r\nHost: test\r\n\
+        "POST /api/v1/items/9/attachments?filename=a HTTP/1.1\r\nHost: localhost\r\n\
          Authorization: Bearer {TEST_KEY}\r\n\
          Expect: 100-continue\r\nContent-Length: 5\r\n\r\n"
     );

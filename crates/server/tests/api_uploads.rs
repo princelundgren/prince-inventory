@@ -29,6 +29,7 @@ async fn router() -> (Router, Service, TempDir) {
 
 fn upload(body: impl Into<Body>) -> Request<Body> {
     Request::post("/api/v1/items/1/attachments?filename=a")
+        .header(header::HOST, "localhost")
         .header(header::AUTHORIZATION, format!("Bearer {TEST_KEY}"))
         .body(body.into())
         .unwrap()

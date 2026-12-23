@@ -309,7 +309,6 @@ pub(super) async fn download_attachment(
         (header::CONTENT_TYPE, content_type),
         (header::CONTENT_LENGTH, attachment.size_bytes.to_string()),
         (header::CONTENT_DISPOSITION, disposition),
-        (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
     ];
     let body = Body::from_stream(ReaderStream::with_capacity(file, DOWNLOAD_CHUNK_BYTES));
     Ok((headers, body).into_response())
