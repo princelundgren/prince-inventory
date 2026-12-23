@@ -2,6 +2,7 @@
 
 mod items;
 mod locations;
+mod search;
 mod tags;
 
 use std::fmt;

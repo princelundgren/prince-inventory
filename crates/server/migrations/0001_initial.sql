@@ -72,3 +72,62 @@ CREATE TABLE api_keys (
     last_used_at TEXT,
     revoked_at TEXT
 ) STRICT;
+
+-- One searchable document per item: values of its custom fields, not their keys.
+CREATE VIEW item_documents AS
+SELECT
+    i.id,
+    i.name,
+    i.description,
+    (SELECT group_concat(t.name, ' ')
+        FROM item_tags it JOIN tags t ON t.id = it.tag_id
+        WHERE it.item_id = i.id) AS tags,
+    (SELECT group_concat(f.value, ' ')
+        FROM json_tree(i.extra) f
+        WHERE f.type IN ('text', 'integer', 'real')) AS field_values
+FROM items i;
+
+CREATE VIRTUAL TABLE item_search USING fts5 (
+    name, description, tags, field_values,
+    tokenize = 'unicode61 remove_diacritics 2'
+);
+
+CREATE TRIGGER items_search_insert AFTER INSERT ON items BEGIN
+    INSERT INTO item_search (rowid, name, description, tags, field_values)
+    SELECT * FROM item_documents WHERE id = new.id;
+END;
+
+CREATE TRIGGER items_search_update AFTER UPDATE OF name, description, extra ON items
+WHEN new.name <> old.name OR new.description <> old.description OR new.extra <> old.extra
+BEGIN
+    DELETE FROM item_search WHERE rowid = old.id;
+    INSERT INTO item_search (rowid, name, description, tags, field_values)
+    SELECT * FROM item_documents WHERE id = new.id;
+END;
+
+CREATE TRIGGER items_search_delete AFTER DELETE ON items BEGIN
+    DELETE FROM item_search WHERE rowid = old.id;
+END;
+
+CREATE TRIGGER item_tags_search_insert AFTER INSERT ON item_tags BEGIN
+    DELETE FROM item_search WHERE rowid = new.item_id;
+    INSERT INTO item_search (rowid, name, description, tags, field_values)
+    SELECT * FROM item_documents WHERE id = new.item_id;
+END;
+
+-- Also fires when deleting a tag or an item cascades here.
+CREATE TRIGGER item_tags_search_delete AFTER DELETE ON item_tags BEGIN
+    DELETE FROM item_search WHERE rowid = old.item_id;
+    INSERT INTO item_search (rowid, name, description, tags, field_values)
+    SELECT * FROM item_documents WHERE id = old.item_id;
+END;
+
+CREATE TRIGGER tags_search_rename AFTER UPDATE OF name ON tags
+WHEN new.name <> old.name
+BEGIN
+    DELETE FROM item_search
+    WHERE rowid IN (SELECT item_id FROM item_tags WHERE tag_id = new.id);
+    INSERT INTO item_search (rowid, name, description, tags, field_values)
+    SELECT * FROM item_documents
+    WHERE id IN (SELECT item_id FROM item_tags WHERE tag_id = new.id);
+END;

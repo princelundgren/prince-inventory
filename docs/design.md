@@ -60,7 +60,7 @@ SQLite runs with `WAL` journal mode, `foreign_keys = ON`, and a connection `busy
 - **`attachments`**: `id`, `entity_type` (`item` | `location`), `entity_id`, `filename`, `mime_type`, `sha256`, `size_bytes`. Blobs are stored deduplicated on disk by SHA-256 digest with path-traversal checks; unlinking a blob requires confirming zero remaining rows reference that `sha256`, and item/location deletes explicitly clean up polymorphic attachment rows in the service layer (since SQLite `FOREIGN KEY` constraints cannot enforce polymorphic targets).
 - **`extra_field_definitions`**: Per-entity (`item` | `location`) schema for `text`, `integer`, `float`, `boolean`, `date`, `url`, and `choice` (single or multi) with `unit`, `default_value`, `choices`, and `sort_order`. Starter presets (Purchases, Hardware/SBCs, Consumables) are ordinary custom field definitions. Destructive type changes and deletes on populated fields require explicit confirmation/force.
 - **`api_keys` and auth state**: Hashed bearer keys (`pinv_` prefix, optional scope set defined in M2 auth) for CLI and automation clients, plus server-side storage for the Argon2id-hashed admin password and hashed browser session tokens (tables finalized in M2 auth).
-- **Search**: FTS5 virtual table indexing item `name`, `description`, tag names, and custom-field values.
+- **Search**: FTS5 virtual table indexing item `name`, `description`, tag names, and custom-field text and number values.
 - **Backups**: Lossless `.tar.gz` archive containing `inventory.json` (including `extra_field_definitions`) and `attachments/<sha256>`, plus metadata-only JSON/CSV export and Homebox CSV import.
 
 ## API, Auth, and CLI Contract
