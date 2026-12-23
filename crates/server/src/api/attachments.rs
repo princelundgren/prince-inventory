@@ -4,14 +4,17 @@ use std::time::Duration;
 use axum::body::Body;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use http_body_util::BodyExt;
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use prince_inventory_core::{
     Attachment, AttachmentId, AttachmentTarget, Filename, ItemId, LocationId, MimeType, Page,
     PageRequest, ValidationError,
 };
 use serde::Deserialize;
 use tokio::sync::Semaphore;
+use tokio_util::io::ReaderStream;
 use utoipa::{IntoParams, ToSchema};
 
 use super::extract::{PathParam, QueryParams};
@@ -21,6 +24,31 @@ use crate::service::Service;
 
 const CONCURRENT_UPLOADS: usize = 4;
 const BODY_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+const DOWNLOAD_CHUNK_BYTES: usize = 64 * 1024;
+
+/// The media types a browser can show without running anything in them.
+const INLINE_TYPES: [&str; 5] = [
+    "image/png",
+    "image/jpeg",
+    "image/gif",
+    "image/webp",
+    "image/avif",
+];
+
+/// Everything but the `attr-char` of RFC 8187.
+const NOT_ATTR_CHAR: &AsciiSet = &NON_ALPHANUMERIC
+    .remove(b'!')
+    .remove(b'#')
+    .remove(b'$')
+    .remove(b'&')
+    .remove(b'+')
+    .remove(b'-')
+    .remove(b'.')
+    .remove(b'^')
+    .remove(b'_')
+    .remove(b'`')
+    .remove(b'|')
+    .remove(b'~');
 
 /// What bounds the memory uploads take, shared by all of them.
 #[derive(Clone)]
@@ -47,7 +75,7 @@ pub(super) struct UploadQuery {
     filename: String,
 }
 
-/// Any file, as the raw request body.
+/// Any file, as raw bytes.
 #[derive(ToSchema)]
 #[schema(value_type = String, format = Binary)]
 #[allow(dead_code)]
@@ -225,6 +253,64 @@ pub(super) async fn get_attachment(
     PathParam(id): PathParam<i64>,
 ) -> Result<Json<Attachment>, ApiError> {
     Ok(Json(service.get_attachment(AttachmentId(id)).await?))
+}
+
+/// The `Content-Type` and `Content-Disposition` to serve a file with.
+fn presentation(attachment: &Attachment) -> (String, String) {
+    let stored = attachment.mime_type.as_str();
+    let essence = stored.split(';').next().unwrap_or(stored).trim();
+    let inline = INLINE_TYPES
+        .into_iter()
+        .find(|safe| safe.eq_ignore_ascii_case(essence));
+    // An inline file is sent as the bare type: browsers take the last of a comma-separated list,
+    // which a parameter could smuggle in.
+    // Nothing else is sent under its own type, so no browser runs it, whatever its headers say.
+    let (disposition, content_type) = match inline {
+        Some(safe) => ("inline", safe),
+        None => ("attachment", "application/octet-stream"),
+    };
+    let name = attachment.filename.as_str();
+    let ascii_name: String = name
+        .chars()
+        .map(|c| match c {
+            '"' | '\\' | '%' => '_',
+            ' ' => c,
+            c if c.is_ascii_graphic() => c,
+            _ => '_',
+        })
+        .collect();
+    let encoded_name = utf8_percent_encode(name, NOT_ATTR_CHAR);
+    (
+        content_type.to_owned(),
+        format!("{disposition}; filename=\"{ascii_name}\"; filename*=UTF-8''{encoded_name}"),
+    )
+}
+
+/// Download the file of an attachment
+#[utoipa::path(
+    get,
+    path = "/attachments/{id}/content",
+    params(("id" = i64, Path, description = "The attachment")),
+    responses(
+        (status = 200, description = "The file", body = inline(FileContent), content_type = "*/*",
+            headers(("Content-Disposition" = String, description = "The file name"))),
+        Problems
+    )
+)]
+pub(super) async fn download_attachment(
+    State(service): State<Service>,
+    PathParam(id): PathParam<i64>,
+) -> Result<Response, ApiError> {
+    let (attachment, file) = service.open_attachment(AttachmentId(id)).await?;
+    let (content_type, disposition) = presentation(&attachment);
+    let headers = [
+        (header::CONTENT_TYPE, content_type),
+        (header::CONTENT_LENGTH, attachment.size_bytes.to_string()),
+        (header::CONTENT_DISPOSITION, disposition),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
+    ];
+    let body = Body::from_stream(ReaderStream::with_capacity(file, DOWNLOAD_CHUNK_BYTES));
+    Ok((headers, body).into_response())
 }
 
 /// Delete an attachment

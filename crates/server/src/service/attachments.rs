@@ -8,6 +8,7 @@ use prince_inventory_core::{
 };
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
+use tokio::io::AsyncReadExt;
 
 use super::{Entity, Service, ServiceError, ServiceResult, require};
 use crate::blob::with_digest;
@@ -113,14 +114,26 @@ impl Service {
 
     /// The content of one attachment.
     pub async fn read_attachment(&self, id: AttachmentId) -> ServiceResult<Vec<u8>> {
+        let (_, mut file) = self.open_attachment(id).await?;
+        let mut content = Vec::new();
+        file.read_to_end(&mut content).await?;
+        Ok(content)
+    }
+
+    /// One attachment with its file opened for reading, so deleting it meanwhile doesn't cut the
+    /// read short.
+    pub async fn open_attachment(
+        &self,
+        id: AttachmentId,
+    ) -> ServiceResult<(Attachment, tokio::fs::File)> {
         let attachment = self.get_attachment(id).await?;
-        match self.blobs.read(&attachment.sha256).await {
+        match self.blobs.open_blob(&attachment.sha256).await {
             Err(err) if err.kind() == ErrorKind::NotFound => {
                 // Deleted since the first look: report that, not a storage failure.
                 self.get_attachment(id).await?;
                 Err(err.into())
             }
-            content => Ok(content?),
+            file => Ok((attachment, file?)),
         }
     }
 

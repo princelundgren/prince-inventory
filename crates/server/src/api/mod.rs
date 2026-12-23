@@ -77,6 +77,7 @@ fn documented_routes() -> OpenApiRouter<Service> {
             attachments::get_attachment,
             attachments::delete_attachment
         ))
+        .routes(routes!(attachments::download_attachment))
         .routes(routes!(fields::list_fields))
         .routes(routes!(fields::apply_field_preset))
         .routes(routes!(
