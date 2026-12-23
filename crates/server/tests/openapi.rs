@@ -28,6 +28,10 @@ fn openapi_prints_every_route_and_creates_no_files() {
         .collect();
     let mut expected = [
         "get /api/v1/health",
+        "get /api/v1/auth/session",
+        "post /api/v1/auth/setup",
+        "post /api/v1/auth/login",
+        "post /api/v1/auth/logout",
         "get /api/v1/items",
         "post /api/v1/items",
         "get /api/v1/items/{id}",

@@ -21,19 +21,22 @@ pub const DEFAULT_MAX_UPLOAD_BYTES: u64 = 100 * 1024 * 1024;
 pub struct ServerOptions {
     /// The largest file an upload can have.
     pub max_upload_bytes: u64,
+    /// The token that lets first-run setup choose the password; without one, setup is refused.
+    pub setup_token: Option<String>,
 }
 
 impl Default for ServerOptions {
     fn default() -> Self {
         Self {
             max_upload_bytes: DEFAULT_MAX_UPLOAD_BYTES,
+            setup_token: None,
         }
     }
 }
 
 /// The API, and with the `embed-web` feature the web app, served from `service`.
 pub fn build_router(service: Service, options: ServerOptions) -> Router {
-    let router = api::router(service, options.max_upload_bytes);
+    let router = api::router(service, options);
 
     #[cfg(feature = "embed-web")]
     let router = router.fallback(web::static_or_spa);

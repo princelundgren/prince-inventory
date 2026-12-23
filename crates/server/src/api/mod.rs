@@ -1,10 +1,12 @@
 //! The HTTP API under `/api/v1`.
 
 mod attachments;
+mod auth;
 mod cross_site;
 mod drain;
 mod extract;
 mod fields;
+mod gate;
 mod health;
 mod items;
 mod locations;
@@ -22,12 +24,16 @@ use utoipa::openapi::OpenApi as Document;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
+use crate::ServerOptions;
 use crate::service::Service;
+use crate::sign_in::SignIn;
 
 pub(crate) use drain::unread_bodies;
 pub(crate) use problem::ApiError;
 
 const MAX_JSON_BODY_BYTES: usize = 2 * 1024 * 1024;
+/// For setup and sign-in, whose bodies stay in memory while they queue, caller or not.
+const MAX_SIGN_IN_BODY_BYTES: usize = 8 * 1024;
 
 /// The answer to creating a record: 201 with its path in `Location`.
 type Created<T> = (StatusCode, [(HeaderName, String); 1], Json<T>);
@@ -46,8 +52,15 @@ struct ApiInfo;
 
 /// Every route with its documentation, so that neither can be added without the other.
 fn documented_routes() -> OpenApiRouter<Service> {
+    let sign_in = OpenApiRouter::new()
+        .routes(routes!(auth::set_up))
+        .routes(routes!(auth::log_in))
+        .route_layer(DefaultBodyLimit::max(MAX_SIGN_IN_BODY_BYTES));
     let v1 = OpenApiRouter::new()
         .routes(routes!(health::health))
+        .routes(routes!(auth::session))
+        .routes(routes!(auth::log_out))
+        .merge(sign_in)
         .routes(routes!(items::list_items, items::create_item))
         .routes(routes!(
             items::get_item,
@@ -94,13 +107,16 @@ fn documented_routes() -> OpenApiRouter<Service> {
     OpenApiRouter::with_openapi(ApiInfo::openapi()).nest("/api/v1", v1)
 }
 
-pub(crate) fn router(service: Service, max_upload_bytes: u64) -> Router {
+pub(crate) fn router(service: Service, options: ServerOptions) -> Router {
     let (router, _) = documented_routes().split_for_parts();
     router
         .method_not_allowed_fallback(async || ApiError::method_not_allowed())
         .layer(DefaultBodyLimit::max(MAX_JSON_BODY_BYTES))
         .layer(middleware::from_fn(cross_site::refuse))
-        .layer(Extension(attachments::Uploads::new(max_upload_bytes)))
+        .layer(Extension(attachments::Uploads::new(
+            options.max_upload_bytes,
+        )))
+        .layer(Extension(SignIn::new(service.clone(), options.setup_token)))
         .with_state(service)
 }
 

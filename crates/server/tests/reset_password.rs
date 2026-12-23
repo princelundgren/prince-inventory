@@ -2,7 +2,7 @@
 
 mod common;
 
-use std::io::{BufRead, BufReader, ErrorKind, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::path::Path;
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::mpsc;
@@ -286,6 +286,56 @@ async fn the_password_variable_is_ignored_once_a_password_is_set() {
 
         assert!(service.check_password(OLD).await.unwrap());
     }
+}
+
+/// Runs the server without logging until it has said something on standard error.
+fn start_quiet(dir: &Path) -> (Running, String) {
+    let mut command = server(dir);
+    command.env("RUST_LOG", "off");
+    let mut server = Running(command.spawn().unwrap());
+    let output = BufReader::new(server.0.stderr.take().unwrap());
+    let (said, says) = mpsc::channel();
+    thread::spawn(move || {
+        for line in output.lines().map_while(Result::ok) {
+            let _ = said.send(line);
+        }
+    });
+    let line = says
+        .recv_timeout(DEADLINE)
+        .expect("a line on standard error");
+    (server, line)
+}
+
+#[tokio::test]
+async fn the_setup_token_printed_at_start_sets_the_password() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_server, line) = start_quiet(dir.path());
+    let url = line
+        .split_whitespace()
+        .find(|word| word.starts_with("http"));
+    let token = line.split_whitespace().next_back().unwrap();
+
+    let body = serde_json::json!({"token": token, "password": NEW});
+    let setup = reqwest::Client::new().post(url.unwrap()).json(&body);
+    let response = setup.send().await.unwrap();
+
+    assert_eq!(response.status(), 204, "{line}");
+    let service = beside_server(dir.path()).await;
+    assert!(service.check_password(NEW).await.unwrap());
+}
+
+#[tokio::test]
+async fn no_setup_token_is_printed_once_a_password_is_set() {
+    let (service, dir) = service().await;
+    service.set_first_password(OLD).await.unwrap();
+
+    let mut server = start(server(dir.path()));
+    server.0.kill().unwrap();
+    let mut said = String::new();
+    let mut errors = server.0.stderr.take().unwrap();
+    errors.read_to_string(&mut said).unwrap();
+
+    assert!(!said.contains("setup token"), "{said}");
 }
 
 #[test]

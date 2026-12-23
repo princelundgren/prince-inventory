@@ -1,0 +1,110 @@
+//! First-run setup, signing in and signing out.
+
+use axum::Extension;
+use axum::extract::State;
+use axum::http::{HeaderMap, StatusCode, header};
+use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
+use cookie::time::Duration;
+use prince_inventory_core::{LoginRequest, SessionState, SetupRequest, SignInState};
+
+use super::extract::SecretBody;
+use super::gate::{SESSION_COOKIE, has_session};
+use super::problem::{ApiError, Problems};
+use crate::service::Service;
+use crate::sign_in::SignIn;
+
+/// The lifetime the service gives a session.
+const SESSION_DAYS: i64 = 30;
+/// The cookie is for the API, not for the pages of the web app.
+const COOKIE_PATH: &str = "/api";
+
+/// Whether the caller is signed in, or the server still needs its password
+#[utoipa::path(
+    get,
+    path = "/auth/session",
+    responses((status = 200, description = "Where signing in stands", body = SessionState), Problems)
+)]
+pub(super) async fn session(
+    State(service): State<Service>,
+    headers: HeaderMap,
+) -> Result<axum::Json<SessionState>, ApiError> {
+    let state = if !service.has_password().await? {
+        SignInState::SetupRequired
+    } else if has_session(&service, &headers).await? {
+        SignInState::SignedIn
+    } else {
+        SignInState::SignedOut
+    };
+    Ok(axum::Json(SessionState { state }))
+}
+
+/// Set the first password with the token the server printed, and sign in
+#[utoipa::path(
+    post,
+    path = "/auth/setup",
+    request_body = SetupRequest,
+    responses((status = 204, description = "Signed in, with a session cookie"), Problems)
+)]
+pub(super) async fn set_up(
+    Extension(sign_in): Extension<SignIn>,
+    headers: HeaderMap,
+    jar: CookieJar,
+    SecretBody(request): SecretBody<SetupRequest>,
+) -> Result<(StatusCode, CookieJar), ApiError> {
+    let token = sign_in.set_up(request.token, request.password).await?;
+    Ok((
+        StatusCode::NO_CONTENT,
+        jar.add(session_cookie(token, &headers)),
+    ))
+}
+
+/// Sign in with the password
+#[utoipa::path(
+    post,
+    path = "/auth/login",
+    request_body = LoginRequest,
+    responses((status = 204, description = "Signed in, with a session cookie"), Problems)
+)]
+pub(super) async fn log_in(
+    Extension(sign_in): Extension<SignIn>,
+    headers: HeaderMap,
+    jar: CookieJar,
+    SecretBody(request): SecretBody<LoginRequest>,
+) -> Result<(StatusCode, CookieJar), ApiError> {
+    let token = sign_in.log_in(request.password).await?;
+    Ok((
+        StatusCode::NO_CONTENT,
+        jar.add(session_cookie(token, &headers)),
+    ))
+}
+
+/// Sign out: end the session and clear its cookie
+#[utoipa::path(
+    post,
+    path = "/auth/logout",
+    responses((status = 204, description = "Signed out"), Problems)
+)]
+pub(super) async fn log_out(
+    State(service): State<Service>,
+    jar: CookieJar,
+) -> Result<(StatusCode, CookieJar), ApiError> {
+    if let Some(cookie) = jar.get(SESSION_COOKIE) {
+        service.end_session(cookie.value()).await?;
+    }
+    let jar = jar.remove(Cookie::build(SESSION_COOKIE).path(COOKIE_PATH));
+    Ok((StatusCode::NO_CONTENT, jar))
+}
+
+/// `Secure` only for a page served over HTTPS, since a browser drops it otherwise. The
+/// cross-site check has already matched the `Origin` to this server.
+fn session_cookie(token: String, headers: &HeaderMap) -> Cookie<'static> {
+    let origin = headers.get(header::ORIGIN);
+    let over_https = origin.is_some_and(|origin| origin.as_bytes().starts_with(b"https://"));
+    Cookie::build((SESSION_COOKIE, token))
+        .path(COOKIE_PATH)
+        .http_only(true)
+        .same_site(SameSite::Lax)
+        .secure(over_https)
+        .max_age(Duration::days(SESSION_DAYS))
+        .build()
+}
