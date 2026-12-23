@@ -109,11 +109,16 @@ fn exit_code_for(err: &ClientError) -> u8 {
         ClientError::InvalidBaseUrl(_) => EXIT_USAGE,
         ClientError::Http(e) if e.is_decode() => EXIT_ERROR,
         ClientError::Http(_) => EXIT_AUTH_OR_NETWORK,
-        ClientError::UnexpectedStatus {
-            status: 401 | 403, ..
-        } => EXIT_AUTH_OR_NETWORK,
-        ClientError::UnexpectedStatus { status: 404, .. } => EXIT_NOT_FOUND,
-        ClientError::UnexpectedStatus { .. } => EXIT_ERROR,
+        ClientError::Problem {
+            status: 400 | 422, ..
+        } => EXIT_USAGE,
+        ClientError::Problem { status, .. } | ClientError::UnexpectedStatus { status, .. } => {
+            match status {
+                401 | 403 => EXIT_AUTH_OR_NETWORK,
+                404 => EXIT_NOT_FOUND,
+                _ => EXIT_ERROR,
+            }
+        }
     }
 }
 
@@ -235,6 +240,26 @@ mod tests {
             }),
             EXIT_ERROR
         );
+    }
+
+    #[test]
+    fn maps_problem_answers_to_exit_codes() {
+        for (status, exit) in [
+            (401, EXIT_AUTH_OR_NETWORK),
+            (403, EXIT_AUTH_OR_NETWORK),
+            (404, EXIT_NOT_FOUND),
+            (400, EXIT_USAGE),
+            (422, EXIT_USAGE),
+            (409, EXIT_ERROR),
+            (500, EXIT_ERROR),
+        ] {
+            let problem = serde_json::from_value(serde_json::json!({
+                "type": "about:blank", "title": "t", "status": status, "detail": "d", "code": "c"
+            }))
+            .unwrap();
+            let error = ClientError::Problem { status, problem };
+            assert_eq!(exit_code_for(&error), exit, "{status}");
+        }
     }
 
     #[tokio::test]

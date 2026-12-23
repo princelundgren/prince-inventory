@@ -1,0 +1,101 @@
+use prince_inventory_core::{
+    ArchivedFilter, Item, ItemDraft, ItemId, ItemPatch, Page, PageRequest, QuantityAdjustment, Tag,
+    TagDraft, TagId,
+};
+
+use crate::{ClientError, InventoryClient};
+
+impl InventoryClient {
+    pub async fn list_items(
+        &self,
+        archived: ArchivedFilter,
+        page: PageRequest,
+    ) -> Result<Page<Item>, ClientError> {
+        let request = self.page("items", page).query(&[("archived", archived)]);
+        self.json(request).await
+    }
+
+    /// Items with every word of `query`, best match first; the last word also matches as a prefix.
+    pub async fn search_items(
+        &self,
+        query: &str,
+        archived: ArchivedFilter,
+        page: PageRequest,
+    ) -> Result<Page<Item>, ClientError> {
+        let request = self
+            .page("search", page)
+            .query(&[("q", query)])
+            .query(&[("archived", archived)]);
+        self.json(request).await
+    }
+
+    pub async fn create_item(&self, draft: &ItemDraft) -> Result<Item, ClientError> {
+        let request = self.http.post(self.url("items")).json(draft);
+        self.json(request).await
+    }
+
+    pub async fn get_item(&self, id: ItemId) -> Result<Item, ClientError> {
+        let request = self.http.get(self.url(&format!("items/{}", id.0)));
+        self.json(request).await
+    }
+
+    pub async fn patch_item(&self, id: ItemId, patch: &ItemPatch) -> Result<Item, ClientError> {
+        let url = self.url(&format!("items/{}", id.0));
+        self.json(self.http.patch(url).json(patch)).await
+    }
+
+    pub async fn delete_item(&self, id: ItemId) -> Result<(), ClientError> {
+        let request = self.http.delete(self.url(&format!("items/{}", id.0)));
+        self.send(request).await?;
+        Ok(())
+    }
+
+    /// Adds `delta`, which may be negative, to the quantity.
+    pub async fn adjust_quantity(&self, id: ItemId, delta: i64) -> Result<Item, ClientError> {
+        let url = self.url(&format!("items/{}/adjust", id.0));
+        let request = self.http.post(url).json(&QuantityAdjustment { delta });
+        self.json(request).await
+    }
+
+    pub async fn list_tags(&self, page: PageRequest) -> Result<Page<Tag>, ClientError> {
+        self.json(self.page("tags", page)).await
+    }
+
+    pub async fn create_tag(&self, draft: &TagDraft) -> Result<Tag, ClientError> {
+        let request = self.http.post(self.url("tags")).json(draft);
+        self.json(request).await
+    }
+
+    pub async fn get_tag(&self, id: TagId) -> Result<Tag, ClientError> {
+        let request = self.http.get(self.url(&format!("tags/{}", id.0)));
+        self.json(request).await
+    }
+
+    pub async fn rename_tag(&self, id: TagId, draft: &TagDraft) -> Result<Tag, ClientError> {
+        let url = self.url(&format!("tags/{}", id.0));
+        self.json(self.http.patch(url).json(draft)).await
+    }
+
+    pub async fn delete_tag(&self, id: TagId) -> Result<(), ClientError> {
+        let request = self.http.delete(self.url(&format!("tags/{}", id.0)));
+        self.send(request).await?;
+        Ok(())
+    }
+
+    pub async fn item_tags(&self, id: ItemId) -> Result<Vec<Tag>, ClientError> {
+        let url = self.url(&format!("items/{}/tags", id.0));
+        self.json(self.http.get(url)).await
+    }
+
+    pub async fn add_item_tag(&self, id: ItemId, tag: TagId) -> Result<(), ClientError> {
+        let url = self.url(&format!("items/{}/tags/{}", id.0, tag.0));
+        self.send(self.http.put(url)).await?;
+        Ok(())
+    }
+
+    pub async fn remove_item_tag(&self, id: ItemId, tag: TagId) -> Result<(), ClientError> {
+        let url = self.url(&format!("items/{}/tags/{}", id.0, tag.0));
+        self.send(self.http.delete(url)).await?;
+        Ok(())
+    }
+}
