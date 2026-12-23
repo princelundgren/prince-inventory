@@ -109,6 +109,12 @@ impl Service {
         Ok(Self { pool, blobs })
     }
 
+    /// Fails unless the database answers.
+    pub async fn check_database(&self) -> ServiceResult<()> {
+        sqlx::query("SELECT 1").execute(&self.pool).await?;
+        Ok(())
+    }
+
     /// Takes the write lock up front, so nothing read in the transaction can change before it commits.
     async fn begin_write(&self) -> ServiceResult<Transaction<'static, Sqlite>> {
         Ok(self.pool.begin_with("BEGIN IMMEDIATE").await?)

@@ -1,6 +1,7 @@
 use std::net::SocketAddr;
 
 use clap::Parser;
+use prince_inventory_server::service::Service;
 use prince_inventory_server::{build_router, db};
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
@@ -34,11 +35,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::parse();
     let pool = db::connect_sqlite(&args.database_url).await?;
     db::migrate(&pool).await?;
+    let service = Service::open(pool.clone(), "attachments")?;
     let listener = TcpListener::bind(args.bind).await?;
     let local_addr = listener.local_addr()?;
     tracing::info!(%local_addr, "prince-inventory server listening");
 
-    axum::serve(listener, build_router(pool.clone()))
+    axum::serve(listener, build_router(service))
         .with_graceful_shutdown(shutdown_signal())
         .await?;
     pool.close().await;
