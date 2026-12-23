@@ -1,6 +1,7 @@
 mod attachment;
 mod field;
 mod inventory;
+mod page;
 mod preset;
 
 use serde::{Deserialize, Serialize};
@@ -9,6 +10,7 @@ use thiserror::Error;
 pub use attachment::*;
 pub use field::*;
 pub use inventory::*;
+pub use page::*;
 pub use preset::*;
 
 pub const MAX_FIELD_KEY_LEN: usize = 64;
@@ -58,6 +60,10 @@ pub enum ValidationError {
     NegativeQuantity(i64),
     #[error("search query exceeds maximum length of {max} characters (got {actual})")]
     SearchQueryTooLong { max: usize, actual: usize },
+    #[error("limit must be from 1 to {max} (got {0})", max = MAX_PAGE_LIMIT)]
+    PageLimit(i64),
+    #[error("offset cannot be negative (got {0})")]
+    NegativeOffset(i64),
     #[error("digest must be a SHA-256 digest in lowercase hex")]
     InvalidDigest,
     #[error(
