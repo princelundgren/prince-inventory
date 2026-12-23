@@ -1,11 +1,12 @@
 //! The operations on the inventory, shared by every front end.
 
 mod items;
+mod locations;
 mod tags;
 
 use std::fmt;
 
-use prince_inventory_core::ValidationError;
+use prince_inventory_core::{LocationId, ValidationError};
 use sqlx::sqlite::{Sqlite, SqliteConnection, SqlitePool};
 use sqlx::{Error as SqlxError, Transaction};
 use thiserror::Error;
@@ -37,6 +38,11 @@ pub enum ServiceError {
     Validation(#[from] ValidationError),
     #[error("{0}")]
     Conflict(String),
+    #[error("location {} is, or lies inside, location {}: that would create a cycle", parent.0, location.0)]
+    Cycle {
+        location: LocationId,
+        parent: LocationId,
+    },
     #[error("cannot adjust quantity {available} by {delta}: not enough in stock")]
     InsufficientQuantity { available: i64, delta: i64 },
     #[error("cannot adjust quantity {available} by {delta}: the result is too large")]
