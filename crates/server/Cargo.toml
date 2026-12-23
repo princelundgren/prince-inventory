@@ -21,6 +21,8 @@ cookie.workspace = true
 getrandom.workspace = true
 http-body.workspace = true
 http-body-util.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
 mime_guess = { workspace = true, optional = true }
 password-auth.workspace = true
 percent-encoding.workspace = true
@@ -34,6 +36,7 @@ sqlx.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "sync", "time"] }
+tokio-io-timeout.workspace = true
 tokio-util.workspace = true
 tower-http.workspace = true
 tracing.workspace = true

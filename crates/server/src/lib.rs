@@ -1,5 +1,6 @@
 mod api;
 mod blob;
+mod connections;
 pub mod db;
 mod host;
 pub mod service;
@@ -17,6 +18,7 @@ use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::trace::TraceLayer;
 
 pub use api::openapi_document;
+pub use connections::{ConnectionLimits, serve};
 pub use host::{PublicUrl, PublicUrlError};
 use service::Service;
 

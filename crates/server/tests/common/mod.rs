@@ -1,6 +1,10 @@
+use std::future::pending;
+
 use prince_inventory_core::{EntityType, FieldDraft, FieldKey, FieldType, ProblemDetails};
 use prince_inventory_server::service::Service;
-use prince_inventory_server::{DEFAULT_MAX_UPLOAD_BYTES, ServerOptions, build_router, db};
+use prince_inventory_server::{
+    ConnectionLimits, DEFAULT_MAX_UPLOAD_BYTES, ServerOptions, build_router, db,
+};
 use reqwest::{Response, header};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
@@ -74,7 +78,13 @@ pub async fn serve_with(options: ServerOptions) -> (String, Service, TempDir) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}/api/v1", listener.local_addr().unwrap());
     let router = build_router(service.clone(), options);
-    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let limits = ConnectionLimits::default();
+    tokio::spawn(prince_inventory_server::serve(
+        listener,
+        router,
+        limits,
+        pending(),
+    ));
     (base, service, dir)
 }
 
