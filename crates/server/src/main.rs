@@ -1,8 +1,8 @@
 use std::net::SocketAddr;
 
-use clap::Parser;
+use clap::{Parser, Subcommand};
 use prince_inventory_server::service::Service;
-use prince_inventory_server::{build_router, db};
+use prince_inventory_server::{build_router, db, openapi_document};
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
@@ -13,6 +13,9 @@ use tracing_subscriber::EnvFilter;
     about = "Self-hosted inventory server"
 )]
 struct Args {
+    #[command(subcommand)]
+    command: Option<Command>,
+
     #[arg(long, env = "PRINCE_INVENTORY_BIND", default_value = "127.0.0.1:8080")]
     bind: SocketAddr,
 
@@ -24,15 +27,26 @@ struct Args {
     database_url: String,
 }
 
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Print the OpenAPI description of the API and exit, without touching any file.
+    Openapi,
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let args = Args::parse();
+    if let Some(Command::Openapi) = args.command {
+        println!("{}", openapi_document().to_pretty_json()?);
+        return Ok(());
+    }
+
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
         )
         .init();
 
-    let args = Args::parse();
     let pool = db::connect_sqlite(&args.database_url).await?;
     db::migrate(&pool).await?;
     let service = Service::open(pool.clone(), "attachments")?;
