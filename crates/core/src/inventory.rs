@@ -70,15 +70,26 @@ pub struct Item {
     pub updated_at: String,
 }
 
-/// The writable fields of an item.
+/// The writable fields of an item. Read from JSON, only `name` is required and an unknown member
+/// is refused.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ItemDraft {
     pub name: String,
+    #[serde(default)]
     pub description: String,
+    #[serde(default = "one")]
     pub quantity: Quantity,
+    #[serde(default)]
     pub location_id: Option<LocationId>,
+    #[serde(default)]
     pub extra: Map<String, Value>,
+    #[serde(default)]
     pub archived: bool,
+}
+
+fn one() -> Quantity {
+    Quantity::ONE
 }
 
 impl ItemDraft {
@@ -107,12 +118,17 @@ pub struct Location {
     pub updated_at: String,
 }
 
-/// The writable fields of a location.
+/// The writable fields of a location. Read from JSON, only `name` is required and an unknown
+/// member is refused.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct LocationDraft {
     pub name: String,
+    #[serde(default)]
     pub parent_id: Option<LocationId>,
+    #[serde(default)]
     pub description: String,
+    #[serde(default)]
     pub extra: Map<String, Value>,
 }
 
@@ -145,4 +161,30 @@ pub enum DeleteMode {
 pub struct Tag {
     pub id: TagId,
     pub name: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_draft_needs_only_a_name() {
+        let item: ItemDraft = serde_json::from_value(json!({"name": "saw"})).unwrap();
+        let location: LocationDraft = serde_json::from_value(json!({"name": "bin"})).unwrap();
+
+        assert_eq!(item, ItemDraft::new("saw"));
+        assert_eq!(location, LocationDraft::new("bin"));
+        assert!(serde_json::from_value::<ItemDraft>(json!({})).is_err());
+        assert!(serde_json::from_value::<LocationDraft>(json!({})).is_err());
+    }
+
+    #[test]
+    fn a_draft_refuses_an_unknown_member() {
+        let typo = json!({"name": "x", "quantiy": 2});
+
+        assert!(serde_json::from_value::<ItemDraft>(typo.clone()).is_err());
+        assert!(serde_json::from_value::<LocationDraft>(typo).is_err());
+    }
 }

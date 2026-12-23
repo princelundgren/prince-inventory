@@ -4,7 +4,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use url::Url;
 
-use crate::{EntityType, FieldKey, MAX_FIELD_KEY_LEN, ValidationError, validate_name};
+use crate::{
+    EntityType, FieldKey, MAX_EXTRA_BYTES, MAX_FIELD_KEY_LEN, ValidationError, validate_name,
+};
 
 /// The most custom fields one entity type can define.
 pub const MAX_FIELDS_PER_ENTITY: usize = 100;
@@ -227,15 +229,51 @@ pub fn check_extra(
     extra: &Map<String, Value>,
 ) -> Result<(), ValidationError> {
     for (key, value) in extra {
-        let definition = definitions
-            .iter()
-            .find(|definition| definition.key.as_str() == key)
-            .ok_or_else(|| ValidationError::UnknownField {
-                key: key.chars().take(MAX_FIELD_KEY_LEN).collect(),
-            })?;
+        let definition = defined(definitions, key)?;
         definition.field.check_value(&definition.key, value)?;
     }
     Ok(())
+}
+
+/// Like [`check_extra`] for a merge patch of `extra`, where `null` removes a key; the key it
+/// removes must still be a defined one.
+pub fn check_extra_patch(
+    definitions: &[FieldDefinition],
+    patch: &Map<String, Value>,
+) -> Result<(), ValidationError> {
+    for (key, value) in patch {
+        let definition = defined(definitions, key)?;
+        if !value.is_null() {
+            definition.field.check_value(&definition.key, value)?;
+        }
+    }
+    Ok(())
+}
+
+/// Fails if `extra` takes more than [`MAX_EXTRA_BYTES`] bytes as JSON.
+pub fn check_extra_size(extra: &Map<String, Value>) -> Result<(), ValidationError> {
+    let actual = serde_json::to_string(extra)
+        .expect("a map of JSON values serializes")
+        .len();
+    if actual > MAX_EXTRA_BYTES {
+        return Err(ValidationError::ExtraTooLarge {
+            max: MAX_EXTRA_BYTES,
+            actual,
+        });
+    }
+    Ok(())
+}
+
+fn defined<'a>(
+    definitions: &'a [FieldDefinition],
+    key: &str,
+) -> Result<&'a FieldDefinition, ValidationError> {
+    definitions
+        .iter()
+        .find(|definition| definition.key.as_str() == key)
+        .ok_or_else(|| ValidationError::UnknownField {
+            key: key.chars().take(MAX_FIELD_KEY_LEN).collect(),
+        })
 }
 
 fn is_short_enough(raw: &str) -> bool {
@@ -290,6 +328,21 @@ mod tests {
                 "{value}"
             );
         }
+    }
+
+    #[test]
+    fn extra_may_be_as_large_as_the_limit_and_not_a_byte_larger() {
+        // `{"k":""}` takes 8 bytes around the text.
+        let sized = |bytes: usize| Map::from_iter([("k".to_owned(), json!("a".repeat(bytes - 8)))]);
+
+        assert_eq!(check_extra_size(&sized(MAX_EXTRA_BYTES)), Ok(()));
+        assert_eq!(
+            check_extra_size(&sized(MAX_EXTRA_BYTES + 1)),
+            Err(ValidationError::ExtraTooLarge {
+                max: MAX_EXTRA_BYTES,
+                actual: MAX_EXTRA_BYTES + 1,
+            })
+        );
     }
 
     #[test]

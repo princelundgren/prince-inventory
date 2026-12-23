@@ -3,8 +3,8 @@ mod common;
 use common::{define, service};
 use prince_inventory_core::{
     ArchivedFilter, EntityType, FieldDeleteMode, FieldDraft, FieldKey, FieldPreset, FieldType,
-    ItemDraft, ItemId, LocationDraft, LocationId, MAX_FIELDS_PER_ENTITY, PageRequest,
-    ValidationError,
+    ItemDraft, ItemId, ItemPatch, LocationDraft, LocationId, LocationPatch, MAX_FIELDS_PER_ENTITY,
+    PageRequest, ValidationError,
 };
 use prince_inventory_server::service::{Service, ServiceError};
 use serde_json::{Map, Value, json};
@@ -172,26 +172,44 @@ async fn creating_a_record_fills_in_only_the_defaults_it_leaves_out() {
     assert_eq!(stored, extra(json!({"shelf": "B", "vendor": "unknown"})));
     assert_eq!(location.extra, extra(json!({"room": "attic"})));
 
-    let updated = service.update_item(item_id, &ItemDraft::new("saw")).await;
+    let removal = ItemPatch {
+        extra: Some(extra(json!({"shelf": null, "vendor": null}))),
+        ..ItemPatch::default()
+    };
+    let updated = service.patch_item(item_id, &removal).await;
     assert!(updated.unwrap().extra.is_empty());
-    let updated = service
-        .update_location(location.id, &LocationDraft::new("bin"))
-        .await;
+    let removal = LocationPatch {
+        extra: Some(extra(json!({"room": null}))),
+        ..LocationPatch::default()
+    };
+    let updated = service.patch_location(location.id, &removal).await;
     assert!(updated.unwrap().extra.is_empty());
 }
 
 #[tokio::test]
 async fn a_missing_record_is_reported_before_its_values_are_checked() {
     let (service, _dir) = service().await;
-    let mut item = ItemDraft::new("x");
-    item.extra = extra(json!({"unknown": 1}));
-    let mut location = LocationDraft::new("x");
-    location.extra = item.extra.clone();
+    let unknown = extra(json!({"unknown": 1}));
 
     for result in [
-        service.update_item(ItemId(99), &item).await.map(drop),
         service
-            .update_location(LocationId(99), &location)
+            .patch_item(
+                ItemId(99),
+                &ItemPatch {
+                    extra: Some(unknown.clone()),
+                    ..ItemPatch::default()
+                },
+            )
+            .await
+            .map(drop),
+        service
+            .patch_location(
+                LocationId(99),
+                &LocationPatch {
+                    extra: Some(unknown),
+                    ..LocationPatch::default()
+                },
+            )
             .await
             .map(drop),
     ] {
@@ -224,12 +242,25 @@ async fn record_writes_refuse_unknown_keys_and_unfit_values() {
         .unwrap();
 
     // Each entity type has its own fields, so the other one's key is unknown.
-    for bad in [json!({"room": "attic"}), json!({"watts": "70"})] {
+    for bad in [
+        json!({"room": "attic"}),
+        json!({"watts": "70"}),
+        json!({"room": null}),
+    ] {
         let mut draft = ItemDraft::new("changed");
         draft.extra = extra(bad);
         for result in [
             service.create_item(&draft).await,
-            service.update_item(item.id, &draft).await,
+            service
+                .patch_item(
+                    item.id,
+                    &ItemPatch {
+                        name: Some(draft.name.clone()),
+                        extra: Some(draft.extra.clone()),
+                        ..ItemPatch::default()
+                    },
+                )
+                .await,
         ] {
             assert!(matches!(result, Err(ServiceError::Validation(_))));
         }
@@ -237,12 +268,24 @@ async fn record_writes_refuse_unknown_keys_and_unfit_values() {
     for bad in [json!({"watts": 70}), json!({"room": null})] {
         let mut draft = LocationDraft::new("changed");
         draft.extra = extra(bad);
-        for result in [
+        assert!(matches!(
             service.create_location(&draft).await,
-            service.update_location(location.id, &draft).await,
-        ] {
-            assert!(matches!(result, Err(ServiceError::Validation(_))));
-        }
+            Err(ServiceError::Validation(_))
+        ));
+    }
+    for bad in [
+        json!({"watts": 70}),
+        json!({"watts": null}),
+        json!({"room": 1}),
+    ] {
+        let patch = LocationPatch {
+            extra: Some(extra(bad)),
+            ..LocationPatch::default()
+        };
+        assert!(matches!(
+            service.patch_location(location.id, &patch).await,
+            Err(ServiceError::Validation(_))
+        ));
     }
 
     assert_eq!(
