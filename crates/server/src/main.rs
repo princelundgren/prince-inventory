@@ -33,6 +33,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let args = Args::parse();
     let pool = db::connect_sqlite(&args.database_url).await?;
+    db::migrate(&pool).await?;
     let listener = TcpListener::bind(args.bind).await?;
     let local_addr = listener.local_addr()?;
     tracing::info!(%local_addr, "prince-inventory server listening");
