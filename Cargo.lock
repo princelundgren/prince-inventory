@@ -1320,6 +1320,8 @@ version = "0.1.0"
 dependencies = [
  "prince-inventory-core",
  "reqwest",
+ "serde",
+ "serde_json",
  "thiserror",
  "url",
 ]

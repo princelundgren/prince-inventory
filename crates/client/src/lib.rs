@@ -1,11 +1,13 @@
 use std::time::Duration;
 
-use prince_inventory_core::HealthStatus;
-use reqwest::RequestBuilder;
+use prince_inventory_core::{HealthStatus, ProblemDetails};
+use reqwest::{RequestBuilder, Response, header};
+use serde::de::DeserializeOwned;
 use thiserror::Error;
 
 const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+const MAX_ERROR_BODY_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, Error)]
 pub enum ClientError {
@@ -15,6 +17,13 @@ pub enum ClientError {
     InvalidBaseUrl(String),
     #[error("HTTP request failed: {0}")]
     Http(#[from] reqwest::Error),
+    /// The server refused the request and said why.
+    #[error("{} (HTTP {status}): {}", problem.title, problem.detail)]
+    Problem {
+        status: u16,
+        problem: ProblemDetails,
+    },
+    /// An error answer without a problem document, as from a proxy.
     #[error("unexpected HTTP status {status}: {body}")]
     UnexpectedStatus { status: u16, body: String },
 }
@@ -54,14 +63,25 @@ impl InventoryClient {
     }
 
     pub async fn health(&self) -> Result<HealthStatus, ClientError> {
-        let url = format!("{}/api/v1/health", self.base_url);
-        let resp = self.apply_auth(self.http.get(url)).send().await?;
-        if !resp.status().is_success() {
-            let status = resp.status().as_u16();
-            let body = resp.text().await.unwrap_or_default();
-            return Err(ClientError::UnexpectedStatus { status, body });
+        self.json(self.http.get(self.url("health"))).await
+    }
+
+    /// The URL of an API path, given without its leading slash.
+    fn url(&self, path: &str) -> String {
+        format!("{}/api/v1/{path}", self.base_url)
+    }
+
+    async fn json<T: DeserializeOwned>(&self, request: RequestBuilder) -> Result<T, ClientError> {
+        Ok(self.send(request).await?.json().await?)
+    }
+
+    /// The answer to the request, if it is a success.
+    async fn send(&self, request: RequestBuilder) -> Result<Response, ClientError> {
+        let response = self.apply_auth(request).send().await?;
+        if response.status().is_success() {
+            return Ok(response);
         }
-        Ok(resp.json::<HealthStatus>().await?)
+        Err(refusal(response).await)
     }
 
     fn apply_auth(&self, req: RequestBuilder) -> RequestBuilder {
@@ -70,6 +90,36 @@ impl InventoryClient {
             None => req,
         }
     }
+}
+
+async fn refusal(response: Response) -> ClientError {
+    let status = response.status().as_u16();
+    let is_problem = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok()?.split(';').next())
+        .is_some_and(|media_type| {
+            media_type
+                .trim()
+                .eq_ignore_ascii_case("application/problem+json")
+        });
+    let body = error_body(response).await;
+    if is_problem && let Ok(problem) = serde_json::from_str(&body) {
+        return ClientError::Problem { status, problem };
+    }
+    ClientError::UnexpectedStatus { status, body }
+}
+
+/// The start of an error answer: who answers is not to be trusted with the client's memory.
+async fn error_body(mut response: Response) -> String {
+    let mut body = Vec::new();
+    while body.len() < MAX_ERROR_BODY_BYTES
+        && let Ok(Some(chunk)) = response.chunk().await
+    {
+        let take = (MAX_ERROR_BODY_BYTES - body.len()).min(chunk.len());
+        body.extend_from_slice(&chunk[..take]);
+    }
+    String::from_utf8_lossy(&body).into_owned()
 }
 
 fn redact_raw_url(raw: &str) -> String {
