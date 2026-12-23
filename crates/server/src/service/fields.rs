@@ -1,7 +1,8 @@
 use prince_inventory_core::{
     EntityType, FieldDefinition, FieldDraft, FieldKey, FieldType, MAX_FIELDS_PER_ENTITY,
-    ValidationError,
+    ValidationError, check_extra,
 };
+use serde_json::{Map, Value};
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
 use sqlx::types::Json;
@@ -57,6 +58,37 @@ impl Service {
     pub async fn list_fields(&self, entity: EntityType) -> ServiceResult<Vec<FieldDefinition>> {
         fetch_fields(&mut *self.pool.acquire().await?, entity).await
     }
+}
+
+/// The `extra` to store for a new record: left-out fields get their default, then all is checked.
+pub(super) async fn extra_for_new_record(
+    conn: &mut SqliteConnection,
+    entity: EntityType,
+    extra: &Map<String, Value>,
+) -> ServiceResult<Map<String, Value>> {
+    let definitions = fetch_fields(conn, entity).await?;
+    let mut extra = extra.clone();
+    for definition in &definitions {
+        if let Some(default) = &definition.field.default_value {
+            extra
+                .entry(definition.key.as_str())
+                .or_insert_with(|| default.clone());
+        }
+    }
+    check_extra(&definitions, &extra)?;
+    Ok(extra)
+}
+
+pub(super) async fn check_record_extra(
+    conn: &mut SqliteConnection,
+    entity: EntityType,
+    extra: &Map<String, Value>,
+) -> ServiceResult<()> {
+    if extra.is_empty() {
+        return Ok(());
+    }
+    let definitions = fetch_fields(conn, entity).await?;
+    Ok(check_extra(&definitions, extra)?)
 }
 
 async fn insert_field(

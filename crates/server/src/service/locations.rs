@@ -1,11 +1,12 @@
 use prince_inventory_core::{
-    AttachmentTarget, DeleteMode, Location, LocationDraft, LocationId, validate_name,
+    AttachmentTarget, DeleteMode, EntityType, Location, LocationDraft, LocationId, validate_name,
 };
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
 use sqlx::types::Json;
 
 use super::attachments::{delete_attachment_rows, run_to_completion};
+use super::fields::{check_record_extra, extra_for_new_record};
 use super::{Entity, Service, ServiceError, ServiceResult, require};
 
 macro_rules! select_locations {
@@ -19,6 +20,8 @@ macro_rules! select_locations {
 }
 
 impl Service {
+    /// Fields with a default that `extra` leaves out are stored with it. Every key of `extra`
+    /// must be a location field and its value must fit.
     pub async fn create_location(&self, draft: &LocationDraft) -> ServiceResult<Location> {
         let name = validate_name(&draft.name)?;
         let mut tx = self.begin_write().await?;
@@ -26,13 +29,14 @@ impl Service {
         if let Some(parent) = draft.parent_id {
             require(&mut tx, Entity::Location, parent.0).await?;
         }
+        let extra = extra_for_new_record(&mut tx, EntityType::Location, &draft.extra).await?;
         let id = sqlx::query(
             "INSERT INTO locations (name, parent_id, description, extra) VALUES (?, ?, ?, ?)",
         )
         .bind(name)
         .bind(draft.parent_id.map(|id| id.0))
         .bind(&draft.description)
-        .bind(Json(&draft.extra))
+        .bind(Json(&extra))
         .execute(&mut *tx)
         .await?
         .last_insert_rowid();
@@ -56,7 +60,8 @@ impl Service {
             .collect::<Result<_, _>>()?)
     }
 
-    /// Replaces every writable field; a parent inside the location itself is refused.
+    /// Replaces every writable field; a parent inside the location itself is refused. `extra` is
+    /// checked as on create, but no default is filled in.
     pub async fn update_location(
         &self,
         id: LocationId,
@@ -69,6 +74,7 @@ impl Service {
             require(&mut tx, Entity::Location, parent.0).await?;
             refuse_cycle(&mut tx, id, parent).await?;
         }
+        check_record_extra(&mut tx, EntityType::Location, &draft.extra).await?;
         sqlx::query(
             "UPDATE locations SET name = ?, parent_id = ?, description = ?, extra = ?, \
              updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",

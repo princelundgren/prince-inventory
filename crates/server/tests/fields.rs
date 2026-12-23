@@ -1,14 +1,28 @@
 mod common;
 
-use common::service;
+use common::{define, service};
 use prince_inventory_core::{
-    EntityType, FieldDraft, FieldKey, FieldType, MAX_FIELDS_PER_ENTITY, ValidationError,
+    EntityType, FieldDraft, FieldKey, FieldType, ItemDraft, ItemId, LocationDraft, LocationId,
+    MAX_FIELDS_PER_ENTITY, ValidationError,
 };
 use prince_inventory_server::service::{Service, ServiceError};
-use serde_json::json;
+use serde_json::{Map, Value, json};
 
 fn key(raw: &str) -> FieldKey {
     FieldKey::parse(raw).unwrap()
+}
+
+fn extra(value: Value) -> Map<String, Value> {
+    value.as_object().unwrap().clone()
+}
+
+async fn create_with_default(service: &Service, entity: EntityType, name: &str, default: &str) {
+    let mut draft = FieldDraft::new(name, FieldType::Text);
+    draft.default_value = Some(json!(default));
+    service
+        .create_field(entity, &key(name), &draft)
+        .await
+        .unwrap();
 }
 
 async fn keys(service: &Service, entity: EntityType) -> Vec<String> {
@@ -136,4 +150,100 @@ async fn concurrent_creates_never_exceed_the_field_limit() {
         .create_field(EntityType::Location, &key("f0"), &draft)
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn creating_a_record_fills_in_only_the_defaults_it_leaves_out() {
+    let (service, _dir) = service().await;
+    create_with_default(&service, EntityType::Item, "vendor", "unknown").await;
+    create_with_default(&service, EntityType::Item, "shelf", "A").await;
+    create_with_default(&service, EntityType::Location, "room", "attic").await;
+    let mut item = ItemDraft::new("saw");
+    item.extra = extra(json!({"shelf": "B"}));
+
+    let item_id = service.create_item(&item).await.unwrap().id;
+    let location = service
+        .create_location(&LocationDraft::new("bin"))
+        .await
+        .unwrap();
+
+    let stored = service.get_item(item_id).await.unwrap().extra;
+    assert_eq!(stored, extra(json!({"shelf": "B", "vendor": "unknown"})));
+    assert_eq!(location.extra, extra(json!({"room": "attic"})));
+
+    let updated = service.update_item(item_id, &ItemDraft::new("saw")).await;
+    assert!(updated.unwrap().extra.is_empty());
+    let updated = service
+        .update_location(location.id, &LocationDraft::new("bin"))
+        .await;
+    assert!(updated.unwrap().extra.is_empty());
+}
+
+#[tokio::test]
+async fn a_missing_record_is_reported_before_its_values_are_checked() {
+    let (service, _dir) = service().await;
+    let mut item = ItemDraft::new("x");
+    item.extra = extra(json!({"unknown": 1}));
+    let mut location = LocationDraft::new("x");
+    location.extra = item.extra.clone();
+
+    for result in [
+        service.update_item(ItemId(99), &item).await.map(drop),
+        service
+            .update_location(LocationId(99), &location)
+            .await
+            .map(drop),
+    ] {
+        assert!(matches!(result, Err(ServiceError::NotFound { .. })));
+    }
+}
+
+#[tokio::test]
+async fn float_values_are_read_back_exactly() {
+    let (service, _dir) = service().await;
+    define(&service, EntityType::Item, "ratio", FieldType::Float).await;
+    let mut draft = ItemDraft::new("x");
+    // Without serde_json's float_roundtrip this parses to a neighbouring value.
+    draft.extra = extra(json!({"ratio": 189.34415275559326}));
+
+    let id = service.create_item(&draft).await.unwrap().id;
+
+    assert_eq!(service.get_item(id).await.unwrap().extra, draft.extra);
+}
+
+#[tokio::test]
+async fn record_writes_refuse_unknown_keys_and_unfit_values() {
+    let (service, _dir) = service().await;
+    define(&service, EntityType::Item, "watts", FieldType::Integer).await;
+    define(&service, EntityType::Location, "room", FieldType::Text).await;
+    let item = service.create_item(&ItemDraft::new("iron")).await.unwrap();
+    let location = service
+        .create_location(&LocationDraft::new("bin"))
+        .await
+        .unwrap();
+
+    // Each entity type has its own fields, so the other one's key is unknown.
+    for bad in [json!({"room": "attic"}), json!({"watts": "70"})] {
+        let mut draft = ItemDraft::new("changed");
+        draft.extra = extra(bad);
+        for result in [
+            service.create_item(&draft).await,
+            service.update_item(item.id, &draft).await,
+        ] {
+            assert!(matches!(result, Err(ServiceError::Validation(_))));
+        }
+    }
+    for bad in [json!({"watts": 70}), json!({"room": null})] {
+        let mut draft = LocationDraft::new("changed");
+        draft.extra = extra(bad);
+        for result in [
+            service.create_location(&draft).await,
+            service.update_location(location.id, &draft).await,
+        ] {
+            assert!(matches!(result, Err(ServiceError::Validation(_))));
+        }
+    }
+
+    assert_eq!(service.list_items().await.unwrap(), [item]);
+    assert_eq!(service.list_locations().await.unwrap(), [location]);
 }
