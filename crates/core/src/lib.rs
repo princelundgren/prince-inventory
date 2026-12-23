@@ -1,8 +1,10 @@
+mod attachment;
 mod inventory;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+pub use attachment::*;
 pub use inventory::*;
 
 pub const MAX_FIELD_KEY_LEN: usize = 64;
@@ -22,6 +24,16 @@ pub enum EntityType {
     Location,
 }
 
+impl EntityType {
+    /// The stored and serialized name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Item => "item",
+            Self::Location => "location",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ValidationError {
     #[error("field key cannot be empty")]
@@ -38,6 +50,15 @@ pub enum ValidationError {
     NegativeQuantity(i64),
     #[error("search query exceeds maximum length of {max} characters (got {actual})")]
     SearchQueryTooLong { max: usize, actual: usize },
+    #[error("digest must be a SHA-256 digest in lowercase hex")]
+    InvalidDigest,
+    #[error(
+        "file name must be a single name of at most {max} characters without path separators or control characters",
+        max = MAX_NAME_LEN
+    )]
+    InvalidFilename,
+    #[error("media type must have the form type/subtype and at most {max} characters", max = MAX_NAME_LEN)]
+    InvalidMimeType,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

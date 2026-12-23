@@ -155,9 +155,10 @@ async fn search_input_is_never_query_syntax() {
 
 #[tokio::test]
 async fn deleting_tagged_and_untagged_items_removes_their_index_rows() {
+    let dir = tempfile::tempdir().unwrap();
     let pool = db::connect_sqlite("sqlite::memory:").await.unwrap();
     db::migrate(&pool).await.unwrap();
-    let service = Service::new(pool.clone());
+    let service = Service::open(pool.clone(), dir.path()).unwrap();
     let id = service.create_item(&draft()).await.unwrap().id;
     let tag = service.create_tag("bench").await.unwrap().id;
     service.add_item_tag(id, tag).await.unwrap();

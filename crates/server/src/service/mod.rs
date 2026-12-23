@@ -1,16 +1,20 @@
 //! The operations on the inventory, shared by every front end.
 
+mod attachments;
 mod items;
 mod locations;
 mod search;
 mod tags;
 
 use std::fmt;
+use std::path::PathBuf;
 
 use prince_inventory_core::{LocationId, ValidationError};
 use sqlx::sqlite::{Sqlite, SqliteConnection, SqlitePool};
 use sqlx::{Error as SqlxError, Transaction};
 use thiserror::Error;
+
+use crate::blob::BlobStore;
 
 /// The kind of record an error is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,6 +22,7 @@ pub enum Entity {
     Item,
     Location,
     Tag,
+    Attachment,
 }
 
 impl fmt::Display for Entity {
@@ -26,6 +31,7 @@ impl fmt::Display for Entity {
             Self::Item => "item",
             Self::Location => "location",
             Self::Tag => "tag",
+            Self::Attachment => "attachment",
         })
     }
 }
@@ -52,6 +58,8 @@ pub enum ServiceError {
     QuantityOverflow { available: i64, delta: i64 },
     #[error("database operation failed")]
     Database(#[from] SqlxError),
+    #[error("attachment storage failed")]
+    Storage(#[from] std::io::Error),
 }
 
 impl ServiceError {
@@ -62,15 +70,20 @@ impl ServiceError {
 
 pub type ServiceResult<T> = Result<T, ServiceError>;
 
-/// Inventory operations on a migrated database.
+/// Inventory operations on a migrated database and a directory of attachment files.
+///
+/// Only one service, or a clone of it, may use a directory at a time.
 #[derive(Debug, Clone)]
 pub struct Service {
     pool: SqlitePool,
+    blobs: BlobStore,
 }
 
 impl Service {
-    pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
+    /// Creates the attachment directory if it is missing.
+    pub fn open(pool: SqlitePool, attachments_dir: impl Into<PathBuf>) -> ServiceResult<Self> {
+        let blobs = BlobStore::open(attachments_dir.into())?;
+        Ok(Self { pool, blobs })
     }
 
     /// Takes the write lock up front, so nothing read in the transaction can change before it commits.
@@ -84,6 +97,7 @@ async fn require(conn: &mut SqliteConnection, entity: Entity, id: i64) -> Servic
         Entity::Item => "SELECT 1 FROM items WHERE id = ?",
         Entity::Location => "SELECT 1 FROM locations WHERE id = ?",
         Entity::Tag => "SELECT 1 FROM tags WHERE id = ?",
+        Entity::Attachment => "SELECT 1 FROM attachments WHERE id = ?",
     };
     match sqlx::query(sql).bind(id).fetch_optional(conn).await? {
         Some(_) => Ok(()),

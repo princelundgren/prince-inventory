@@ -1265,6 +1265,7 @@ dependencies = [
  "reqwest",
  "rust-embed",
  "serde_json",
+ "sha2",
  "sqlx",
  "tempfile",
  "thiserror",

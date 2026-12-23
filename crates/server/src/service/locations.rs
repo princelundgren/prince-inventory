@@ -1,8 +1,11 @@
-use prince_inventory_core::{DeleteMode, Location, LocationDraft, LocationId, validate_name};
+use prince_inventory_core::{
+    AttachmentTarget, DeleteMode, Location, LocationDraft, LocationId, validate_name,
+};
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
 use sqlx::types::Json;
 
+use super::attachments::{delete_attachment_rows, run_to_completion};
 use super::{Entity, Service, ServiceError, ServiceResult, require};
 
 macro_rules! select_locations {
@@ -82,27 +85,35 @@ impl Service {
         Ok(location)
     }
 
-    /// Deletes one location; `mode` says what happens to its contents. Items are never deleted.
+    /// Deletes one location and its attachments; `mode` says what happens to its contents.
+    /// Items are never deleted.
     pub async fn delete_location(&self, id: LocationId, mode: DeleteMode) -> ServiceResult<()> {
-        let mut tx = self.begin_write().await?;
-        let location = fetch_location(&mut tx, id).await?;
-        match mode {
-            DeleteMode::RefuseIfNotEmpty => refuse_contents(&mut tx, id).await?,
-            DeleteMode::ReassignTo(target) => {
-                require(&mut tx, Entity::Location, target.0).await?;
-                refuse_cycle(&mut tx, id, target).await?;
-                move_contents(&mut tx, id, Some(target), Some(target)).await?;
+        let service = self.clone();
+        run_to_completion(async move {
+            let _guard = service.blobs.lock().await;
+            let mut tx = service.begin_write().await?;
+            let location = fetch_location(&mut tx, id).await?;
+            match mode {
+                DeleteMode::RefuseIfNotEmpty => refuse_contents(&mut tx, id).await?,
+                DeleteMode::ReassignTo(target) => {
+                    require(&mut tx, Entity::Location, target.0).await?;
+                    refuse_cycle(&mut tx, id, target).await?;
+                    move_contents(&mut tx, id, Some(target), Some(target)).await?;
+                }
+                DeleteMode::Unlink => {
+                    move_contents(&mut tx, id, None, location.parent_id).await?;
+                }
             }
-            DeleteMode::Unlink => {
-                move_contents(&mut tx, id, None, location.parent_id).await?;
-            }
-        }
-        sqlx::query("DELETE FROM locations WHERE id = ?")
-            .bind(id.0)
-            .execute(&mut *tx)
-            .await?;
-        tx.commit().await?;
-        Ok(())
+            let digests = delete_attachment_rows(&mut tx, AttachmentTarget::Location(id)).await?;
+            sqlx::query("DELETE FROM locations WHERE id = ?")
+                .bind(id.0)
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await?;
+            service.release_blobs(digests).await;
+            Ok(())
+        })
+        .await
     }
 }
 
