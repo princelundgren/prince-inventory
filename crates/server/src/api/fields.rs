@@ -2,6 +2,7 @@ use axum::Json;
 use axum::extract::State;
 use prince_inventory_core::{
     EntityType, FieldDefinition, FieldDeleteMode, FieldDeletion, FieldDraft, FieldKey,
+    PresetRequest,
 };
 use serde::Deserialize;
 use utoipa::IntoParams;
@@ -33,6 +34,25 @@ pub(super) async fn list_fields(
     PathParam(entity): PathParam<EntityType>,
 ) -> Result<Json<Vec<FieldDefinition>>, ApiError> {
     Ok(Json(service.list_fields(entity).await?))
+}
+
+/// Add the item fields of a preset
+#[utoipa::path(
+    post,
+    path = "/fields/presets",
+    request_body = PresetRequest,
+    responses(
+        (status = 201, description = "The added fields", body = Vec<FieldDefinition>,
+            headers(("Location" = String, description = "The path of the item fields"))),
+        Problems
+    )
+)]
+pub(super) async fn apply_field_preset(
+    State(service): State<Service>,
+    JsonBody(request): JsonBody<PresetRequest>,
+) -> Result<Created<Vec<FieldDefinition>>, ApiError> {
+    let fields = service.apply_field_preset(request.preset).await?;
+    Ok(created("/api/v1/fields/item".to_owned(), fields))
 }
 
 /// Read a field

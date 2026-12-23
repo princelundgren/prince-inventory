@@ -3,12 +3,21 @@ use serde::{Deserialize, Serialize};
 use crate::{EntityType, FieldDefinition, FieldDraft, FieldKey, FieldType};
 
 /// A starter set of item fields.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FieldPreset {
     Purchases,
     Hardware,
     Consumables,
+}
+
+/// Which preset to apply. Read from JSON, an unknown member is refused.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PresetRequest {
+    pub preset: FieldPreset,
 }
 
 impl FieldPreset {

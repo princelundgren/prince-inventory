@@ -76,3 +76,30 @@ async fn a_bad_field_path_or_body_is_refused() {
     let refused = http.post(&url).json(&typo).send().await.unwrap();
     problem(refused, 422, "validation").await;
 }
+
+#[tokio::test]
+async fn a_preset_adds_item_fields_once() {
+    let (base, _service, _dir) = serve().await;
+    let http = Client::new();
+    let apply = || {
+        let request = http.post(format!("{base}/fields/presets"));
+        request.json(&json!({"preset": "purchases"})).send()
+    };
+
+    let added = apply().await.unwrap();
+
+    assert_eq!(added.status(), 201);
+    assert_eq!(added.headers()[header::LOCATION], "/api/v1/fields/item");
+    let added: Vec<FieldDefinition> = added.json().await.unwrap();
+    let listed = http
+        .get(format!("{base}/fields/item"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(listed.json::<Vec<FieldDefinition>>().await.unwrap(), added);
+    problem(apply().await.unwrap(), 409, "conflict").await;
+    let extra_member = json!({"preset": "purchases", "extra": true});
+    let request = http.post(format!("{base}/fields/presets"));
+    let refused = request.json(&extra_member).send().await.unwrap();
+    problem(refused, 422, "validation").await;
+}

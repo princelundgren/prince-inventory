@@ -62,6 +62,7 @@ fn documented_routes() -> OpenApiRouter<Service> {
             locations::delete_location
         ))
         .routes(routes!(fields::list_fields))
+        .routes(routes!(fields::apply_field_preset))
         .routes(routes!(
             fields::get_field,
             fields::create_field,

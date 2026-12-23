@@ -44,6 +44,7 @@ fn openapi_prints_every_route_and_creates_no_files() {
         "patch /api/v1/locations/{id}",
         "delete /api/v1/locations/{id}",
         "get /api/v1/fields/{entity_type}",
+        "post /api/v1/fields/presets",
         "get /api/v1/fields/{entity_type}/{key}",
         "post /api/v1/fields/{entity_type}/{key}",
         "put /api/v1/fields/{entity_type}/{key}",
