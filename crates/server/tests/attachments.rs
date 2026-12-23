@@ -8,7 +8,7 @@ use prince_inventory_core::{
     AttachmentId, AttachmentTarget, ItemDraft, ItemId, LocationDraft, ValidationError,
 };
 use prince_inventory_server::db;
-use prince_inventory_server::service::{Service, ServiceError};
+use prince_inventory_server::service::{Entity, Service, ServiceError};
 use tempfile::TempDir;
 
 const ABC_SHA256: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
@@ -45,7 +45,7 @@ async fn attach(service: &Service, target: AttachmentTarget, content: &str) -> A
 }
 
 #[tokio::test]
-async fn stores_content_once_under_its_digest() {
+async fn stores_content_once_under_its_digest_until_the_last_reference_goes() {
     let (service, dir) = service().await;
     let target = item(&service).await;
 
@@ -61,6 +61,18 @@ async fn stores_content_once_under_its_digest() {
     assert_eq!(listed[0].filename.as_str(), "note.txt");
     assert_eq!(listed[0].size_bytes, 3);
     assert_eq!(service.read_attachment(second).await.unwrap(), b"abc");
+
+    service.delete_attachment(first).await.unwrap();
+    assert_eq!(blobs(&dir), [ABC_SHA256]);
+    service.delete_attachment(second).await.unwrap();
+    assert!(blobs(&dir).is_empty());
+    assert!(matches!(
+        service.delete_attachment(second).await,
+        Err(ServiceError::NotFound {
+            entity: Entity::Attachment,
+            ..
+        })
+    ));
 }
 
 #[tokio::test]
@@ -123,6 +135,41 @@ async fn a_rejected_insert_leaves_no_blob() {
 
     assert!(matches!(result, Err(ServiceError::Database(_))));
     assert!(blobs(&dir).is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn uploads_racing_deletes_never_lose_a_referenced_blob() {
+    let (service, _dir) = service().await;
+    let target = item(&service).await;
+
+    for _ in 0..200 {
+        let old = attach(&service, target, "abc").await;
+        let (deleter, uploader) = (service.clone(), service.clone());
+        let delete = tokio::spawn(async move { deleter.delete_attachment(old).await });
+        let upload = tokio::spawn(async move { attach(&uploader, target, "abc").await });
+        delete.await.unwrap().unwrap();
+        let new = upload.await.unwrap();
+
+        assert_eq!(service.read_attachment(new).await.unwrap(), b"abc");
+        service.delete_attachment(new).await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_delete_the_caller_abandons_still_completes() {
+    let (service, dir) = service().await;
+    let target = item(&service).await;
+    let id = attach(&service, target, "abc").await;
+
+    poll_once_and_drop(service.delete_attachment(id)).await;
+
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !blobs(&dir).is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the abandoned delete should still remove the blob");
 }
 
 #[tokio::test]

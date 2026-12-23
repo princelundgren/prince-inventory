@@ -90,6 +90,24 @@ impl Service {
         }
     }
 
+    /// Removes the attachment, and its file once nothing else has the same content.
+    pub async fn delete_attachment(&self, id: AttachmentId) -> ServiceResult<()> {
+        let service = self.clone();
+        run_to_completion(async move {
+            let _guard = service.blobs.lock().await;
+            let mut tx = service.begin_write().await?;
+            let attachment = fetch_attachment(&mut tx, id).await?;
+            sqlx::query("DELETE FROM attachments WHERE id = ?")
+                .bind(id.0)
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await?;
+            service.release_blobs(vec![attachment.sha256]).await;
+            Ok(())
+        })
+        .await
+    }
+
     async fn insert_attachment(
         &self,
         target: AttachmentTarget,
