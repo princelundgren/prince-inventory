@@ -24,7 +24,7 @@ Prerequisites: Rust stable toolchain (`rust-toolchain.toml`), Node.js, and `pnpm
 cargo run -p prince-inventory-server
 ```
 
-Defaults: `--bind 127.0.0.1:8080` (`PRINCE_INVENTORY_BIND`), `--database-url sqlite://prince-inventory.db` (`PRINCE_INVENTORY_DATABASE_URL`), `--attachments-dir attachments` (`PRINCE_INVENTORY_ATTACHMENTS_DIR`) and `--max-upload-bytes 104857600` (`PRINCE_INVENTORY_MAX_UPLOAD_BYTES`, 100 MiB). The attachments directory is created readable by its owner only, and only one server at a time can use it. At startup the server removes temporary files and the files its database recorded as left over, never one it does not know. Back up and restore the database and the directory together.
+Defaults: `--bind 127.0.0.1:8080` (`PRINCE_INVENTORY_BIND`), `--database-url sqlite://prince-inventory.db` (`PRINCE_INVENTORY_DATABASE_URL`), `--attachments-dir attachments` (`PRINCE_INVENTORY_ATTACHMENTS_DIR`) and `--max-upload-bytes 104857600` (`PRINCE_INVENTORY_MAX_UPLOAD_BYTES`, 100 MiB). On Unix the database files are readable by their owner only: the server sets that at startup, and does not start if it cannot. The attachments directory is created readable by its owner only, and only one server at a time can use it. At startup the server removes temporary files and the files its database recorded as left over, never one it does not know. Back up and restore the database and the directory together.
 
 ### Check status with `pinv`
 
