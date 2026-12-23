@@ -7,6 +7,9 @@ use prince_inventory_server::{DEFAULT_MAX_UPLOAD_BYTES, build_router, db, openap
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
+/// Read from the environment only: an option would show the password in process lists.
+const ADMIN_PASSWORD_VARIABLE: &str = "PRINCE_INVENTORY_ADMIN_PASSWORD";
+
 #[derive(Debug, Parser)]
 #[command(
     name = "prince-inventory",
@@ -53,9 +56,12 @@ enum Command {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::parse();
-    if let Some(Command::Openapi) = args.command {
-        println!("{}", openapi_document().to_pretty_json()?);
-        return Ok(());
+    match args.command {
+        Some(Command::Openapi) => {
+            println!("{}", openapi_document().to_pretty_json()?);
+            return Ok(());
+        }
+        None => {}
     }
 
     tracing_subscriber::fmt()
@@ -70,6 +76,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // `main` would print the error's Debug form.
         .map_err(|error| error.to_string())?;
     service.sweep_attachments().await?;
+    set_password_from_environment(&service).await?;
     let listener = TcpListener::bind(args.bind).await?;
     let local_addr = listener.local_addr()?;
     tracing::info!(%local_addr, "prince-inventory server listening");
@@ -79,6 +86,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await?;
     pool.close().await;
 
+    Ok(())
+}
+
+/// Sets the first password from [`ADMIN_PASSWORD_VARIABLE`]; once one is set, it is ignored.
+async fn set_password_from_environment(service: &Service) -> Result<(), String> {
+    let has_password = service.has_password().await;
+    if has_password.map_err(|error| error.to_string())? {
+        return Ok(());
+    }
+    let Some(value) = std::env::var_os(ADMIN_PASSWORD_VARIABLE) else {
+        return Ok(());
+    };
+    let password = value
+        .to_str()
+        .ok_or_else(|| format!("{ADMIN_PASSWORD_VARIABLE} is not valid UTF-8"))?;
+    service
+        .set_first_password(password)
+        .await
+        .map_err(|error| format!("{ADMIN_PASSWORD_VARIABLE}: {error}"))?;
     Ok(())
 }
 

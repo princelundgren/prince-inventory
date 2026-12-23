@@ -1,5 +1,6 @@
 //! The operations on the inventory, shared by every front end.
 
+mod admin;
 mod attachments;
 mod fields;
 mod items;

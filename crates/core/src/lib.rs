@@ -26,6 +26,10 @@ pub const MAX_LOCATION_DEPTH: usize = 32;
 pub const MAX_SEARCH_QUERY_LEN: usize = 100;
 /// The most bytes a record's `extra` can take as JSON.
 pub const MAX_EXTRA_BYTES: usize = 64 * 1024;
+/// The fewest characters a password can have.
+pub const MIN_PASSWORD_CHARS: usize = 12;
+/// The most bytes a password can take.
+pub const MAX_PASSWORD_BYTES: usize = 1024;
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,6 +116,12 @@ pub enum ValidationError {
     InvalidDefault { expected: &'static str },
     #[error("an entity type can have at most {max} fields", max = MAX_FIELDS_PER_ENTITY)]
     TooManyFields,
+    #[error(
+        "a password must have at least {min} characters and at most {max} bytes",
+        min = MIN_PASSWORD_CHARS,
+        max = MAX_PASSWORD_BYTES
+    )]
+    PasswordLength,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -185,6 +195,15 @@ pub fn validate_description(raw: &str) -> Result<(), ValidationError> {
     Ok(())
 }
 
+/// Fails unless `raw` has at least [`MIN_PASSWORD_CHARS`] characters and at most
+/// [`MAX_PASSWORD_BYTES`] bytes.
+pub fn validate_password(raw: &str) -> Result<(), ValidationError> {
+    if raw.len() > MAX_PASSWORD_BYTES || raw.chars().count() < MIN_PASSWORD_CHARS {
+        return Err(ValidationError::PasswordLength);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -235,6 +254,19 @@ mod tests {
                 actual: MAX_NAME_LEN + 1,
             })
         );
+    }
+
+    #[test]
+    fn password_length_is_counted_in_characters_below_and_bytes_above() {
+        let refused = Err(ValidationError::PasswordLength);
+        assert_eq!(validate_password(&"a".repeat(11)), refused);
+        assert_eq!(validate_password(&"a".repeat(12)), Ok(()));
+        assert_eq!(validate_password(&"å".repeat(12)), Ok(()));
+        assert_eq!(validate_password(&"å".repeat(11)), refused);
+        assert_eq!(validate_password(&"a".repeat(1024)), Ok(()));
+        assert_eq!(validate_password(&"a".repeat(1025)), refused);
+        assert_eq!(validate_password(&"å".repeat(512)), Ok(()));
+        assert_eq!(validate_password(&"å".repeat(513)), refused);
     }
 
     #[test]
