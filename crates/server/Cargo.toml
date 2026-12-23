@@ -17,7 +17,7 @@ embed-web = ["dep:rust-embed", "dep:mime_guess"]
 axum.workspace = true
 clap.workspace = true
 mime_guess = { workspace = true, optional = true }
-prince-inventory-core.workspace = true
+prince-inventory-core = { workspace = true, features = ["openapi"] }
 rust-embed = { workspace = true, optional = true }
 serde_json.workspace = true
 sha2.workspace = true

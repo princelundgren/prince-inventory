@@ -58,6 +58,7 @@ impl Default for PageRequest {
 }
 
 /// Part of a list, with how many records the whole list has.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Page<T> {
     pub items: Vec<T>,
@@ -67,6 +68,7 @@ pub struct Page<T> {
 }
 
 /// Which items a list or a search looks at.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ArchivedFilter {
