@@ -2,10 +2,21 @@ use axum::Json;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use prince_inventory_core::{ProblemDetails, ValidationError};
+use utoipa::IntoResponses;
 
 use crate::service::ServiceError;
 
 const PROBLEM_JSON: &str = "application/problem+json";
+
+/// Documents the error answers of an operation.
+#[derive(IntoResponses)]
+#[response(
+    status = "default",
+    description = "The request did not happen",
+    content_type = "application/problem+json"
+)]
+#[allow(dead_code)]
+pub(super) struct Problems(ProblemDetails);
 
 /// Why a request did not happen, answered as a problem document.
 pub(crate) struct ApiError {
@@ -33,6 +44,18 @@ impl ApiError {
             "method_not_allowed",
             "the path does not take this method",
         )
+    }
+
+    /// A request an extractor refused.
+    pub(super) fn rejected(status: StatusCode, detail: String) -> Self {
+        let code = match status {
+            StatusCode::PAYLOAD_TOO_LARGE => "payload_too_large",
+            StatusCode::UNSUPPORTED_MEDIA_TYPE => "unsupported_media_type",
+            StatusCode::UNPROCESSABLE_ENTITY => "validation",
+            status if status.is_server_error() => return Self::internal(&detail),
+            _ => "invalid_request",
+        };
+        Self::new(status, code, detail)
     }
 
     /// Logs the cause, which the client is not told.
