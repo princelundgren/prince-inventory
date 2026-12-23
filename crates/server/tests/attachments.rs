@@ -406,4 +406,86 @@ async fn a_file_that_cannot_be_unlinked_stays_pending() {
     service.delete_attachment(id).await.unwrap();
 
     assert_eq!(pending(&pool).await, [ABC_SHA256]);
+    fs::remove_dir(&blob).unwrap();
+    fs::write(&blob, "abc").unwrap();
+    service.sweep_attachments().await.unwrap();
+    assert!(blobs(&dir).is_empty());
+    assert!(pending(&pool).await.is_empty());
+}
+
+/// Puts a file of each name in the attachments directory.
+fn plant(dir: &TempDir, names: &[&str]) {
+    for name in names {
+        fs::write(dir.path().join("attachments").join(name), "planted").unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_sweep_removes_temporary_files_and_leaves_every_other_file() {
+    let (service, dir) = service().await;
+    let unknown = "0".repeat(64);
+    let digest_named_directory = "1".repeat(64);
+    fs::create_dir(dir.path().join("attachments").join(&digest_named_directory)).unwrap();
+    let kept = [
+        ".tmpAb12Cd",
+        ".upload-notes",
+        "notes.tmp",
+        "notes.txt",
+        &unknown,
+    ];
+    plant(&dir, &kept);
+    plant(&dir, &[".upload-Ab12Cd.tmp"]);
+
+    service.sweep_attachments().await.unwrap();
+
+    let mut kept: Vec<String> = kept.map(str::to_owned).to_vec();
+    kept.push(digest_named_directory);
+    kept.sort();
+    assert_eq!(blobs(&dir), kept);
+}
+
+#[tokio::test]
+async fn a_sweep_by_another_database_removes_none_of_the_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let attachments = dir.path().join("attachments");
+    let first = Service::open(migrated_pool().await, &attachments).unwrap();
+    let target = item(&first).await;
+    attach(&first, target, "abc").await;
+    attach(&first, target, "only in the first").await;
+    let files = blobs(&dir);
+    drop(first);
+
+    let other = Service::open(migrated_pool().await, &attachments).unwrap();
+    let target = item(&other).await;
+    attach(&other, target, "only in the other").await;
+    other.sweep_attachments().await.unwrap();
+
+    let after = blobs(&dir);
+    assert!(files.iter().all(|file| after.contains(file)), "{after:?}");
+}
+
+#[tokio::test]
+async fn a_sweep_by_an_older_copy_of_the_database_removes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let attachments = dir.path().join("attachments");
+    let url = |name: &str| format!("sqlite://{}", dir.path().join(name).display());
+    let pool = db::connect_sqlite(&url("current.db")).await.unwrap();
+    db::migrate(&pool).await.unwrap();
+    let service = Service::open(pool.clone(), &attachments).unwrap();
+    let target = item(&service).await;
+    attach(&service, target, "before the copy").await;
+    sqlx::query("VACUUM INTO ?")
+        .bind(dir.path().join("older.db").to_str().unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+    attach(&service, target, "after the copy").await;
+    let files = blobs(&dir);
+    drop(service);
+
+    let older = db::connect_sqlite(&url("older.db")).await.unwrap();
+    let older = Service::open(older, &attachments).unwrap();
+    older.sweep_attachments().await.unwrap();
+
+    assert_eq!(blobs(&dir), files);
 }

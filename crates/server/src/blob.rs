@@ -66,10 +66,39 @@ impl BlobStore {
 
     /// Succeeds if the blob is already gone.
     pub(crate) async fn remove(&self, digest: &Sha256Digest) -> io::Result<()> {
-        let path = self.path(digest);
+        self.remove_path(self.path(digest)).await
+    }
+
+    /// Succeeds if the file is already gone.
+    pub(crate) async fn remove_path(&self, path: PathBuf) -> io::Result<()> {
         blocking(move || match std::fs::remove_file(path) {
             Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
             _ => Ok(()),
+        })
+        .await
+    }
+
+    /// The blobs in the directory, and the temporary files an interrupted write left in it. Other
+    /// files are in neither.
+    pub(crate) async fn scan(&self) -> io::Result<(Vec<Sha256Digest>, Vec<PathBuf>)> {
+        let root = self.root.clone();
+        blocking(move || {
+            let (mut blobs, mut leftovers) = (Vec::new(), Vec::new());
+            for entry in std::fs::read_dir(root)? {
+                let entry = entry?;
+                let Ok(name) = entry.file_name().into_string() else {
+                    continue;
+                };
+                if !entry.file_type()?.is_file() {
+                    continue;
+                }
+                if let Ok(digest) = Sha256Digest::parse(&name) {
+                    blobs.push(digest);
+                } else if name.starts_with(TEMP_PREFIX) && name.ends_with(TEMP_SUFFIX) {
+                    leftovers.push(entry.path());
+                }
+            }
+            Ok((blobs, leftovers))
         })
         .await
     }

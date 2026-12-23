@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::future::Future;
 use std::io::ErrorKind;
 
@@ -130,6 +131,45 @@ impl Service {
             tx.commit().await?;
         }
         Ok(self.blobs.put(digest, bytes).await?)
+    }
+
+    /// Removes what an interrupted run left behind: pending files no attachment refers to, and
+    /// temporary files. Every other file stays, since another database may own it.
+    pub async fn sweep_attachments(&self) -> ServiceResult<()> {
+        let _guard = self.blobs.lock().await;
+        let pending = sqlx::query("SELECT sha256 FROM pending_blobs")
+            .fetch_all(&self.pool)
+            .await?;
+        let pending = pending
+            .iter()
+            .map(digest_from_row)
+            .collect::<Result<_, _>>()?;
+        self.release_blobs(pending).await;
+        let known: HashSet<String> = sqlx::query_scalar(
+            "SELECT sha256 FROM attachments UNION SELECT sha256 FROM pending_blobs",
+        )
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .collect();
+        let (blobs, temporaries) = self.blobs.scan().await?;
+        let unknown = blobs
+            .iter()
+            .filter(|digest| !known.contains(digest.as_str()))
+            .count();
+        if unknown > 0 {
+            tracing::warn!(
+                files = unknown,
+                "the attachments directory holds files this database does not know; \
+                 is it the right database? They were left alone"
+            );
+        }
+        for path in temporaries {
+            if let Err(error) = self.blobs.remove_path(path.clone()).await {
+                tracing::warn!(%error, path = %path.display(), "failed to remove temporary file");
+            }
+        }
+        Ok(())
     }
 
     async fn insert_attachment(
@@ -276,4 +316,26 @@ fn attachment_from_row(row: &SqliteRow) -> Result<Attachment, sqlx::Error> {
         size_bytes: row.try_get("size_bytes")?,
         created_at: row.try_get("created_at")?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db;
+
+    #[tokio::test]
+    async fn a_sweep_removes_the_file_of_an_upload_that_never_got_its_row() {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = db::connect_sqlite("sqlite::memory:").await.unwrap();
+        db::migrate(&pool).await.unwrap();
+        let service = Service::open(pool, dir.path()).unwrap();
+        let (digest, bytes) = with_digest(b"abc".to_vec()).await.unwrap();
+        // As far as an upload gets before a crash.
+        service.store_blob(&digest, bytes).await.unwrap();
+        assert!(service.blobs.exists(&digest).await.unwrap());
+
+        service.sweep_attachments().await.unwrap();
+
+        assert!(!service.blobs.exists(&digest).await.unwrap());
+    }
 }
