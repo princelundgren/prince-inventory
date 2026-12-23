@@ -1,8 +1,11 @@
 mod common;
 
-use common::service;
-use prince_inventory_core::{DeleteMode, ItemDraft, ItemId, LocationDraft, LocationId};
+use common::{define, service};
+use prince_inventory_core::{
+    DeleteMode, EntityType, FieldType, ItemDraft, ItemId, LocationDraft, LocationId,
+};
 use prince_inventory_server::service::{Entity, Service, ServiceError};
+use serde_json::json;
 
 async fn add(service: &Service, name: &str, parent: Option<LocationId>) -> LocationId {
     let mut draft = LocationDraft::new(name);
@@ -51,6 +54,23 @@ async fn location_create_read_update_delete() {
             ..
         })
     ));
+}
+
+#[tokio::test]
+async fn location_field_values_are_stored_and_replaced() {
+    let (service, _dir) = service().await;
+    define(&service, EntityType::Location, "room", FieldType::Text).await;
+    let mut draft = LocationDraft::new("Shelf");
+
+    draft.extra = json!({"room": "attic"}).as_object().unwrap().clone();
+    let created = service.create_location(&draft).await.unwrap();
+    assert_eq!(created.extra, draft.extra);
+    assert_eq!(service.get_location(created.id).await.unwrap(), created);
+
+    draft.extra = json!({"room": "cellar"}).as_object().unwrap().clone();
+    let updated = service.update_location(created.id, &draft).await.unwrap();
+    assert_eq!(updated.extra, draft.extra);
+    assert_eq!(service.get_location(created.id).await.unwrap(), updated);
 }
 
 #[tokio::test]

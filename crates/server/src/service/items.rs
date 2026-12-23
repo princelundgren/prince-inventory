@@ -1,11 +1,12 @@
 use prince_inventory_core::{
-    AttachmentTarget, Item, ItemDraft, ItemId, LocationId, Quantity, validate_name,
+    AttachmentTarget, EntityType, Item, ItemDraft, ItemId, LocationId, Quantity, validate_name,
 };
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
 use sqlx::types::Json;
 
 use super::attachments::{delete_attachment_rows, run_to_completion};
+use super::fields::{check_record_extra, extra_for_new_record};
 use super::{Entity, Service, ServiceError, ServiceResult, require};
 
 macro_rules! select_items {
@@ -20,9 +21,12 @@ macro_rules! select_items {
 pub(super) use select_items;
 
 impl Service {
+    /// Fields with a default that `extra` leaves out are stored with it. Every key of `extra`
+    /// must be an item field and its value must fit.
     pub async fn create_item(&self, draft: &ItemDraft) -> ServiceResult<Item> {
         let name = validate_name(&draft.name)?;
         let mut tx = self.begin_write().await?;
+        let extra = extra_for_new_record(&mut tx, EntityType::Item, &draft.extra).await?;
         let id = sqlx::query(
             "INSERT INTO items (name, description, quantity, location_id, extra, archived) \
              VALUES (?, ?, ?, ?, ?, ?)",
@@ -31,7 +35,7 @@ impl Service {
         .bind(&draft.description)
         .bind(draft.quantity.get())
         .bind(draft.location_id.map(|id| id.0))
-        .bind(Json(&draft.extra))
+        .bind(Json(&extra))
         .bind(draft.archived)
         .execute(&mut *tx)
         .await
@@ -54,11 +58,14 @@ impl Service {
         Ok(rows.iter().map(item_from_row).collect::<Result<_, _>>()?)
     }
 
-    /// Replaces every writable field, the quantity included.
+    /// Replaces every writable field, the quantity included. `extra` is checked as on create,
+    /// but no default is filled in.
     pub async fn update_item(&self, id: ItemId, draft: &ItemDraft) -> ServiceResult<Item> {
         let name = validate_name(&draft.name)?;
         let mut tx = self.begin_write().await?;
-        let updated = sqlx::query(
+        require(&mut tx, Entity::Item, id.0).await?;
+        check_record_extra(&mut tx, EntityType::Item, &draft.extra).await?;
+        sqlx::query(
             "UPDATE items SET name = ?, description = ?, quantity = ?, location_id = ?, \
              extra = ?, archived = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') \
              WHERE id = ?",
@@ -73,9 +80,6 @@ impl Service {
         .execute(&mut *tx)
         .await
         .map_err(|err| missing_location(err, draft.location_id))?;
-        if updated.rows_affected() == 0 {
-            return Err(ServiceError::not_found(Entity::Item, id.0));
-        }
         let item = fetch_item(&mut tx, id).await?;
         tx.commit().await?;
         Ok(item)

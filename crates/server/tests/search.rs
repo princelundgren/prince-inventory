@@ -1,7 +1,10 @@
 mod common;
 
-use common::service;
-use prince_inventory_core::{ItemDraft, ItemId, MAX_SEARCH_QUERY_LEN, ValidationError};
+use common::{define, service};
+use prince_inventory_core::{
+    EntityType, FieldDraft, FieldKey, FieldType, ItemDraft, ItemId, MAX_SEARCH_QUERY_LEN,
+    ValidationError,
+};
 use prince_inventory_server::db;
 use prince_inventory_server::service::{Service, ServiceError};
 use serde_json::json;
@@ -9,6 +12,27 @@ use serde_json::json;
 async fn found(service: &Service, query: &str) -> Vec<ItemId> {
     let items = service.search_items(query).await.unwrap();
     items.into_iter().map(|item| item.id).collect()
+}
+
+/// The fields `draft` fills in.
+async fn define_draft_fields(service: &Service) {
+    for (key, field_type) in [
+        ("maker", FieldType::Text),
+        ("watts", FieldType::Integer),
+        ("weight", FieldType::Float),
+        ("cordless", FieldType::Boolean),
+        ("broken", FieldType::Boolean),
+    ] {
+        define(service, EntityType::Item, key, field_type).await;
+    }
+    let mut tips = FieldDraft::new("Tips", FieldType::Choice);
+    tips.choices = vec!["chisel".to_owned(), "conical".to_owned()];
+    tips.multi_choice = true;
+    let key = FieldKey::parse("tips").unwrap();
+    service
+        .create_field(EntityType::Item, &key, &tips)
+        .await
+        .unwrap();
 }
 
 fn draft() -> ItemDraft {
@@ -31,6 +55,7 @@ fn draft() -> ItemDraft {
 #[tokio::test]
 async fn finds_items_by_name_description_and_field_values_but_not_keys() {
     let (service, _dir) = service().await;
+    define_draft_fields(&service).await;
     let id = service.create_item(&draft()).await.unwrap().id;
     service
         .create_item(&ItemDraft::new("Hammer"))
@@ -66,6 +91,7 @@ async fn finds_items_by_name_description_and_field_values_but_not_keys() {
 #[tokio::test]
 async fn follows_item_updates_and_deletes() {
     let (service, _dir) = service().await;
+    define_draft_fields(&service).await;
     let id = service.create_item(&draft()).await.unwrap().id;
 
     service
@@ -84,6 +110,7 @@ async fn follows_item_updates_and_deletes() {
 #[tokio::test]
 async fn follows_tag_assignment_rename_removal_and_deletion() {
     let (service, _dir) = service().await;
+    define_draft_fields(&service).await;
     let id = service.create_item(&draft()).await.unwrap().id;
     let tag = service.create_tag("electronics").await.unwrap().id;
     let other = service.create_tag("bench").await.unwrap().id;
@@ -159,6 +186,7 @@ async fn deleting_tagged_and_untagged_items_removes_their_index_rows() {
     let pool = db::connect_sqlite("sqlite::memory:").await.unwrap();
     db::migrate(&pool).await.unwrap();
     let service = Service::open(pool.clone(), dir.path()).unwrap();
+    define_draft_fields(&service).await;
     let id = service.create_item(&draft()).await.unwrap().id;
     let tag = service.create_tag("bench").await.unwrap().id;
     service.add_item_tag(id, tag).await.unwrap();
@@ -193,6 +221,7 @@ async fn refuses_queries_over_the_length_limit() {
 #[tokio::test]
 async fn follows_a_change_to_any_one_indexed_column() {
     let (service, _dir) = service().await;
+    define_draft_fields(&service).await;
     let id = service.create_item(&draft()).await.unwrap().id;
     let mut changed = draft();
 

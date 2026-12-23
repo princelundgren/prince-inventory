@@ -84,6 +84,8 @@ pub enum ValidationError {
     DuplicateChoice,
     #[error("default value must be {expected}")]
     InvalidDefault { expected: &'static str },
+    #[error("an entity type can have at most {max} fields", max = MAX_FIELDS_PER_ENTITY)]
+    TooManyFields,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

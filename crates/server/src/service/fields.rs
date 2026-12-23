@@ -1,0 +1,184 @@
+use prince_inventory_core::{
+    EntityType, FieldDefinition, FieldDraft, FieldKey, FieldType, MAX_FIELDS_PER_ENTITY,
+    ValidationError, check_extra,
+};
+use serde_json::{Map, Value};
+use sqlx::Row;
+use sqlx::sqlite::{SqliteConnection, SqliteRow};
+use sqlx::types::Json;
+
+use super::{Service, ServiceError, ServiceResult};
+
+macro_rules! select_fields {
+    ($tail:literal) => {
+        concat!(
+            "SELECT entity_type, key, name, field_type, unit, default_value, choices, ",
+            "multi_choice, sort_order FROM extra_field_definitions ",
+            $tail
+        )
+    };
+}
+
+impl Service {
+    /// Fails with a conflict if the entity type already has the key, and is refused once it has
+    /// [`MAX_FIELDS_PER_ENTITY`] fields. No record is changed: a default only fills in records
+    /// created afterwards.
+    pub async fn create_field(
+        &self,
+        entity: EntityType,
+        key: &FieldKey,
+        draft: &FieldDraft,
+    ) -> ServiceResult<FieldDefinition> {
+        let draft = draft.validate()?;
+        let mut tx = self.begin_write().await?;
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM extra_field_definitions WHERE entity_type = ?",
+        )
+        .bind(entity.as_str())
+        .fetch_one(&mut *tx)
+        .await?;
+        if count >= MAX_FIELDS_PER_ENTITY as i64 {
+            return Err(ValidationError::TooManyFields.into());
+        }
+        insert_field(&mut tx, entity, key, &draft).await?;
+        let field = fetch_field(&mut tx, entity, key).await?;
+        tx.commit().await?;
+        Ok(field)
+    }
+
+    pub async fn get_field(
+        &self,
+        entity: EntityType,
+        key: &FieldKey,
+    ) -> ServiceResult<FieldDefinition> {
+        fetch_field(&mut *self.pool.acquire().await?, entity, key).await
+    }
+
+    /// The entity type's fields by `sort_order`, then key.
+    pub async fn list_fields(&self, entity: EntityType) -> ServiceResult<Vec<FieldDefinition>> {
+        fetch_fields(&mut *self.pool.acquire().await?, entity).await
+    }
+}
+
+/// The `extra` to store for a new record: left-out fields get their default, then all is checked.
+pub(super) async fn extra_for_new_record(
+    conn: &mut SqliteConnection,
+    entity: EntityType,
+    extra: &Map<String, Value>,
+) -> ServiceResult<Map<String, Value>> {
+    let definitions = fetch_fields(conn, entity).await?;
+    let mut extra = extra.clone();
+    for definition in &definitions {
+        if let Some(default) = &definition.field.default_value {
+            extra
+                .entry(definition.key.as_str())
+                .or_insert_with(|| default.clone());
+        }
+    }
+    check_extra(&definitions, &extra)?;
+    Ok(extra)
+}
+
+pub(super) async fn check_record_extra(
+    conn: &mut SqliteConnection,
+    entity: EntityType,
+    extra: &Map<String, Value>,
+) -> ServiceResult<()> {
+    if extra.is_empty() {
+        return Ok(());
+    }
+    let definitions = fetch_fields(conn, entity).await?;
+    Ok(check_extra(&definitions, extra)?)
+}
+
+async fn insert_field(
+    conn: &mut SqliteConnection,
+    entity: EntityType,
+    key: &FieldKey,
+    draft: &FieldDraft,
+) -> ServiceResult<()> {
+    sqlx::query(
+        "INSERT INTO extra_field_definitions (entity_type, key, name, field_type, unit, \
+         default_value, choices, multi_choice, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(entity.as_str())
+    .bind(key.as_str())
+    .bind(&draft.name)
+    .bind(draft.field_type.as_str())
+    .bind(&draft.unit)
+    .bind(draft.default_value.as_ref().map(Json))
+    .bind((!draft.choices.is_empty()).then_some(Json(&draft.choices)))
+    .bind(draft.multi_choice)
+    .bind(draft.sort_order)
+    .execute(conn)
+    .await
+    .map_err(|err| match &err {
+        sqlx::Error::Database(db) if db.is_unique_violation() => ServiceError::Conflict(format!(
+            "{} field '{}' already exists",
+            entity.as_str(),
+            key.as_str()
+        )),
+        _ => err.into(),
+    })?;
+    Ok(())
+}
+
+async fn fetch_field(
+    conn: &mut SqliteConnection,
+    entity: EntityType,
+    key: &FieldKey,
+) -> ServiceResult<FieldDefinition> {
+    let row = sqlx::query(select_fields!("WHERE entity_type = ? AND key = ?"))
+        .bind(entity.as_str())
+        .bind(key.as_str())
+        .fetch_optional(conn)
+        .await?
+        .ok_or_else(|| ServiceError::FieldNotFound {
+            entity,
+            key: key.clone(),
+        })?;
+    Ok(field_from_row(&row)?)
+}
+
+async fn fetch_fields(
+    conn: &mut SqliteConnection,
+    entity: EntityType,
+) -> ServiceResult<Vec<FieldDefinition>> {
+    let rows = sqlx::query(select_fields!(
+        "WHERE entity_type = ? ORDER BY sort_order, key"
+    ))
+    .bind(entity.as_str())
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.iter().map(field_from_row).collect::<Result<_, _>>()?)
+}
+
+fn field_from_row(row: &SqliteRow) -> Result<FieldDefinition, sqlx::Error> {
+    let decode = |err: ValidationError| sqlx::Error::Decode(Box::new(err));
+    Ok(FieldDefinition {
+        entity_type: match row.try_get("entity_type")? {
+            "item" => EntityType::Item,
+            "location" => EntityType::Location,
+            other => {
+                return Err(sqlx::Error::Decode(
+                    format!("unexpected entity type '{other}'").into(),
+                ));
+            }
+        },
+        key: FieldKey::parse(row.try_get("key")?).map_err(decode)?,
+        field: FieldDraft {
+            name: row.try_get("name")?,
+            field_type: FieldType::parse(row.try_get("field_type")?).map_err(decode)?,
+            unit: row.try_get("unit")?,
+            default_value: row
+                .try_get::<Option<Json<_>>, _>("default_value")?
+                .map(|json| json.0),
+            choices: row
+                .try_get::<Option<Json<_>>, _>("choices")?
+                .map(|json| json.0)
+                .unwrap_or_default(),
+            multi_choice: row.try_get("multi_choice")?,
+            sort_order: row.try_get("sort_order")?,
+        },
+    })
+}

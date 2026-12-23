@@ -1,13 +1,16 @@
 mod common;
 
-use common::service;
-use prince_inventory_core::{ItemDraft, ItemId, LocationId, Quantity, ValidationError};
+use common::{define, service};
+use prince_inventory_core::{
+    EntityType, FieldType, ItemDraft, ItemId, LocationId, Quantity, ValidationError,
+};
 use prince_inventory_server::service::{Entity, ServiceError};
 use serde_json::json;
 
 #[tokio::test]
 async fn item_create_read_update_delete() {
     let (service, _dir) = service().await;
+    define(&service, EntityType::Item, "brand", FieldType::Text).await;
     let mut draft = ItemDraft::new("  Caliper  ");
     draft.extra = json!({"brand": "Acme"}).as_object().unwrap().clone();
 
