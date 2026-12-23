@@ -2,7 +2,8 @@ mod common;
 
 use common::{define, service};
 use prince_inventory_core::{
-    DeleteMode, EntityType, FieldType, ItemDraft, ItemId, LocationDraft, LocationId, PageRequest,
+    DeleteMode, EntityType, FieldType, ItemDraft, ItemId, ItemPatch, LocationDraft, LocationId,
+    PageRequest,
 };
 use prince_inventory_server::service::{Entity, Service, ServiceError};
 use serde_json::json;
@@ -160,10 +161,11 @@ async fn deleting_a_non_empty_location_reports_direct_contents() {
     put(&service, shelf).await;
     let archived = put(&service, shelf).await;
     put(&service, boxed).await;
-    let mut draft = ItemDraft::new("old");
-    draft.location_id = Some(shelf);
-    draft.archived = true;
-    service.update_item(archived, &draft).await.unwrap();
+    let archive = ItemPatch {
+        archived: Some(true),
+        ..ItemPatch::default()
+    };
+    service.patch_item(archived, &archive).await.unwrap();
 
     let refused = service
         .delete_location(shelf, DeleteMode::RefuseIfNotEmpty)

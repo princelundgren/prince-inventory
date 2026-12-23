@@ -66,6 +66,7 @@ SQLite runs with `WAL` journal mode, `foreign_keys = ON`, and a connection `busy
 ## API, Auth, and CLI Contract
 
 - **REST API**: Versioned under `/api/v1/*` (`health`, `auth`, `api-keys`, `items` including atomic `POST /api/v1/items/{id}/adjust`, `locations` with tree endpoint, `tags`, `fields`, `attachments`, `search`, `export`/`import`).
+- **Updates**: `PATCH` follows JSON Merge Patch (RFC 7396): a member left out is unchanged, so editing an item never undoes a concurrent quantity adjustment. `null` clears a location or parent and, inside `extra`, removes one key of a defined field (clearing an undefined one is an error); elsewhere it is an error, as is an unknown member.
 - **Paging**: Lists of items, search results, locations, tags and attachments take `limit` (1 to 200, default 50) and `offset` (default 0) and report the `total`; a value out of range is refused, not clamped. Fields and the location tree are not paged. The item list and search leave out archived items unless `archived` is `include` or `only`.
 - **Errors**: Structured JSON responses following RFC 9457 Problem Details.
 - **OpenAPI**: Zero-DB `prince-inventory openapi` subcommand emits OpenAPI 3.1 JSON to stdout for generating TypeScript types/client in `web/` (checked for drift in CI).

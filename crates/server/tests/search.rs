@@ -2,7 +2,7 @@ mod common;
 
 use common::{define, service};
 use prince_inventory_core::{
-    ArchivedFilter, EntityType, FieldDraft, FieldKey, FieldType, ItemDraft, ItemId,
+    ArchivedFilter, EntityType, FieldDraft, FieldKey, FieldType, ItemDraft, ItemId, ItemPatch,
     MAX_SEARCH_QUERY_LEN, PageRequest, ValidationError,
 };
 use prince_inventory_server::db;
@@ -98,10 +98,14 @@ async fn follows_item_updates_and_deletes() {
     define_draft_fields(&service).await;
     let id = service.create_item(&draft()).await.unwrap().id;
 
-    service
-        .update_item(id, &ItemDraft::new("Heat gun"))
-        .await
-        .unwrap();
+    let mut change = ItemPatch {
+        name: Some("Heat gun".to_owned()),
+        description: Some(String::new()),
+        ..ItemPatch::default()
+    };
+    let removed = draft().extra.into_iter().map(|(key, _)| (key, json!(null)));
+    change.extra = Some(removed.collect());
+    service.patch_item(id, &change).await.unwrap();
 
     assert_eq!(found(&service, "heat").await, [id]);
     for stale in ["soldering", "temperature", "hakko"] {
@@ -233,17 +237,17 @@ async fn follows_a_change_to_any_one_indexed_column() {
     let (service, _dir) = service().await;
     define_draft_fields(&service).await;
     let id = service.create_item(&draft()).await.unwrap().id;
-    let mut changed = draft();
 
-    changed.name = "Hot tweezers".to_owned();
-    service.update_item(id, &changed).await.unwrap();
-    assert_eq!(found(&service, "tweezers").await, [id]);
-    changed.description = "spare".to_owned();
-    service.update_item(id, &changed).await.unwrap();
-    assert_eq!(found(&service, "spare").await, [id]);
-    changed.extra["maker"] = json!("Weller");
-    service.update_item(id, &changed).await.unwrap();
-    assert_eq!(found(&service, "weller").await, [id]);
+    let patch = |change| serde_json::from_value::<ItemPatch>(change).unwrap();
+
+    for (change, word) in [
+        (json!({"name": "Hot tweezers"}), "tweezers"),
+        (json!({"description": "spare"}), "spare"),
+        (json!({"extra": {"maker": "Weller"}}), "weller"),
+    ] {
+        service.patch_item(id, &patch(change)).await.unwrap();
+        assert_eq!(found(&service, word).await, [id]);
+    }
 }
 
 #[tokio::test]

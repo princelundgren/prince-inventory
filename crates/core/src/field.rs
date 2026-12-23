@@ -227,15 +227,37 @@ pub fn check_extra(
     extra: &Map<String, Value>,
 ) -> Result<(), ValidationError> {
     for (key, value) in extra {
-        let definition = definitions
-            .iter()
-            .find(|definition| definition.key.as_str() == key)
-            .ok_or_else(|| ValidationError::UnknownField {
-                key: key.chars().take(MAX_FIELD_KEY_LEN).collect(),
-            })?;
+        let definition = defined(definitions, key)?;
         definition.field.check_value(&definition.key, value)?;
     }
     Ok(())
+}
+
+/// Like [`check_extra`] for a merge patch of `extra`, where `null` removes a key; the key it
+/// removes must still be a defined one.
+pub fn check_extra_patch(
+    definitions: &[FieldDefinition],
+    patch: &Map<String, Value>,
+) -> Result<(), ValidationError> {
+    for (key, value) in patch {
+        let definition = defined(definitions, key)?;
+        if !value.is_null() {
+            definition.field.check_value(&definition.key, value)?;
+        }
+    }
+    Ok(())
+}
+
+fn defined<'a>(
+    definitions: &'a [FieldDefinition],
+    key: &str,
+) -> Result<&'a FieldDefinition, ValidationError> {
+    definitions
+        .iter()
+        .find(|definition| definition.key.as_str() == key)
+        .ok_or_else(|| ValidationError::UnknownField {
+            key: key.chars().take(MAX_FIELD_KEY_LEN).collect(),
+        })
 }
 
 fn is_short_enough(raw: &str) -> bool {

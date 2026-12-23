@@ -1,13 +1,13 @@
 use prince_inventory_core::{
-    ArchivedFilter, AttachmentTarget, EntityType, Item, ItemDraft, ItemId, LocationId, Page,
-    PageRequest, Quantity, validate_description, validate_name,
+    ArchivedFilter, AttachmentTarget, EntityType, Item, ItemDraft, ItemId, ItemPatch, LocationId,
+    Page, PageRequest, Quantity, validate_description, validate_name,
 };
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
 use sqlx::types::Json;
 
 use super::attachments::{delete_attachment_rows, run_to_completion};
-use super::fields::{check_record_extra, extra_for_new_record};
+use super::fields::{check_record_extra_patch, extra_for_new_record};
 use super::{Entity, Service, ServiceError, ServiceResult, require};
 
 macro_rules! select_items {
@@ -79,22 +79,30 @@ impl Service {
         Ok(page.answer(items, total))
     }
 
-    /// Replaces every writable field, the quantity included. `extra` is checked as on create,
-    /// but no default is filled in.
-    pub async fn update_item(&self, id: ItemId, draft: &ItemDraft) -> ServiceResult<Item> {
+    /// Changes what the patch names and leaves the rest, a concurrently adjusted quantity
+    /// included. Only what a patch of `extra` names is checked, and no default is filled in. An
+    /// empty patch changes nothing, the timestamp included.
+    pub async fn patch_item(&self, id: ItemId, patch: &ItemPatch) -> ServiceResult<Item> {
+        if patch.is_empty() {
+            return self.get_item(id).await;
+        }
+        let mut tx = self.begin_write().await?;
+        let draft = patch.apply(&fetch_item(&mut tx, id).await?);
         let name = validate_name(&draft.name)?;
         validate_description(&draft.description)?;
-        let mut tx = self.begin_write().await?;
-        require(&mut tx, Entity::Item, id.0).await?;
-        check_record_extra(&mut tx, EntityType::Item, &draft.extra).await?;
+        if let Some(extra) = &patch.extra
+            && !extra.is_empty()
+        {
+            check_record_extra_patch(&mut tx, EntityType::Item, extra).await?;
+        }
         sqlx::query(
-            "UPDATE items SET name = ?, description = ?, quantity = ?, location_id = ?, \
-             extra = ?, archived = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') \
-             WHERE id = ?",
+            "UPDATE items SET name = ?, description = ?, quantity = COALESCE(?, quantity), \
+             location_id = ?, extra = ?, archived = ?, \
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
         )
         .bind(name)
         .bind(&draft.description)
-        .bind(draft.quantity.get())
+        .bind(patch.quantity.map(Quantity::get))
         .bind(draft.location_id.map(|id| id.0))
         .bind(Json(&draft.extra))
         .bind(draft.archived)

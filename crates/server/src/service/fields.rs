@@ -1,6 +1,6 @@
 use prince_inventory_core::{
     EntityType, FieldDefinition, FieldDeleteMode, FieldDraft, FieldKey, FieldPreset, FieldType,
-    MAX_FIELDS_PER_ENTITY, ValidationError, check_extra,
+    MAX_FIELDS_PER_ENTITY, ValidationError, check_extra, check_extra_patch,
 };
 use serde_json::{Map, Value};
 use sqlx::Row;
@@ -251,6 +251,15 @@ pub(super) async fn check_record_extra(
     }
     let definitions = fetch_fields(conn, entity).await?;
     Ok(check_extra(&definitions, extra)?)
+}
+
+pub(super) async fn check_record_extra_patch(
+    conn: &mut SqliteConnection,
+    entity: EntityType,
+    patch: &Map<String, Value>,
+) -> ServiceResult<()> {
+    let definitions = fetch_fields(conn, entity).await?;
+    Ok(check_extra_patch(&definitions, patch)?)
 }
 
 async fn insert_field(

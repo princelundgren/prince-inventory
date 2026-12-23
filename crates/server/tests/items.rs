@@ -2,7 +2,7 @@ mod common;
 
 use common::{define, service};
 use prince_inventory_core::{
-    ArchivedFilter, EntityType, FieldType, ItemDraft, ItemId, LocationDraft, LocationId,
+    ArchivedFilter, EntityType, FieldType, ItemDraft, ItemId, ItemPatch, LocationDraft, LocationId,
     MAX_DESCRIPTION_LEN, PageRequest, Quantity, ValidationError,
 };
 use prince_inventory_server::service::{Entity, ServiceError};
@@ -23,18 +23,21 @@ async fn item_create_read_update_delete() {
     assert!(created.created_at.ends_with('Z') && created.created_at.contains('T'));
     assert_eq!(service.get_item(created.id).await.unwrap(), created);
 
-    draft.name = "Digital caliper".to_owned();
-    draft.description = "digital".to_owned();
-    draft.quantity = Quantity::new(3).unwrap();
-    draft.extra = json!({"brand": "Mitutoyo"}).as_object().unwrap().clone();
-    draft.archived = true;
-    let updated = service.update_item(created.id, &draft).await.unwrap();
+    let change = ItemPatch {
+        name: Some("Digital caliper".to_owned()),
+        description: Some("digital".to_owned()),
+        quantity: Some(Quantity::new(3).unwrap()),
+        extra: Some(json!({"brand": "Mitutoyo"}).as_object().unwrap().clone()),
+        archived: Some(true),
+        ..ItemPatch::default()
+    };
+    let updated = service.patch_item(created.id, &change).await.unwrap();
 
     assert_eq!(updated.name, "Digital caliper");
     assert_eq!(updated.created_at, created.created_at);
     assert_eq!(updated.description, "digital");
     assert_eq!(updated.quantity.get(), 3);
-    assert_eq!(updated.extra, draft.extra);
+    assert_eq!(Some(&updated.extra), change.extra.as_ref());
     assert!(updated.archived);
     let second = service.create_item(&ItemDraft::new("Awl")).await.unwrap();
     assert_eq!(
@@ -78,7 +81,11 @@ async fn item_operations_report_missing_records_and_bad_names() {
 
     for result in [
         service.get_item(missing).await.map(drop),
-        service.update_item(missing, &draft).await.map(drop),
+        service.patch_item(missing, &rename("a")).await.map(drop),
+        service
+            .patch_item(missing, &ItemPatch::default())
+            .await
+            .map(drop),
         service.delete_item(missing).await,
         service.adjust_quantity(missing, 1).await.map(drop),
         service.adjust_quantity(missing, 0).await.map(drop),
@@ -112,25 +119,102 @@ async fn item_operations_report_missing_records_and_bad_names() {
     );
 }
 
+fn rename(name: &str) -> ItemPatch {
+    ItemPatch {
+        name: Some(name.to_owned()),
+        ..ItemPatch::default()
+    }
+}
+
 #[tokio::test]
-async fn a_refused_update_changes_nothing() {
+async fn a_refused_patch_changes_nothing() {
     let (service, _dir) = service().await;
     let item = service.create_item(&ItemDraft::new("saw")).await.unwrap();
-    let mut homeless = ItemDraft::new("moved");
-    homeless.location_id = Some(LocationId(7));
+    let mut homeless = rename("moved");
+    homeless.location_id = Some(Some(LocationId(7)));
 
     assert!(matches!(
-        service.update_item(item.id, &homeless).await,
+        service.patch_item(item.id, &homeless).await,
         Err(ServiceError::NotFound {
             entity: Entity::Location,
             id: 7
         })
     ));
     assert!(matches!(
-        service.update_item(item.id, &ItemDraft::new("  ")).await,
+        service.patch_item(item.id, &rename("  ")).await,
         Err(ServiceError::Validation(ValidationError::EmptyName))
     ));
     assert_eq!(service.get_item(item.id).await.unwrap(), item);
+}
+
+#[tokio::test]
+async fn an_empty_patch_leaves_the_item_untouched() {
+    let (service, _dir) = service().await;
+    let item = service.create_item(&ItemDraft::new("m3")).await.unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(5));
+
+    let patched = service.patch_item(item.id, &ItemPatch::default()).await;
+
+    assert_eq!(patched.unwrap(), item);
+    assert_eq!(service.get_item(item.id).await.unwrap(), item);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn patches_never_undo_concurrent_adjustments() {
+    let (service, _dir) = service().await;
+    let id = service.create_item(&ItemDraft::new("m3")).await.unwrap().id;
+    let tasks: Vec<_> = (0..50)
+        .map(|n| {
+            let service = service.clone();
+            tokio::spawn(async move {
+                let patch = rename(&format!("m3 {n}"));
+                let (patched, adjusted) = tokio::join!(
+                    service.patch_item(id, &patch),
+                    service.adjust_quantity(id, 1)
+                );
+                patched.unwrap();
+                adjusted.unwrap();
+            })
+        })
+        .collect();
+
+    for task in tasks {
+        task.await.unwrap();
+    }
+
+    assert_eq!(service.get_item(id).await.unwrap().quantity.get(), 51);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_patches_of_different_members_both_land() {
+    let (service, _dir) = service().await;
+
+    // Many rounds, since one pair may well run one after the other.
+    for _ in 0..30 {
+        let id = service
+            .create_item(&ItemDraft::new("saw"))
+            .await
+            .unwrap()
+            .id;
+        let describe = ItemPatch {
+            description: Some("rusty".to_owned()),
+            ..ItemPatch::default()
+        };
+        let (first, second) = (service.clone(), service.clone());
+
+        let (renamed, described) = tokio::join!(
+            tokio::spawn(async move { first.patch_item(id, &rename("awl")).await }),
+            tokio::spawn(async move { second.patch_item(id, &describe).await }),
+        );
+
+        renamed.unwrap().unwrap();
+        described.unwrap().unwrap();
+        let item = service.get_item(id).await.unwrap();
+        assert_eq!(
+            (item.name.as_str(), item.description.as_str()),
+            ("awl", "rusty")
+        );
+    }
 }
 
 #[tokio::test]
@@ -220,7 +304,16 @@ async fn descriptions_are_limited_on_items_and_locations() {
 
     for result in [
         service.create_item(&item).await.map(drop),
-        service.update_item(item_id, &item).await.map(drop),
+        service
+            .patch_item(
+                item_id,
+                &ItemPatch {
+                    description: Some(item.description.clone()),
+                    ..ItemPatch::default()
+                },
+            )
+            .await
+            .map(drop),
         service.create_location(&location).await.map(drop),
         service
             .update_location(location_id, &location)
