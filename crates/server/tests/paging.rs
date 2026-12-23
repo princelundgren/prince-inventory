@@ -1,7 +1,9 @@
 mod common;
 
 use common::service;
-use prince_inventory_core::{AttachmentTarget, ItemDraft, LocationDraft, Page, PageRequest};
+use prince_inventory_core::{
+    ArchivedFilter, AttachmentTarget, ItemDraft, LocationDraft, Page, PageRequest,
+};
 
 fn page(limit: i64, offset: i64) -> PageRequest {
     PageRequest::new(Some(limit), Some(offset)).unwrap()
@@ -46,11 +48,17 @@ async fn every_list_returns_one_page_and_the_total() {
     }
     let middle = page(1, 2);
 
-    let items = service.list_items(middle).await.unwrap();
+    let items = service
+        .list_items(ArchivedFilter::Exclude, middle)
+        .await
+        .unwrap();
     let locations = service.list_locations(middle).await.unwrap();
     let tags = service.list_tags(middle).await.unwrap();
     let files = service.list_attachments(target, middle).await.unwrap();
-    let found = service.search_items("saw", middle).await.unwrap();
+    let found = service
+        .search_items("saw", ArchivedFilter::Exclude, middle)
+        .await
+        .unwrap();
 
     assert_eq!(names(&items, |item| &item.name), ["saw c"]);
     assert_eq!(names(&locations, |location| &location.name), ["c"]);
@@ -73,9 +81,12 @@ async fn a_page_past_the_end_is_empty_and_keeps_the_total() {
     let (service, _dir) = service().await;
     service.create_item(&ItemDraft::new("saw")).await.unwrap();
 
-    let items = service.list_items(page(10, 5)).await.unwrap();
+    let items = service
+        .list_items(ArchivedFilter::Exclude, page(10, 5))
+        .await
+        .unwrap();
     let unmatched = service
-        .search_items("", PageRequest::default())
+        .search_items("", ArchivedFilter::Exclude, PageRequest::default())
         .await
         .unwrap();
 
@@ -83,4 +94,29 @@ async fn a_page_past_the_end_is_empty_and_keeps_the_total() {
     assert_eq!(items.total, 1);
     assert_eq!((items.limit, items.offset), (10, 5));
     assert_eq!(unmatched.total, 0);
+}
+
+#[tokio::test]
+async fn the_archived_filter_counts_what_it_returns() {
+    let (service, _dir) = service().await;
+    for (name, archived) in [("saw a", false), ("saw b", true), ("saw c", false)] {
+        let mut draft = ItemDraft::new(name);
+        draft.archived = archived;
+        service.create_item(&draft).await.unwrap();
+    }
+    let two = page(2, 0);
+
+    for (filter, total, rows) in [
+        (ArchivedFilter::default(), 2, &["saw a", "saw c"][..]),
+        (ArchivedFilter::Include, 3, &["saw a", "saw b"]),
+        (ArchivedFilter::Only, 1, &["saw b"]),
+    ] {
+        let listed = service.list_items(filter, two).await.unwrap();
+        let found = service.search_items("saw", filter, two).await.unwrap();
+
+        for page in [listed, found] {
+            assert_eq!(page.total, total, "{filter:?}");
+            assert_eq!(names(&page, |item| &item.name), rows, "{filter:?}");
+        }
+    }
 }

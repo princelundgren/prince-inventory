@@ -66,6 +66,19 @@ pub struct Page<T> {
     pub offset: i64,
 }
 
+/// Which items a list or a search looks at.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArchivedFilter {
+    /// Only items that are not archived.
+    #[default]
+    Exclude,
+    /// Every item.
+    Include,
+    /// Only archived items.
+    Only,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

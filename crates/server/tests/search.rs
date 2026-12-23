@@ -2,8 +2,8 @@ mod common;
 
 use common::{define, service};
 use prince_inventory_core::{
-    EntityType, FieldDraft, FieldKey, FieldType, ItemDraft, ItemId, MAX_SEARCH_QUERY_LEN,
-    PageRequest, ValidationError,
+    ArchivedFilter, EntityType, FieldDraft, FieldKey, FieldType, ItemDraft, ItemId,
+    MAX_SEARCH_QUERY_LEN, PageRequest, ValidationError,
 };
 use prince_inventory_server::db;
 use prince_inventory_server::service::{Service, ServiceError};
@@ -11,7 +11,7 @@ use serde_json::json;
 
 async fn found(service: &Service, query: &str) -> Vec<ItemId> {
     let items = service
-        .search_items(query, PageRequest::default())
+        .search_items(query, ArchivedFilter::Include, PageRequest::default())
         .await
         .unwrap()
         .items;
@@ -176,7 +176,7 @@ async fn search_input_is_never_query_syntax() {
         "^usb -cable",
     ] {
         service
-            .search_items(query, PageRequest::default())
+            .search_items(query, ArchivedFilter::Include, PageRequest::default())
             .await
             .unwrap_or_else(|err| panic!("query {query:?}: {err:?}"));
     }
@@ -216,7 +216,11 @@ async fn refuses_queries_over_the_length_limit() {
     assert_eq!(found(&service, &longest).await, [id]);
     assert!(matches!(
         service
-            .search_items(&format!("{longest}é"), PageRequest::default())
+            .search_items(
+                &format!("{longest}é"),
+                ArchivedFilter::Include,
+                PageRequest::default()
+            )
             .await,
         Err(ServiceError::Validation(
             ValidationError::SearchQueryTooLong { .. }
