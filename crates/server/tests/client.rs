@@ -5,11 +5,12 @@ mod common;
 use axum::Router;
 use axum::http::header::CONTENT_TYPE;
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
-use common::serve;
+use common::{serve, serve_with_upload_limit};
 use prince_inventory_client::{ClientError, InventoryClient};
 use prince_inventory_core::{
-    ArchivedFilter, DeleteMode, EntityType, FieldDeleteMode, FieldDraft, FieldKey, FieldPreset,
-    FieldType, ItemDraft, ItemPatch, LocationDraft, LocationPatch, PageRequest, TagDraft,
+    ArchivedFilter, AttachmentTarget, DeleteMode, EntityType, FieldDeleteMode, FieldDraft,
+    FieldKey, FieldPreset, FieldType, Filename, ItemDraft, ItemPatch, LocationDraft, LocationPatch,
+    MimeType, PageRequest, TagDraft,
 };
 use prince_inventory_server::service::Service;
 use tempfile::TempDir;
@@ -154,6 +155,65 @@ async fn fields_and_presets_are_managed() {
     assert_eq!(discarded.await.unwrap(), 1);
     let added = client.apply_field_preset(FieldPreset::Consumables).await;
     assert_eq!(client.list_fields(entity).await.unwrap(), added.unwrap());
+}
+
+#[tokio::test]
+async fn files_are_uploaded_downloaded_and_deleted() {
+    let (client, _service, _dir) = client().await;
+    let item = client
+        .create_item(&ItemDraft::new("drill"))
+        .await
+        .unwrap()
+        .id;
+    let place = client.create_location(&LocationDraft::new("bench")).await;
+    let place = place.unwrap().id;
+    let name = Filename::parse("kvitto å&1.pdf").unwrap();
+    let kind = MimeType::parse("application/pdf").unwrap();
+
+    for target in [
+        AttachmentTarget::Item(item),
+        AttachmentTarget::Location(place),
+    ] {
+        let content = vec![0, 159, 255];
+        let stored = client.upload_attachment(target, &name, &kind, content.clone());
+        let stored = stored.await.unwrap();
+
+        assert_eq!((&stored.filename, &stored.mime_type), (&name, &kind));
+        let listed = client
+            .list_attachments(target, PageRequest::default())
+            .await;
+        assert_eq!(listed.unwrap().items, std::slice::from_ref(&stored));
+        assert_eq!(client.get_attachment(stored.id).await.unwrap(), stored);
+        let downloaded = client.download_attachment(stored.id).await;
+        assert_eq!(downloaded.unwrap(), content);
+        client.delete_attachment(stored.id).await.unwrap();
+        assert_refused(
+            client.download_attachment(stored.id).await,
+            404,
+            "not_found",
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_upload_over_the_limit_is_a_typed_problem() {
+    let (base, service, _dir) = serve_with_upload_limit(1024 * 1024).await;
+    let client = InventoryClient::new(base.strip_suffix("/api/v1").unwrap(), None).unwrap();
+    let item = service
+        .create_item(&ItemDraft::new("drill"))
+        .await
+        .unwrap()
+        .id;
+    let name = Filename::parse("a").unwrap();
+    let kind = MimeType::parse("text/plain").unwrap();
+
+    let target = AttachmentTarget::Item(item);
+    let file = vec![0; 8 * 1024 * 1024];
+    // The answer comes while the file is still being sent, a race one try could miss.
+    for _ in 0..20 {
+        let refused = client.upload_attachment(target, &name, &kind, file.clone());
+        assert_refused(refused.await, 413, "payload_too_large");
+    }
 }
 
 /// A client of a server that gives every request the same answer.

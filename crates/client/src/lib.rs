@@ -1,3 +1,4 @@
+mod attachments;
 mod fields;
 mod items;
 mod locations;
@@ -37,6 +38,8 @@ pub struct InventoryClient {
     base_url: String,
     token: Option<String>,
     http: reqwest::Client,
+    /// For every request but a file transfer
+    request_timeout: Duration,
 }
 
 impl std::fmt::Debug for InventoryClient {
@@ -53,12 +56,12 @@ impl InventoryClient {
         let normalized = normalize_base_url(base_url.as_ref())?;
         let http = reqwest::Client::builder()
             .connect_timeout(DEFAULT_CONNECT_TIMEOUT)
-            .timeout(DEFAULT_REQUEST_TIMEOUT)
             .build()?;
         Ok(Self {
             base_url: normalized,
             token,
             http,
+            request_timeout: DEFAULT_REQUEST_TIMEOUT,
         })
     }
 
@@ -84,13 +87,18 @@ impl InventoryClient {
         Ok(self.send(request).await?.json().await?)
     }
 
-    /// The answer to the request, if it is a success.
+    /// The answer to the request, if it is a success and arrives in time.
     async fn send(&self, request: RequestBuilder) -> Result<Response, ClientError> {
+        self.send_untimed(request.timeout(self.request_timeout))
+            .await
+    }
+
+    async fn send_untimed(&self, request: RequestBuilder) -> Result<Response, ClientError> {
         let response = self.apply_auth(request).send().await?;
         if response.status().is_success() {
             return Ok(response);
         }
-        Err(refusal(response).await)
+        Err(refusal(response, self.request_timeout).await)
     }
 
     fn apply_auth(&self, req: RequestBuilder) -> RequestBuilder {
@@ -101,7 +109,7 @@ impl InventoryClient {
     }
 }
 
-async fn refusal(response: Response) -> ClientError {
+async fn refusal(response: Response, body_timeout: Duration) -> ClientError {
     let status = response.status().as_u16();
     let is_problem = response
         .headers()
@@ -112,7 +120,10 @@ async fn refusal(response: Response) -> ClientError {
                 .trim()
                 .eq_ignore_ascii_case("application/problem+json")
         });
-    let body = error_body(response).await;
+    // A transfer has no timeout of its own, and its refusal must not stall the caller.
+    let body = tokio::time::timeout(body_timeout, error_body(response))
+        .await
+        .unwrap_or_default();
     if is_problem && let Ok(problem) = serde_json::from_str(&body) {
         return ClientError::Problem { status, problem };
     }
@@ -178,6 +189,11 @@ fn normalize_base_url(raw: &str) -> Result<String, ClientError> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    use prince_inventory_core::{AttachmentId, AttachmentTarget, Filename, ItemId, MimeType};
+
     use super::*;
 
     #[test]
@@ -212,6 +228,70 @@ mod tests {
                 "expected InvalidBaseUrl for '{bad}'"
             );
         }
+    }
+
+    /// Answers every connection with `body`, after `delay`.
+    fn slow_server(delay: Duration, body: &'static str) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for connection in listener.incoming() {
+                let mut connection = connection.unwrap();
+                let _ = connection.read(&mut [0; 4096]);
+                std::thread::sleep(delay);
+                let _ = write!(
+                    connection,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        url
+    }
+
+    #[tokio::test]
+    async fn file_transfers_outlast_the_request_timeout() {
+        let attachment = r#"{"id":1,"entity_type":"item","entity_id":1,"filename":"a",
+            "mime_type":"text/plain","sha256":"0000000000000000000000000000000000000000000000000000000000000000",
+            "size_bytes":1,"created_at":"2026-01-01T00:00:00Z"}"#;
+        let url = slow_server(Duration::from_millis(300), attachment);
+        let mut client = InventoryClient::new(url, None).unwrap();
+        client.request_timeout = Duration::from_millis(50);
+        let target = AttachmentTarget::Item(ItemId(1));
+        let name = Filename::parse("a").unwrap();
+        let kind = MimeType::parse("text/plain").unwrap();
+
+        let timed = client.get_attachment(AttachmentId(1)).await;
+        let uploaded = client.upload_attachment(target, &name, &kind, b"a".to_vec());
+        let downloaded = client.download_attachment(AttachmentId(1));
+
+        assert!(matches!(timed, Err(ClientError::Http(error)) if error.is_timeout()));
+        assert_eq!(uploaded.await.unwrap().id, AttachmentId(1));
+        assert_eq!(downloaded.await.unwrap(), attachment.as_bytes());
+    }
+
+    #[tokio::test]
+    async fn a_stalled_error_body_does_not_stall_a_transfer() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut connection, _) = listener.accept().unwrap();
+            let _ = connection.read(&mut [0; 4096]);
+            let head = "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 9\r\n\r\n";
+            connection.write_all(head.as_bytes()).unwrap();
+            std::thread::sleep(Duration::from_secs(60));
+        });
+        let mut client = InventoryClient::new(url, None).unwrap();
+        client.request_timeout = Duration::from_millis(50);
+
+        let download = client.download_attachment(AttachmentId(1));
+        let answered = tokio::time::timeout(Duration::from_secs(5), download).await;
+
+        let error = answered.expect("an answer").unwrap_err();
+        assert!(matches!(
+            error,
+            ClientError::UnexpectedStatus { status: 502, .. }
+        ));
     }
 
     #[test]
