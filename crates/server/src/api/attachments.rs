@@ -1,3 +1,6 @@
+use std::sync::Arc;
+use std::time::Duration;
+
 use axum::body::Body;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
@@ -8,6 +11,7 @@ use prince_inventory_core::{
     PageRequest, ValidationError,
 };
 use serde::Deserialize;
+use tokio::sync::Semaphore;
 use utoipa::{IntoParams, ToSchema};
 
 use super::extract::{PathParam, QueryParams};
@@ -15,8 +19,25 @@ use super::problem::{ApiError, Problems};
 use super::{Created, created};
 use crate::service::Service;
 
-#[derive(Clone, Copy)]
-pub(super) struct UploadLimit(pub(super) u64);
+const CONCURRENT_UPLOADS: usize = 4;
+const BODY_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+
+/// What bounds the memory uploads take, shared by all of them.
+#[derive(Clone)]
+pub(super) struct Uploads {
+    max_bytes: u64,
+    /// One for each upload whose bytes are in memory
+    permits: Arc<Semaphore>,
+}
+
+impl Uploads {
+    pub(super) fn new(max_bytes: u64) -> Self {
+        Self {
+            max_bytes,
+            permits: Arc::new(Semaphore::new(CONCURRENT_UPLOADS)),
+        }
+    }
+}
 
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -34,7 +55,7 @@ pub(super) struct FileContent(Vec<u8>);
 
 async fn upload(
     service: &Service,
-    UploadLimit(limit): UploadLimit,
+    uploads: Uploads,
     target: AttachmentTarget,
     query: UploadQuery,
     headers: &HeaderMap,
@@ -43,6 +64,7 @@ async fn upload(
     let declared = headers
         .get(header::CONTENT_LENGTH)
         .and_then(|length| length.to_str().ok()?.parse::<u64>().ok());
+    let limit = uploads.max_bytes;
     if declared.is_some_and(|length| length > limit) {
         return Err(ApiError::upload_too_large(limit));
     }
@@ -56,9 +78,15 @@ async fn upload(
     Filename::parse(&query.filename)?;
     MimeType::parse(mime_type)?;
     service.require_target(target).await?;
-    let bytes = receive(body, limit).await?;
+    let permit = uploads
+        .permits
+        .try_acquire_owned()
+        .map_err(|_| ApiError::too_many_uploads())?;
+    let bytes = tokio::time::timeout(BODY_TIMEOUT, receive(body, limit))
+        .await
+        .map_err(|_| ApiError::body_too_slow())??;
     let attachment = service
-        .attach(target, &query.filename, mime_type, bytes)
+        .attach_holding(target, &query.filename, mime_type, bytes, permit)
         .await?;
     let path = format!("/api/v1/attachments/{}", attachment.id.0);
     Ok(created(path, attachment))
@@ -115,14 +143,14 @@ async fn list(
 )]
 pub(super) async fn upload_item_attachment(
     State(service): State<Service>,
-    Extension(limit): Extension<UploadLimit>,
+    Extension(uploads): Extension<Uploads>,
     PathParam(id): PathParam<i64>,
     QueryParams(query): QueryParams<UploadQuery>,
     headers: HeaderMap,
     body: Body,
 ) -> Result<Created<Attachment>, ApiError> {
     let target = AttachmentTarget::Item(ItemId(id));
-    upload(&service, limit, target, query, &headers, body).await
+    upload(&service, uploads, target, query, &headers, body).await
 }
 
 /// List the attachments of an item, oldest first
@@ -157,14 +185,14 @@ pub(super) async fn list_item_attachments(
 )]
 pub(super) async fn upload_location_attachment(
     State(service): State<Service>,
-    Extension(limit): Extension<UploadLimit>,
+    Extension(uploads): Extension<Uploads>,
     PathParam(id): PathParam<i64>,
     QueryParams(query): QueryParams<UploadQuery>,
     headers: HeaderMap,
     body: Body,
 ) -> Result<Created<Attachment>, ApiError> {
     let target = AttachmentTarget::Location(LocationId(id));
-    upload(&service, limit, target, query, &headers, body).await
+    upload(&service, uploads, target, query, &headers, body).await
 }
 
 /// List the attachments of a location, oldest first

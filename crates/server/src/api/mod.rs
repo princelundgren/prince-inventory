@@ -99,7 +99,7 @@ pub(crate) fn router(service: Service, max_upload_bytes: u64) -> Router {
         .method_not_allowed_fallback(async || ApiError::method_not_allowed())
         .layer(DefaultBodyLimit::max(MAX_JSON_BODY_BYTES))
         .layer(middleware::from_fn(cross_site::refuse))
-        .layer(Extension(attachments::UploadLimit(max_upload_bytes)))
+        .layer(Extension(attachments::Uploads::new(max_upload_bytes)))
         .with_state(service)
 }
 

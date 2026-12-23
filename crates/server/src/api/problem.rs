@@ -1,5 +1,5 @@
 use axum::Json;
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use prince_inventory_core::{ProblemDetails, ValidationError};
 use utoipa::IntoResponses;
@@ -71,6 +71,22 @@ impl ApiError {
         Self::rejected(StatusCode::PAYLOAD_TOO_LARGE, detail)
     }
 
+    pub(super) fn too_many_uploads() -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "busy",
+            "too many uploads are running; try again shortly",
+        )
+    }
+
+    pub(super) fn body_too_slow() -> Self {
+        Self::new(
+            StatusCode::REQUEST_TIMEOUT,
+            "request_timeout",
+            "the body did not arrive in time",
+        )
+    }
+
     /// Logs the cause, which the client is not told.
     fn internal(cause: &dyn std::fmt::Debug) -> Self {
         tracing::error!(error = ?cause, "request failed");
@@ -120,11 +136,16 @@ impl IntoResponse for ApiError {
             detail: self.detail,
             code: self.code.to_owned(),
         };
-        (
+        let mut response = (
             self.status,
             [(header::CONTENT_TYPE, PROBLEM_JSON)],
             Json(problem),
         )
-            .into_response()
+            .into_response();
+        if self.status == StatusCode::SERVICE_UNAVAILABLE {
+            let seconds = HeaderValue::from_static("5");
+            response.headers_mut().insert(header::RETRY_AFTER, seconds);
+        }
+        response
     }
 }

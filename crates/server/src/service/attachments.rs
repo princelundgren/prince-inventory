@@ -31,6 +31,20 @@ impl Service {
         mime_type: &str,
         bytes: Vec<u8>,
     ) -> ServiceResult<Attachment> {
+        self.attach_holding(target, filename, mime_type, bytes, ())
+            .await
+    }
+
+    /// As [`Service::attach`], dropping `hold` only once `bytes` are dropped, which can be after
+    /// the caller has stopped waiting.
+    pub(crate) async fn attach_holding(
+        &self,
+        target: AttachmentTarget,
+        filename: &str,
+        mime_type: &str,
+        bytes: Vec<u8>,
+        hold: impl Send + 'static,
+    ) -> ServiceResult<Attachment> {
         let filename = Filename::parse(filename)?;
         let mime_type = MimeType::parse(mime_type)?;
         let service = self.clone();
@@ -48,6 +62,8 @@ impl Service {
             if attached.is_err() {
                 service.release_blobs(vec![digest]).await;
             }
+            // `put` has consumed the bytes by now.
+            drop(hold);
             attached
         })
         .await

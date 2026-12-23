@@ -35,6 +35,8 @@ utoipa.workspace = true
 utoipa-axum.workspace = true
 
 [dev-dependencies]
+futures-util.workspace = true
 prince-inventory-client.workspace = true
 reqwest.workspace = true
-tokio = { workspace = true, features = ["io-util"] }
+tokio = { workspace = true, features = ["io-util", "test-util"] }
+tower = { workspace = true, features = ["util"] }
