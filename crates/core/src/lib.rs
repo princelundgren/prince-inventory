@@ -1,10 +1,12 @@
 mod attachment;
+mod field;
 mod inventory;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 pub use attachment::*;
+pub use field::*;
 pub use inventory::*;
 
 pub const MAX_FIELD_KEY_LEN: usize = 64;
@@ -59,6 +61,29 @@ pub enum ValidationError {
     InvalidFilename,
     #[error("media type must have the form type/subtype and at most {max} characters", max = MAX_NAME_LEN)]
     InvalidMimeType,
+    #[error("unknown field type")]
+    UnknownFieldType,
+    #[error("field '{}' must be {expected}", key.as_str())]
+    InvalidFieldValue {
+        key: FieldKey,
+        expected: &'static str,
+    },
+    #[error("there is no field '{key}'")]
+    UnknownField { key: String },
+    #[error("only integer and float fields take a unit")]
+    UnitNotAllowed,
+    #[error("unit must not be blank or longer than {max} characters", max = MAX_NAME_LEN)]
+    InvalidUnit,
+    #[error("only choice fields take choices or multi_choice")]
+    ChoicesNotAllowed,
+    #[error("a choice field needs 1 to {max} choices (got {actual})", max = MAX_CHOICES)]
+    ChoiceCount { actual: usize },
+    #[error("a choice must not be blank or longer than {max} characters", max = MAX_NAME_LEN)]
+    InvalidChoice,
+    #[error("choices must be distinct")]
+    DuplicateChoice,
+    #[error("default value must be {expected}")]
+    InvalidDefault { expected: &'static str },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
