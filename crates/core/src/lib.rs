@@ -21,6 +21,8 @@ pub const MAX_FIELD_KEY_LEN: usize = 64;
 pub const MAX_NAME_LEN: usize = 256;
 /// The longest item or location description, in characters.
 pub const MAX_DESCRIPTION_LEN: usize = 16384;
+/// How many locations deep a location can be, a top-level one counting as the first.
+pub const MAX_LOCATION_DEPTH: usize = 32;
 pub const MAX_SEARCH_QUERY_LEN: usize = 256;
 /// The most bytes a record's `extra` can take as JSON.
 pub const MAX_EXTRA_BYTES: usize = 64 * 1024;
@@ -65,6 +67,8 @@ pub enum ValidationError {
     DescriptionTooLong { max: usize, actual: usize },
     #[error("extra exceeds maximum size of {max} bytes (got {actual})")]
     ExtraTooLarge { max: usize, actual: usize },
+    #[error("locations cannot be nested more than {max} deep", max = MAX_LOCATION_DEPTH)]
+    LocationTooDeep,
     #[error("quantity cannot be negative (got {0})")]
     NegativeQuantity(i64),
     #[error("search query exceeds maximum length of {max} characters (got {actual})")]

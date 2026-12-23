@@ -1,6 +1,7 @@
 use prince_inventory_core::{
     AttachmentTarget, DeleteMode, EntityType, Location, LocationDraft, LocationId, LocationPatch,
-    Page, PageRequest, check_extra_size, validate_description, validate_name,
+    MAX_LOCATION_DEPTH, Page, PageRequest, ValidationError, check_extra_size, validate_description,
+    validate_name,
 };
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
@@ -42,6 +43,9 @@ impl Service {
         .execute(&mut *tx)
         .await?
         .last_insert_rowid();
+        if draft.parent_id.is_some() {
+            refuse_too_deep(&mut tx).await?;
+        }
         let location = fetch_location(&mut tx, LocationId(id)).await?;
         tx.commit().await?;
         Ok(location)
@@ -107,6 +111,9 @@ impl Service {
         .bind(id.0)
         .execute(&mut *tx)
         .await?;
+        if matches!(patch.parent_id, Some(Some(_))) {
+            refuse_too_deep(&mut tx).await?;
+        }
         let location = fetch_location(&mut tx, id).await?;
         tx.commit().await?;
         Ok(location)
@@ -126,6 +133,7 @@ impl Service {
                     require(&mut tx, Entity::Location, target.0).await?;
                     refuse_cycle(&mut tx, id, target).await?;
                     move_contents(&mut tx, id, Some(target), Some(target)).await?;
+                    refuse_too_deep(&mut tx).await?;
                 }
                 DeleteMode::Unlink => {
                     move_contents(&mut tx, id, None, location.parent_id).await?;
@@ -173,6 +181,25 @@ async fn refuse_cycle(
     .await?;
     match found {
         Some(_) => Err(ServiceError::Cycle { location, parent }),
+        None => Ok(()),
+    }
+}
+
+/// Fails if the writes so far left a location more than [`MAX_LOCATION_DEPTH`] deep.
+async fn refuse_too_deep(conn: &mut SqliteConnection) -> ServiceResult<()> {
+    let found = sqlx::query(
+        "WITH RECURSIVE tree (id, depth) AS ( \
+             SELECT id, 1 FROM locations WHERE parent_id IS NULL \
+             UNION ALL \
+             SELECT l.id, t.depth + 1 FROM locations l JOIN tree t ON l.parent_id = t.id \
+             WHERE t.depth <= ?1 \
+         ) SELECT 1 FROM tree WHERE depth > ?1 LIMIT 1",
+    )
+    .bind(MAX_LOCATION_DEPTH as i64)
+    .fetch_optional(conn)
+    .await?;
+    match found {
+        Some(_) => Err(ValidationError::LocationTooDeep.into()),
         None => Ok(()),
     }
 }
