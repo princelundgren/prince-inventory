@@ -20,6 +20,8 @@ pub const MAX_NAME_LEN: usize = 256;
 /// The longest item or location description, in characters.
 pub const MAX_DESCRIPTION_LEN: usize = 16384;
 pub const MAX_SEARCH_QUERY_LEN: usize = 256;
+/// The most bytes a record's `extra` can take as JSON.
+pub const MAX_EXTRA_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HealthStatus {
@@ -58,6 +60,8 @@ pub enum ValidationError {
     NameTooLong { max: usize, actual: usize },
     #[error("description exceeds maximum length of {max} characters (got {actual})")]
     DescriptionTooLong { max: usize, actual: usize },
+    #[error("extra exceeds maximum size of {max} bytes (got {actual})")]
+    ExtraTooLarge { max: usize, actual: usize },
     #[error("quantity cannot be negative (got {0})")]
     NegativeQuantity(i64),
     #[error("search query exceeds maximum length of {max} characters (got {actual})")]

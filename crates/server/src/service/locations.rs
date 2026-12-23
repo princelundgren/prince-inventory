@@ -1,6 +1,6 @@
 use prince_inventory_core::{
     AttachmentTarget, DeleteMode, EntityType, Location, LocationDraft, LocationId, LocationPatch,
-    Page, PageRequest, validate_description, validate_name,
+    Page, PageRequest, check_extra_size, validate_description, validate_name,
 };
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
@@ -93,6 +93,8 @@ impl Service {
             && !extra.is_empty()
         {
             check_record_extra_patch(&mut tx, EntityType::Location, extra).await?;
+            // Only a patch of `extra`, so a record already over the limit can still be edited.
+            check_extra_size(&draft.extra)?;
         }
         sqlx::query(
             "UPDATE locations SET name = ?, parent_id = ?, description = ?, extra = ?, \

@@ -1,6 +1,6 @@
 use prince_inventory_core::{
     ArchivedFilter, AttachmentTarget, EntityType, Item, ItemDraft, ItemId, ItemPatch, LocationId,
-    Page, PageRequest, Quantity, validate_description, validate_name,
+    Page, PageRequest, Quantity, check_extra_size, validate_description, validate_name,
 };
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
@@ -94,6 +94,8 @@ impl Service {
             && !extra.is_empty()
         {
             check_record_extra_patch(&mut tx, EntityType::Item, extra).await?;
+            // Only a patch of `extra`, so a record already over the limit can still be edited.
+            check_extra_size(&draft.extra)?;
         }
         sqlx::query(
             "UPDATE items SET name = ?, description = ?, quantity = COALESCE(?, quantity), \

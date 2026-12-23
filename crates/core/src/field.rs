@@ -4,7 +4,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use url::Url;
 
-use crate::{EntityType, FieldKey, MAX_FIELD_KEY_LEN, ValidationError, validate_name};
+use crate::{
+    EntityType, FieldKey, MAX_EXTRA_BYTES, MAX_FIELD_KEY_LEN, ValidationError, validate_name,
+};
 
 /// The most custom fields one entity type can define.
 pub const MAX_FIELDS_PER_ENTITY: usize = 100;
@@ -248,6 +250,20 @@ pub fn check_extra_patch(
     Ok(())
 }
 
+/// Fails if `extra` takes more than [`MAX_EXTRA_BYTES`] bytes as JSON.
+pub fn check_extra_size(extra: &Map<String, Value>) -> Result<(), ValidationError> {
+    let actual = serde_json::to_string(extra)
+        .expect("a map of JSON values serializes")
+        .len();
+    if actual > MAX_EXTRA_BYTES {
+        return Err(ValidationError::ExtraTooLarge {
+            max: MAX_EXTRA_BYTES,
+            actual,
+        });
+    }
+    Ok(())
+}
+
 fn defined<'a>(
     definitions: &'a [FieldDefinition],
     key: &str,
@@ -312,6 +328,21 @@ mod tests {
                 "{value}"
             );
         }
+    }
+
+    #[test]
+    fn extra_may_be_as_large_as_the_limit_and_not_a_byte_larger() {
+        // `{"k":""}` takes 8 bytes around the text.
+        let sized = |bytes: usize| Map::from_iter([("k".to_owned(), json!("a".repeat(bytes - 8)))]);
+
+        assert_eq!(check_extra_size(&sized(MAX_EXTRA_BYTES)), Ok(()));
+        assert_eq!(
+            check_extra_size(&sized(MAX_EXTRA_BYTES + 1)),
+            Err(ValidationError::ExtraTooLarge {
+                max: MAX_EXTRA_BYTES,
+                actual: MAX_EXTRA_BYTES + 1,
+            })
+        );
     }
 
     #[test]

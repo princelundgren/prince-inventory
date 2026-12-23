@@ -1,6 +1,6 @@
 use prince_inventory_core::{
     EntityType, FieldDefinition, FieldDeleteMode, FieldDraft, FieldKey, FieldPreset, FieldType,
-    MAX_FIELDS_PER_ENTITY, ValidationError, check_extra, check_extra_patch,
+    MAX_FIELDS_PER_ENTITY, ValidationError, check_extra, check_extra_patch, check_extra_size,
 };
 use serde_json::{Map, Value};
 use sqlx::Row;
@@ -238,6 +238,7 @@ pub(super) async fn extra_for_new_record(
         }
     }
     check_extra(&definitions, &extra)?;
+    check_extra_size(&extra)?;
     Ok(extra)
 }
 

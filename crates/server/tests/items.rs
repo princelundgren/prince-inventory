@@ -334,3 +334,62 @@ async fn descriptions_are_limited_on_items_and_locations() {
         ));
     }
 }
+
+#[tokio::test]
+async fn extra_is_limited_in_size_as_a_whole() {
+    let (service, dir) = service().await;
+    for n in 0..17 {
+        for entity in [EntityType::Item, EntityType::Location] {
+            define(&service, entity, &format!("f{n}"), FieldType::Text).await;
+        }
+    }
+    let text = |keys: std::ops::Range<usize>| {
+        let value = serde_json::Value::from("a".repeat(4000));
+        keys.map(|n| (format!("f{n}"), value.clone()))
+            .collect::<serde_json::Map<_, _>>()
+    };
+    let mut draft = ItemDraft::new("saw");
+    draft.extra = text(0..17);
+    let created = service.create_item(&draft).await.map(drop);
+    draft.extra = text(0..16);
+    let id = service.create_item(&draft).await.unwrap().id;
+    let mut place = LocationDraft::new("bin");
+    place.extra = text(0..17);
+    let created_place = service.create_location(&place).await.map(drop);
+    place.extra = text(0..16);
+    let place_id = service.create_location(&place).await.unwrap().id;
+    // One more key, small enough on its own, takes the stored `extra` over the limit.
+    let grow = ItemPatch {
+        extra: Some(text(16..17)),
+        ..ItemPatch::default()
+    };
+    let grow_place = LocationPatch {
+        extra: Some(text(16..17)),
+        ..LocationPatch::default()
+    };
+
+    let grown = service.patch_item(id, &grow).await.map(drop);
+    let grown_place = service.patch_location(place_id, &grow_place).await;
+
+    for refused in [created, created_place, grown, grown_place.map(drop)] {
+        assert!(matches!(
+            refused,
+            Err(ServiceError::Validation(
+                ValidationError::ExtraTooLarge { .. }
+            ))
+        ));
+    }
+    // A record that is over the limit already, as no write through the service leaves one.
+    let url = format!("sqlite://{}", dir.path().join("inventory.db").display());
+    let pool = prince_inventory_server::db::connect_sqlite(&url)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE items SET extra = ? WHERE id = ?")
+        .bind(serde_json::to_string(&text(0..17)).unwrap())
+        .bind(id.0)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let renamed = service.patch_item(id, &rename("awl")).await.unwrap();
+    assert_eq!(renamed.name, "awl");
+}
