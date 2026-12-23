@@ -1,5 +1,6 @@
 //! The HTTP API under `/api/v1`.
 
+mod api_keys;
 mod attachments;
 mod auth;
 mod cross_site;
@@ -105,7 +106,10 @@ fn documented_routes() -> OpenApiRouter<Service> {
             fields::update_field,
             fields::delete_field
         ));
-    let admin = OpenApiRouter::new().routes(routes!(auth::log_out));
+    let admin = OpenApiRouter::new()
+        .routes(routes!(auth::log_out))
+        .routes(routes!(api_keys::list_api_keys, api_keys::create_api_key))
+        .routes(routes!(api_keys::revoke_api_key));
     let v1 = public
         .merge(at(Access::Read, read))
         .merge(at(Access::Write, write))

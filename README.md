@@ -32,6 +32,20 @@ The API is closed: apart from health and signing in, every request needs the adm
 
 To change it, or when it is lost, run `prince-inventory reset-password` against the same database (`cargo run -p prince-inventory-server -- reset-password`). It asks for the new one, or takes one line of standard input, works while the server runs, ends every session and lists the API keys, which stay valid.
 
+Browsers share cookies between the ports of a host, so give the server a host name of its own. Someone who keeps sending wrong passwords can keep sign-in busy while they do; sessions and keys keep working.
+
+### API keys
+
+Sign in, type `{"password": "..."}` and press Ctrl-D, then create a key with the scope `read`, `write` or `manage`:
+
+```bash
+curl -c cookies.txt --json @- http://127.0.0.1:8080/api/v1/auth/login
+curl -b cookies.txt --json '{"name": "laptop", "scope": "write"}' http://127.0.0.1:8080/api/v1/api-keys
+curl -b cookies.txt -X POST http://127.0.0.1:8080/api/v1/auth/logout
+```
+
+The answer holds the token, which is not shown again. Send it as `Authorization: Bearer <token>`; `pinv` takes it from `PINV_TOKEN` or `--token-file`. `GET /api/v1/api-keys` lists the keys and `DELETE /api/v1/api-keys/{id}` revokes one, with a session only.
+
 ### Check status with `pinv`
 
 ```bash

@@ -12,16 +12,37 @@ impl Service {
     /// Fails with a conflict if a key has the name already. The token is not stored, so the
     /// answer is the only place it appears.
     pub async fn create_api_key(&self, draft: &ApiKeyDraft) -> ServiceResult<NewApiKey> {
+        let new = self.insert_api_key(draft, None).await?;
+        Ok(new.ok_or(sqlx::Error::RowNotFound)?)
+    }
+
+    /// As [`Service::create_api_key`], unless the session of `session_token` has ended.
+    pub(crate) async fn create_api_key_for_session(
+        &self,
+        session_token: &str,
+        draft: &ApiKeyDraft,
+    ) -> ServiceResult<Option<NewApiKey>> {
+        self.insert_api_key(draft, Some(session_token)).await
+    }
+
+    async fn insert_api_key(
+        &self,
+        draft: &ApiKeyDraft,
+        session_token: Option<&str>,
+    ) -> ServiceResult<Option<NewApiKey>> {
         let name = validate_name(&draft.name)?;
         let token = format!("{PREFIX}{}", new_token()?);
         let row = sqlx::query(
-            "INSERT INTO api_keys (name, scope, token_hash) VALUES (?, ?, ?) \
+            "INSERT INTO api_keys (name, scope, token_hash) \
+             SELECT ?1, ?2, ?3 WHERE ?4 IS NULL OR EXISTS (SELECT 1 FROM sessions \
+             WHERE token_hash = ?4 AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) \
              RETURNING id, name, scope, created_at",
         )
         .bind(&name)
         .bind(draft.scope.as_str())
         .bind(digest(&token))
-        .fetch_one(&self.pool)
+        .bind(session_token.map(digest))
+        .fetch_optional(&self.pool)
         .await
         .map_err(|error| match &error {
             sqlx::Error::Database(db) if db.is_unique_violation() => {
@@ -29,8 +50,8 @@ impl Service {
             }
             _ => error.into(),
         })?;
-        let key = key_from_row(&row)?;
-        Ok(NewApiKey { key, token })
+        let key = row.as_ref().map(key_from_row).transpose()?;
+        Ok(key.map(|key| NewApiKey { key, token }))
     }
 
     /// Every API key, by name.
@@ -78,4 +99,57 @@ fn key_from_row(row: &SqliteRow) -> Result<ApiKey, sqlx::Error> {
         scope: scope_from_column(row.try_get("scope")?)?,
         created_at: row.try_get("created_at")?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use prince_inventory_core::{ApiKeyDraft, Scope};
+    use sqlx::SqlitePool;
+    use tempfile::TempDir;
+
+    use crate::db;
+    use crate::service::Service;
+
+    async fn service() -> (Service, SqlitePool, TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let url = format!("sqlite://{}", dir.path().join("inventory.db").display());
+        let pool = db::connect_sqlite(&url).await.unwrap();
+        db::migrate(&pool).await.unwrap();
+        let service = Service::open(pool.clone(), dir.path()).unwrap();
+        (service, pool, dir)
+    }
+
+    async fn assert_creates_no_key(service: &Service, session: &str) {
+        let draft = ApiKeyDraft {
+            name: "intruder".to_owned(),
+            scope: Scope::Manage,
+        };
+
+        let created = service.create_api_key_for_session(session, &draft).await;
+
+        assert!(created.unwrap().is_none());
+        assert!(service.list_api_keys().await.unwrap().is_empty());
+    }
+
+    // The routes ask for the caller before this, so only here can the session end in between.
+    #[tokio::test]
+    async fn an_ended_session_creates_no_key() {
+        let (service, _pool, _dir) = service().await;
+        let session = service.start_session().await.unwrap();
+        service.end_session(&session).await.unwrap();
+
+        assert_creates_no_key(&service, &session).await;
+    }
+
+    #[tokio::test]
+    async fn an_expired_session_creates_no_key() {
+        let (service, pool, _dir) = service().await;
+        let session = service.start_session().await.unwrap();
+        sqlx::query("UPDATE sessions SET expires_at = '2000-01-01T00:00:00.000Z'")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        assert_creates_no_key(&service, &session).await;
+    }
 }
