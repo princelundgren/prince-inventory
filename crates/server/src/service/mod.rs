@@ -32,6 +32,10 @@ pub enum ServiceError {
     NotFound { entity: Entity, id: i64 },
     #[error(transparent)]
     Validation(#[from] ValidationError),
+    #[error("cannot adjust quantity {available} by {delta}: not enough in stock")]
+    InsufficientQuantity { available: i64, delta: i64 },
+    #[error("cannot adjust quantity {available} by {delta}: the result is too large")]
+    QuantityOverflow { available: i64, delta: i64 },
     #[error("database operation failed")]
     Database(#[from] SqlxError),
 }

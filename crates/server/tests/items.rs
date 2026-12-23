@@ -65,6 +65,8 @@ async fn item_operations_report_missing_records_and_bad_names() {
         service.get_item(missing).await.map(drop),
         service.update_item(missing, &draft).await.map(drop),
         service.delete_item(missing).await,
+        service.adjust_quantity(missing, 1).await.map(drop),
+        service.adjust_quantity(missing, 0).await.map(drop),
     ] {
         assert!(matches!(
             result,
@@ -106,5 +108,77 @@ async fn a_refused_update_changes_nothing() {
         service.update_item(item.id, &ItemDraft::new("  ")).await,
         Err(ServiceError::Validation(ValidationError::EmptyName))
     ));
+    assert_eq!(service.get_item(item.id).await.unwrap(), item);
+}
+
+#[tokio::test]
+async fn adjust_refuses_to_leave_the_valid_range() {
+    let (service, _dir) = service().await;
+    let id = service.create_item(&ItemDraft::new("m3")).await.unwrap().id;
+
+    assert_eq!(
+        service.adjust_quantity(id, 4).await.unwrap().quantity.get(),
+        5
+    );
+    for delta in [-6, i64::MIN] {
+        assert!(matches!(
+            service.adjust_quantity(id, delta).await,
+            Err(ServiceError::InsufficientQuantity { available: 5, .. })
+        ));
+    }
+    assert!(matches!(
+        service.adjust_quantity(id, i64::MAX - 4).await,
+        Err(ServiceError::QuantityOverflow { available: 5, .. })
+    ));
+    assert_eq!(service.get_item(id).await.unwrap().quantity.get(), 5);
+    assert_eq!(
+        service
+            .adjust_quantity(id, i64::MAX - 5)
+            .await
+            .unwrap()
+            .quantity
+            .get(),
+        i64::MAX
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_adjusts_lose_no_updates_and_never_oversell() {
+    let (service, _dir) = service().await;
+    let id = service.create_item(&ItemDraft::new("m3")).await.unwrap().id;
+    let adjust_many = |count: usize, delta: i64| {
+        let tasks: Vec<_> = (0..count)
+            .map(|_| {
+                let service = service.clone();
+                tokio::spawn(async move { service.adjust_quantity(id, delta).await })
+            })
+            .collect();
+        async {
+            let mut succeeded = 0;
+            for task in tasks {
+                match task.await.unwrap() {
+                    Ok(_) => succeeded += 1,
+                    Err(ServiceError::InsufficientQuantity { .. }) => {}
+                    Err(err) => panic!("unexpected error: {err:?}"),
+                }
+            }
+            succeeded
+        }
+    };
+
+    assert_eq!(adjust_many(50, 1).await, 50);
+    assert_eq!(service.get_item(id).await.unwrap().quantity.get(), 51);
+
+    assert_eq!(adjust_many(80, -1).await, 51);
+    assert_eq!(service.get_item(id).await.unwrap().quantity.get(), 0);
+}
+
+#[tokio::test]
+async fn adjusting_by_zero_leaves_the_item_untouched() {
+    let (service, _dir) = service().await;
+    let item = service.create_item(&ItemDraft::new("m3")).await.unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(5));
+
+    assert_eq!(service.adjust_quantity(item.id, 0).await.unwrap(), item);
     assert_eq!(service.get_item(item.id).await.unwrap(), item);
 }

@@ -87,6 +87,37 @@ impl Service {
         }
         Ok(())
     }
+
+    /// Adds `delta` to the quantity; a result below zero or above `i64::MAX` changes nothing.
+    /// A `delta` of zero leaves the item as it is, its timestamp included.
+    pub async fn adjust_quantity(&self, id: ItemId, delta: i64) -> ServiceResult<Item> {
+        if delta == 0 {
+            return self.get_item(id).await;
+        }
+        let mut tx = self.begin_write().await?;
+        // The bounds are checked without computing an overflowing sum, which SQLite turns into a float.
+        let updated = sqlx::query(
+            "UPDATE items SET quantity = quantity + ?1, \
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') \
+             WHERE id = ?2 AND CASE WHEN ?1 > 0 THEN quantity <= 9223372036854775807 - ?1 \
+             ELSE quantity + ?1 >= 0 END",
+        )
+        .bind(delta)
+        .bind(id.0)
+        .execute(&mut *tx)
+        .await?;
+        let item = fetch_item(&mut tx, id).await?;
+        if updated.rows_affected() == 0 {
+            let available = item.quantity.get();
+            return Err(if delta < 0 {
+                ServiceError::InsufficientQuantity { available, delta }
+            } else {
+                ServiceError::QuantityOverflow { available, delta }
+            });
+        }
+        tx.commit().await?;
+        Ok(item)
+    }
 }
 
 async fn fetch_item(conn: &mut SqliteConnection, id: ItemId) -> ServiceResult<Item> {
