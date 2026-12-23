@@ -47,6 +47,22 @@ impl ApiError {
         )
     }
 
+    pub(super) fn unauthenticated() -> Self {
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            "unauthenticated",
+            "sign in, or send an API key as a bearer token",
+        )
+    }
+
+    pub(super) fn insufficient_scope() -> Self {
+        Self::new(
+            StatusCode::FORBIDDEN,
+            "insufficient_scope",
+            "this API key may not do that",
+        )
+    }
+
     pub(super) fn cross_site() -> Self {
         Self::new(
             StatusCode::FORBIDDEN,

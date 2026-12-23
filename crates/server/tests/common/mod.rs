@@ -4,7 +4,8 @@ use prince_inventory_server::{DEFAULT_MAX_UPLOAD_BYTES, ServerOptions, build_rou
 use reqwest::{Response, header};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
-use tokio::net::TcpListener;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::{TcpListener, TcpStream};
 
 /// A `manage` API key that every database of [`service`] knows, under the name `test suite`.
 #[allow(dead_code)]
@@ -89,4 +90,51 @@ pub async fn problem(response: Response, status: u16, code: &str) -> ProblemDeta
     assert_eq!((problem.status, problem.code.as_str()), (status, code));
     assert_eq!(problem.problem_type, "about:blank");
     problem
+}
+
+/// A request whose head has been sent and let in, and whose body has not.
+#[allow(dead_code)]
+pub struct HeldRequest {
+    connection: BufReader<TcpStream>,
+    body: String,
+}
+
+#[allow(dead_code)]
+impl HeldRequest {
+    /// Sends the head of `method` on `path` below `base`, with the lines of `headers`, and waits
+    /// for the server to ask for the body.
+    pub async fn open(base: &str, method: &str, path: &str, headers: &str, body: &str) -> Self {
+        let (address, prefix) = base
+            .strip_prefix("http://")
+            .unwrap()
+            .split_once('/')
+            .unwrap();
+        let head = format!(
+            "{method} /{prefix}/{path} HTTP/1.1\r\nHost: localhost\r\nExpect: 100-continue\r\n\
+             Content-Length: {}\r\n{headers}\r\n",
+            body.len()
+        );
+        let mut connection = BufReader::new(TcpStream::connect(address).await.unwrap());
+        connection.write_all(head.as_bytes()).await.unwrap();
+        // The server asks for the body once it has let the caller in.
+        let mut answer = String::new();
+        connection.read_line(&mut answer).await.unwrap();
+        assert_eq!(answer, "HTTP/1.1 100 Continue\r\n");
+        connection.read_line(&mut answer).await.unwrap();
+        Self {
+            connection,
+            body: body.to_owned(),
+        }
+    }
+
+    /// Sends the body and returns the status line of the answer.
+    pub async fn send_body(mut self) -> String {
+        self.connection
+            .write_all(self.body.as_bytes())
+            .await
+            .unwrap();
+        let mut status = String::new();
+        self.connection.read_line(&mut status).await.unwrap();
+        status.trim_end().to_owned()
+    }
 }

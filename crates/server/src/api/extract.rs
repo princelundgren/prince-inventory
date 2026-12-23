@@ -1,15 +1,30 @@
 //! axum's extractors, refusing with a problem document.
 
+use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
-use axum::extract::{FromRequest, FromRequestParts};
+use axum::extract::{FromRequest, FromRequestParts, Request};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use serde::de::DeserializeOwned;
 
+use super::gate::require_caller;
 use super::problem::ApiError;
+use crate::service::Service;
 
-#[derive(FromRequest)]
-#[from_request(via(axum::Json), rejection(ApiError))]
+/// The body of a write, taken only if the request still has a caller once it has arrived.
 pub(super) struct JsonBody<T>(pub(super) T);
+
+impl<T: DeserializeOwned + Send> FromRequest<Service> for JsonBody<T> {
+    type Rejection = ApiError;
+
+    async fn from_request(request: Request, service: &Service) -> Result<Self, ApiError> {
+        let headers = request.headers().clone();
+        let body = Json::<T>::from_request(request, service).await;
+        require_caller(service, &headers).await?;
+        let Json(value) = body?;
+        Ok(Self(value))
+    }
+}
 
 /// A JSON body with a secret, for a public route: a refusal does not quote it.
 #[derive(FromRequest)]

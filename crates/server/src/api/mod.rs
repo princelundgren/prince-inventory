@@ -17,6 +17,7 @@ mod tags;
 use axum::extract::DefaultBodyLimit;
 use axum::http::{HeaderName, StatusCode, header};
 use axum::middleware;
+use axum::routing::any;
 use axum::{Extension, Json, Router};
 use prince_inventory_core::ProblemDetails;
 use utoipa::OpenApi;
@@ -27,6 +28,7 @@ use utoipa_axum::routes;
 use crate::ServerOptions;
 use crate::service::Service;
 use crate::sign_in::SignIn;
+use gate::{Access, SecuritySchemes, at};
 
 pub(crate) use drain::unread_bodies;
 pub(crate) use problem::ApiError;
@@ -47,76 +49,92 @@ fn created<T>(path: String, record: T) -> Created<T> {
 }
 
 #[derive(OpenApi)]
-#[openapi(info(title = "Prince Inventory"), components(schemas(ProblemDetails)))]
+#[openapi(
+    info(title = "Prince Inventory"),
+    components(schemas(ProblemDetails)),
+    modifiers(&SecuritySchemes)
+)]
 struct ApiInfo;
 
-/// Every route with its documentation, so that neither can be added without the other.
+/// Every route with its documentation, so that neither can be added without the other. A route
+/// outside [`at`] is open to anyone.
 fn documented_routes() -> OpenApiRouter<Service> {
     let sign_in = OpenApiRouter::new()
         .routes(routes!(auth::set_up))
         .routes(routes!(auth::log_in))
         .route_layer(DefaultBodyLimit::max(MAX_SIGN_IN_BODY_BYTES));
-    let v1 = OpenApiRouter::new()
+    let public = OpenApiRouter::new()
         .routes(routes!(health::health))
         .routes(routes!(auth::session))
-        .routes(routes!(auth::log_out))
-        .merge(sign_in)
-        .routes(routes!(items::list_items, items::create_item))
-        .routes(routes!(
-            items::get_item,
-            items::patch_item,
-            items::delete_item
-        ))
-        .routes(routes!(items::adjust_quantity))
-        .routes(routes!(
-            locations::list_locations,
-            locations::create_location
-        ))
+        .merge(sign_in);
+    let read = OpenApiRouter::new()
+        .routes(routes!(items::list_items))
+        .routes(routes!(items::get_item))
+        .routes(routes!(locations::list_locations))
         .routes(routes!(locations::location_tree))
+        .routes(routes!(locations::get_location))
+        .routes(routes!(attachments::list_item_attachments))
+        .routes(routes!(attachments::list_location_attachments))
+        .routes(routes!(attachments::get_attachment))
+        .routes(routes!(attachments::download_attachment))
+        .routes(routes!(fields::list_fields))
+        .routes(routes!(fields::get_field))
+        .routes(routes!(search::search_items))
+        .routes(routes!(tags::list_tags))
+        .routes(routes!(tags::get_tag))
+        .routes(routes!(tags::list_item_tags));
+    let write = OpenApiRouter::new()
+        .routes(routes!(items::create_item))
+        .routes(routes!(items::patch_item, items::delete_item))
+        .routes(routes!(items::adjust_quantity))
+        .routes(routes!(locations::create_location))
         .routes(routes!(
-            locations::get_location,
             locations::patch_location,
             locations::delete_location
         ))
-        .routes(routes!(
-            attachments::list_item_attachments,
-            attachments::upload_item_attachment
-        ))
-        .routes(routes!(
-            attachments::list_location_attachments,
-            attachments::upload_location_attachment
-        ))
-        .routes(routes!(
-            attachments::get_attachment,
-            attachments::delete_attachment
-        ))
-        .routes(routes!(attachments::download_attachment))
-        .routes(routes!(fields::list_fields))
+        .routes(routes!(attachments::upload_item_attachment))
+        .routes(routes!(attachments::upload_location_attachment))
+        .routes(routes!(attachments::delete_attachment))
+        .routes(routes!(tags::create_tag))
+        .routes(routes!(tags::rename_tag, tags::delete_tag))
+        .routes(routes!(tags::add_item_tag, tags::remove_item_tag));
+    let manage = OpenApiRouter::new()
         .routes(routes!(fields::apply_field_preset))
         .routes(routes!(
-            fields::get_field,
             fields::create_field,
             fields::update_field,
             fields::delete_field
-        ))
-        .routes(routes!(search::search_items))
-        .routes(routes!(tags::list_tags, tags::create_tag))
-        .routes(routes!(tags::get_tag, tags::rename_tag, tags::delete_tag))
-        .routes(routes!(tags::list_item_tags))
-        .routes(routes!(tags::add_item_tag, tags::remove_item_tag));
+        ));
+    let admin = OpenApiRouter::new().routes(routes!(auth::log_out));
+    let v1 = public
+        .merge(at(Access::Read, read))
+        .merge(at(Access::Write, write))
+        .merge(at(Access::Manage, manage))
+        .merge(at(Access::Admin, admin));
     OpenApiRouter::with_openapi(ApiInfo::openapi()).nest("/api/v1", v1)
 }
 
+/// The paths under `/api` that are no operation, closed like the others.
+fn unknown_paths() -> OpenApiRouter<Service> {
+    let unknown = any(async || ApiError::unknown_path());
+    OpenApiRouter::new()
+        .route("/api", unknown.clone())
+        .route("/api/", unknown.clone())
+        .route("/api/{*rest}", unknown)
+}
+
 pub(crate) fn router(service: Service, options: ServerOptions) -> Router {
-    let (router, _) = documented_routes().split_for_parts();
+    let routes = documented_routes().merge(at(Access::Read, unknown_paths()));
+    let (router, _) = routes.split_for_parts();
     router
-        .method_not_allowed_fallback(async || ApiError::method_not_allowed())
+        .method_not_allowed_fallback(gate::method_not_allowed)
         .layer(DefaultBodyLimit::max(MAX_JSON_BODY_BYTES))
         .layer(middleware::from_fn(cross_site::refuse))
         .layer(Extension(attachments::Uploads::new(
             options.max_upload_bytes,
         )))
         .layer(Extension(SignIn::new(service.clone(), options.setup_token)))
+        .layer(Extension(service.clone()))
         .with_state(service)
 }
 

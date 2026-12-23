@@ -1,5 +1,5 @@
-//! Refuses the writes a browser makes for another site: with no sign-in, any page the user visits
-//! could otherwise change the inventory.
+//! Refuses the writes a browser makes for another site: a browser sends the session cookie with
+//! them, and signing in or setting up needs none.
 
 use axum::extract::Request;
 use axum::http::{HeaderMap, header};

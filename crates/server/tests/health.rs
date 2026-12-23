@@ -208,7 +208,7 @@ async fn embedded_web_serves_spa_and_rejects_missing_api_or_post() {
         .send()
         .await
         .unwrap();
-    assert_eq!(missing_api.status(), 404);
+    assert_eq!(missing_api.status(), 401);
     assert_eq!(
         missing_api.headers()[reqwest::header::CONTENT_TYPE],
         "application/problem+json"
