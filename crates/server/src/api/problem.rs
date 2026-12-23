@@ -1,7 +1,9 @@
 use axum::Json;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use prince_inventory_core::ProblemDetails;
+use prince_inventory_core::{ProblemDetails, ValidationError};
+
+use crate::service::ServiceError;
 
 const PROBLEM_JSON: &str = "application/problem+json";
 
@@ -31,6 +33,42 @@ impl ApiError {
             "method_not_allowed",
             "the path does not take this method",
         )
+    }
+
+    /// Logs the cause, which the client is not told.
+    fn internal(cause: &dyn std::fmt::Debug) -> Self {
+        tracing::error!(error = ?cause, "request failed");
+        Self::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "internal server error",
+        )
+    }
+}
+
+impl From<ValidationError> for ApiError {
+    fn from(error: ValidationError) -> Self {
+        ServiceError::from(error).into()
+    }
+}
+
+impl From<ServiceError> for ApiError {
+    fn from(error: ServiceError) -> Self {
+        use ServiceError as E;
+        let (status, code) = match &error {
+            E::NotFound { .. } | E::FieldNotFound { .. } => (StatusCode::NOT_FOUND, "not_found"),
+            E::Validation(_) => (StatusCode::UNPROCESSABLE_ENTITY, "validation"),
+            E::Conflict(_) => (StatusCode::CONFLICT, "conflict"),
+            E::Cycle { .. } => (StatusCode::CONFLICT, "cycle"),
+            E::NotEmpty { .. } => (StatusCode::CONFLICT, "not_empty"),
+            E::FieldHasValues { .. } => (StatusCode::CONFLICT, "field_has_values"),
+            E::IncompatibleValues { .. } => (StatusCode::CONFLICT, "incompatible_values"),
+            E::InsufficientQuantity { .. } => (StatusCode::CONFLICT, "insufficient_quantity"),
+            E::QuantityOverflow { .. } => (StatusCode::CONFLICT, "quantity_overflow"),
+            E::Database(cause) => return Self::internal(cause),
+            E::Storage(cause) => return Self::internal(cause),
+        };
+        Self::new(status, code, error.to_string())
     }
 }
 
