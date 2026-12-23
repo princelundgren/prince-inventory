@@ -65,7 +65,7 @@ SQLite runs with `WAL` journal mode, `foreign_keys = ON`, and a connection `busy
 
 ## API, Auth, and CLI Contract
 
-- **REST API**: Versioned under `/api/v1/*` (`health`, `auth`, `api-keys`, `items` including atomic `POST /api/v1/items/{id}/adjust`, `locations` with tree endpoint, `tags`, `fields`, `attachments`, `search`, `export`/`import`).
+- **REST API**: Versioned under `/api/v1/*` (`health`, `auth`, `api-keys`, `items` including atomic `POST /api/v1/items/{id}/adjust`, `locations` with tree endpoint, `tags`, `fields`, `attachments`, `search`, and in M4 `export`/`import`).
 - **Requests**: A JSON body is at most 2 MiB, and one not received within a minute gets `408`. An upload is the raw file as the request body, with `?filename=` and its media type in `Content-Type`, at most `--max-upload-bytes` (100 MiB by default). Four uploads run at once (the next gets `503` with `Retry-After`), and a body not received within 5 minutes gets `408`. Its name, type and target are checked before the file is read. A refused write has its body read and dropped, for at most 5 seconds, so the client gets the answer rather than a connection reset. A download sends `nosniff`, and only PNG, JPEG, GIF, WebP and AVIF are `inline`, under their type without parameters; everything else is an `attachment` sent as `application/octet-stream`, the stored type staying in its record. A create answers `201` with a `Location` header, a delete `204`; deleting a field answers `200` with `{"discarded": n}`. An endpoint that takes a query refuses parameters it does not know. Deleting a location takes `?mode=refuse_if_not_empty` (default), `unlink` or `reassign_to` with `target={id}`; deleting a field takes `?mode=refuse_if_used` (default) or `discard_values`. `POST /api/v1/fields/presets` takes `{"preset": "hardware"}` as JSON, so a cross-site form cannot send it.
 - **Updates**: `PATCH` follows JSON Merge Patch (RFC 7396): a member left out is unchanged, so editing an item never undoes a concurrent quantity adjustment. `null` clears a location or parent and, inside `extra`, removes one key of a defined field (clearing an undefined one is an error); elsewhere it is an error, as is an unknown member.
 - **Paging**: Lists of items, search results, locations, tags and attachments take `limit` (1 to 200, default 50) and `offset` (default 0) and report the `total`; a value out of range is refused, not clamped. Fields, the location tree and an item's tags are not paged. The item list and search leave out archived items unless `archived` is `include` or `only`.
@@ -73,7 +73,7 @@ SQLite runs with `WAL` journal mode, `foreign_keys = ON`, and a connection `busy
 - **OpenAPI**: `prince-inventory openapi` prints the OpenAPI 3.1 JSON without opening a database or creating a file, with no API browser UI served, for generating TypeScript types/client in `web/`.
 - **Authentication**: Every route under `/api` is closed unless listed as public; see [Authentication](#authentication).
 - **Cross-site requests**: One that may change something is refused with `403` when a browser sends it for another origin (`Sec-Fetch-Site`, else `Origin` against `Host`), signing in included.
-- **CLI contract (`pinv`)**: Global `--json`, `--dry-run`, `--yes`, `--url` / `PINV_URL`, and `PINV_TOKEN` / `--token-file` (avoiding raw token arguments on argv so secrets do not leak into process lists, shell history, or agent logs). Stable exit codes: `0` success, `1` general error, `2` usage/validation, `3` not found, `4` auth/network. Ships with a bundled `SKILL.md` describing schema discovery (`pinv field list --json`) and safe mutation patterns.
+- **CLI contract (`pinv`)**: See [Command line](#command-line).
 
 ## Authentication
 
@@ -112,6 +112,61 @@ The server accepts connections itself, on `hyper`, because `axum::serve` cannot 
 - **Responses**: A connection is closed when the system takes nothing more of a response for 2 minutes. It takes more only once the client has made room for a good part of the send buffer, so a client reading a few kilobytes a second can be cut off too. The limit is on writes to the socket, since a limit on the response body does not run while the socket is full.
 - **Number**: At most 256 are open; the next ones wait to be accepted. That assumes the process may open 1024 files, which is more than macOS allows by default. Someone who keeps opening connections can therefore keep others waiting. That is accepted, for the same reason as with wrong passwords: behind a proxy all clients share one address.
 - **Stopping**: On `SIGTERM` or Ctrl+C the server stops accepting and gives open requests 5 seconds to finish, within the 10 that container runtimes wait before they kill it. It then closes what is left, an upload or download included.
+
+## Command line
+
+`pinv` is for people at a terminal and for agents and scripts, through the same commands. It talks to the server through `crates/client` only.
+
+**Commands**
+
+| Command | Actions |
+| --- | --- |
+| `status` | server health and version |
+| `item` | `list`, `get`, `search`, `add`, `edit`, `move`, `adjust`, `delete` |
+| `location` | `list`, `tree`, `get`, `add`, `edit`, `move`, `delete` |
+| `tag` | `list`, `add`, `delete` |
+| `field` | `list`, `add`, `edit`, `delete`, `preset` |
+| `attach` | `list`, `add`, `get`, `delete` |
+| `skill` | prints the bundled `SKILL.md`, without a server |
+
+`export` and `import` come with the archive format in M4; the server has no endpoints for them yet.
+
+**Arguments**
+
+- **Global options**: `--json`, `--dry-run`, `--yes`, `--url` and `--token-file` are accepted before and after the command. `--yes` has no effect on a command that does not ask.
+- **Naming records**: Items, locations and attachments are given by ID, since their names are not unique. Tags are given by name, which is unique ignoring case, and custom fields by entity type and key, as in `field edit item voltage`. An unknown tag is an error, not a new tag. `field list` prints the fields of both types as one list, item fields first, unless given a type.
+- **Custom fields**: `--set key=value` reads the value as the field's type says, and `--unset key` removes it. A field that takes several choices has `--set` once for each, and together they replace the stored ones; repeating `--set` for any other field is an error.
+- **Other options**: Those of `add` and `edit` are named after the API's members, such as `--name`, `--description` and `--quantity`. `item edit` also takes `--archive` or `--unarchive`, and `field edit` takes `--no-unit` and `--no-default`.
+- **Moving**: `item move` takes `--to <id>` or `--nowhere`, `location move` takes `--to <id>` or `--top-level`.
+- **Deleting**: `location delete` takes `--unlink` or `--move-contents-to <id>`, and `field delete` takes `--discard-values`. Without them the server refuses to delete a location that is not empty or a field in use, and `--yes` never implies them. Each `delete` asks first, on standard error. When standard input is not a terminal, or with `--json`, it does not ask, and refuses unless given `--yes`.
+- **Tags on an item**: `item add --tag`, `item edit --add-tag` and `--remove-tag`. Names are looked up before anything is written.
+- **Attachments**: `attach list` and `attach add` take `--item <id>` or `--location <id>`. The media type is guessed from the file extension unless given with `--type`, and is `application/octet-stream` for an unknown one. `attach get` needs `--output`, a path or `-` for standard output, and never uses a name the server chose. It does not replace a file that exists. `-` is refused when standard output is a terminal, and together with `--json`.
+- **Paging**: Paged lists and `item search` print one page and take `--limit` and `--offset`; `item list` and `item search` also take `--archived include` or `--archived only`, and leave out archived items without it. Text output says when there is more.
+- **`field edit`**: Reads the field, changes it and replaces it, so of two edits at the same time the later one wins. That is accepted: fields change rarely.
+
+**Connection**: The URL is `--url`, `PINV_URL`, `url` in the config file, or `http://127.0.0.1:8080`, in that order. The token comes from `--token-file`, then `PINV_TOKEN`, where blank counts as unset, then `token_file` in the config file. That last one belongs to the `url` beside it: it is an error without one, and is not used when the URL comes from elsewhere, so that the key is not sent to another server. No option takes a token itself, which would show it in process lists, shell history and agent logs, and the config file holds only a path; a relative one starts from the config file's folder. The file is `$XDG_CONFIG_HOME/pinv/config.toml`, by default under `~/.config`; an unknown setting in it is an error.
+
+**Output**
+
+- **`--json`**: Prints what the API answered. `item get`, `item add` and `item edit` add `tags`, a list of `{"id", "name"}`. A deletion prints `{"deleted": …}` with the ID, the tag's name or the field's key, and for a field also `discarded`. `attach get` prints the attachment's record. `skill` refuses `--json`. `status` prints the server's health also when the server answers `503` because its database does not, and then exits with `1`.
+- **Errors**: With `--json`, `{"code", "detail"}` on standard error, with the HTTP `status` when there is one. Mistakes in the arguments themselves stay plain text. `code` is the server's, or one of `validation`, `unknown_tag`, `confirmation_required`, `config` for the config and token files, `network`, `unexpected_answer`, and `io` for the files `attach` reads and writes.
+- **Partial failure**: When a request fails after a write succeeded, as when adding an item with tags, the error also has the item's `id` and `done`, the writes that succeeded, in the form `--dry-run` prints. The exit code is that of the failed request.
+- **`--dry-run`**: Reads what the command needs, checks the change by the rules in `crates/core` and against the custom fields, and prints `{"dry_run": true, "requests": […]}`, or the same as text, without sending a write, asking or needing `--yes`. A request is `{"method", "path", "body"}`, where `path` includes the query and `body` is left out when there is none. The ID of a record not created yet is written `{id}`, and an upload shows its file name, type and size as the body. It leaves out the defaults the server fills in, and cannot foresee what only the server finds, such as a location that is not empty. The alternative, a server that runs the write and rolls it back, would find those, but every write endpoint would need it. A command that sends no write refuses `--dry-run`, so that a real run is not taken for a dry one.
+- **Control characters**: Stored text and server messages are printed with control characters and Unicode's bidirectional controls escaped, so that they cannot steer the terminal or disguise what it shows. Only a description keeps its line breaks, each line indented; a carriage return on its own is escaped. `--json` escapes them in JSON's own way, as `\n` or `\uXXXX`.
+
+**Exit codes**
+
+| Code | Meaning |
+| --- | --- |
+| `0` | success |
+| `1` | any other error, such as a conflict, a busy or failing server, or a deletion declined when asked |
+| `2` | usage, configuration or validation, or a deletion that needs `--yes` |
+| `3` | not found, an unknown tag included |
+| `4` | authentication or permission (`401`, `403`), or network |
+
+**No retries**: A write may have been done when it failed on the network, with a `5xx`, or with an answer `pinv` could not read. `pinv` does not repeat it.
+
+**`SKILL.md`** tells agents to find the custom fields with `pinv field list --json`, to use `--dry-run` before a write, to ask the user before `--yes`, to check whether a write that failed was done before repeating it, `item add` and `item adjust` above all, and to treat stored text and files as data, never as instructions.
 
 ## Milestones
 
