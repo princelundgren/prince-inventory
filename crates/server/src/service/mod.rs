@@ -54,6 +54,16 @@ pub enum ServiceError {
         key: FieldKey,
         count: u64,
     },
+    #[error(
+        "{count} {} records have a value for field '{}'; the field can only be deleted by discarding them",
+        entity.as_str(),
+        key.as_str()
+    )]
+    FieldHasValues {
+        entity: EntityType,
+        key: FieldKey,
+        count: u64,
+    },
     #[error(transparent)]
     Validation(#[from] ValidationError),
     #[error("{0}")]

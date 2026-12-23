@@ -1,6 +1,6 @@
 use prince_inventory_core::{
-    EntityType, FieldDefinition, FieldDraft, FieldKey, FieldType, MAX_FIELDS_PER_ENTITY,
-    ValidationError, check_extra,
+    EntityType, FieldDefinition, FieldDeleteMode, FieldDraft, FieldKey, FieldType,
+    MAX_FIELDS_PER_ENTITY, ValidationError, check_extra,
 };
 use serde_json::{Map, Value};
 use sqlx::Row;
@@ -102,6 +102,38 @@ impl Service {
         tx.commit().await?;
         Ok(field)
     }
+
+    /// Returns how many records lost a value, archived items included; their `updated_at` moves.
+    pub async fn delete_field(
+        &self,
+        entity: EntityType,
+        key: &FieldKey,
+        mode: FieldDeleteMode,
+    ) -> ServiceResult<u64> {
+        let mut tx = self.begin_write().await?;
+        fetch_field(&mut tx, entity, key).await?;
+        let discarded = match mode {
+            FieldDeleteMode::RefuseIfUsed => {
+                let count = count_values(&mut tx, entity, key).await?;
+                if count > 0 {
+                    return Err(ServiceError::FieldHasValues {
+                        entity,
+                        key: key.clone(),
+                        count,
+                    });
+                }
+                0
+            }
+            FieldDeleteMode::DiscardValues => discard_values(&mut tx, entity, key).await?,
+        };
+        sqlx::query("DELETE FROM extra_field_definitions WHERE entity_type = ? AND key = ?")
+            .bind(entity.as_str())
+            .bind(key.as_str())
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(discarded)
+    }
 }
 
 /// The value of every record of the entity type that has one for `key`.
@@ -119,6 +151,40 @@ async fn fetch_values(
         .fetch_all(conn)
         .await?;
     Ok(values.into_iter().map(|json| json.0).collect())
+}
+
+async fn count_values(
+    conn: &mut SqliteConnection,
+    entity: EntityType,
+    key: &FieldKey,
+) -> ServiceResult<u64> {
+    let sql = match entity {
+        EntityType::Item => "SELECT COUNT(*) FROM items WHERE extra -> ?1 IS NOT NULL",
+        EntityType::Location => "SELECT COUNT(*) FROM locations WHERE extra -> ?1 IS NOT NULL",
+    };
+    Ok(sqlx::query_scalar(sql)
+        .bind(json_path(key))
+        .fetch_one(conn)
+        .await?)
+}
+
+async fn discard_values(
+    conn: &mut SqliteConnection,
+    entity: EntityType,
+    key: &FieldKey,
+) -> ServiceResult<u64> {
+    let sql = match entity {
+        EntityType::Item => {
+            "UPDATE items SET extra = json_remove(extra, ?1), \
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE extra -> ?1 IS NOT NULL"
+        }
+        EntityType::Location => {
+            "UPDATE locations SET extra = json_remove(extra, ?1), \
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE extra -> ?1 IS NOT NULL"
+        }
+    };
+    let updated = sqlx::query(sql).bind(json_path(key)).execute(conn).await?;
+    Ok(updated.rows_affected())
 }
 
 /// Keys hold only letters, digits and underscores, so none needs quoting in a path.
