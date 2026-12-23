@@ -1,4 +1,5 @@
 mod attachment;
+mod auth;
 mod field;
 mod inventory;
 mod page;
@@ -10,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 pub use attachment::*;
+pub use auth::*;
 pub use field::*;
 pub use inventory::*;
 pub use page::*;

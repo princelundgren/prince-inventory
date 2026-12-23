@@ -2,6 +2,7 @@ mod api;
 mod blob;
 pub mod db;
 pub mod service;
+mod token;
 #[cfg(feature = "embed-web")]
 pub mod web;
 
