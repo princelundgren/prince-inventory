@@ -6,6 +6,7 @@ use crate::ValidationError;
 macro_rules! id_type {
     ($($(#[$doc:meta])* $name:ident),* $(,)?) => {$(
         $(#[$doc])*
+        #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
         #[serde(transparent)]
         pub struct $name(pub i64);
@@ -22,8 +23,10 @@ id_type! {
 }
 
 /// A whole number of things, never negative.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "i64", into = "i64")]
+#[cfg_attr(feature = "openapi", schema(value_type = i64, minimum = 0))]
 pub struct Quantity(i64);
 
 impl Quantity {
@@ -57,12 +60,14 @@ impl From<Quantity> for i64 {
 }
 
 /// A stored item. Timestamps are UTC RFC 3339.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Item {
     pub id: ItemId,
     pub name: String,
     pub description: String,
     pub quantity: Quantity,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
     pub location_id: Option<LocationId>,
     pub extra: Map<String, Value>,
     pub archived: bool,
@@ -72,6 +77,7 @@ pub struct Item {
 
 /// The writable fields of an item. Read from JSON, only `name` is required and an unknown member
 /// is refused.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ItemDraft {
@@ -156,7 +162,24 @@ pub enum DeleteMode {
     Unlink,
 }
 
+/// The name to create a tag with or to rename one to.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TagDraft {
+    pub name: String,
+}
+
+/// How much to add to an item's quantity; a negative `delta` takes away.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuantityAdjustment {
+    pub delta: i64,
+}
+
 /// A label on items; names are unique ignoring case.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Tag {
     pub id: TagId,

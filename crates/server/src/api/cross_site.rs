@@ -1,0 +1,37 @@
+//! Refuses the writes a browser makes for another site: with no sign-in, any page the user visits
+//! could otherwise change the inventory.
+
+use axum::extract::Request;
+use axum::http::{HeaderMap, header};
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
+
+use super::problem::ApiError;
+
+/// Answers 403 to a request that may change something and comes from another origin.
+pub(super) async fn refuse(request: Request, next: Next) -> Response {
+    if !request.method().is_safe() && is_cross_site(request.headers()) {
+        return ApiError::cross_site().into_response();
+    }
+    next.run(request).await
+}
+
+/// Whether a browser says the request comes from another origin. A client that is not a browser
+/// sends neither header.
+fn is_cross_site(headers: &HeaderMap) -> bool {
+    if let Some(site) = headers.get("sec-fetch-site") {
+        return site != "same-origin" && site != "none";
+    }
+    // Browsers leave `Sec-Fetch-Site` out over plain HTTP to anything but the local machine.
+    let Some(origin) = headers.get(header::ORIGIN) else {
+        return false;
+    };
+    let origin_host = origin
+        .to_str()
+        .ok()
+        .and_then(|origin| Some(origin.split_once("://")?.1));
+    let host = headers
+        .get(header::HOST)
+        .and_then(|host| host.to_str().ok());
+    !matches!((origin_host, host), (Some(a), Some(b)) if a.eq_ignore_ascii_case(b))
+}

@@ -4,6 +4,7 @@ mod inventory;
 mod page;
 mod patch;
 mod preset;
+mod problem;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -14,6 +15,7 @@ pub use inventory::*;
 pub use page::*;
 pub use patch::*;
 pub use preset::*;
+pub use problem::*;
 
 pub const MAX_FIELD_KEY_LEN: usize = 64;
 pub const MAX_NAME_LEN: usize = 256;
@@ -23,6 +25,7 @@ pub const MAX_SEARCH_QUERY_LEN: usize = 256;
 /// The most bytes a record's `extra` can take as JSON.
 pub const MAX_EXTRA_BYTES: usize = 64 * 1024;
 
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HealthStatus {
     pub status: String,

@@ -1,0 +1,122 @@
+use axum::Json;
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use prince_inventory_core::{ProblemDetails, ValidationError};
+use utoipa::IntoResponses;
+
+use crate::service::ServiceError;
+
+const PROBLEM_JSON: &str = "application/problem+json";
+
+/// Documents the error answers of an operation.
+#[derive(IntoResponses)]
+#[response(
+    status = "default",
+    description = "The request did not happen",
+    content_type = "application/problem+json"
+)]
+#[allow(dead_code)]
+pub(super) struct Problems(ProblemDetails);
+
+/// Why a request did not happen, answered as a problem document.
+pub(crate) struct ApiError {
+    status: StatusCode,
+    code: &'static str,
+    detail: String,
+}
+
+impl ApiError {
+    fn new(status: StatusCode, code: &'static str, detail: impl Into<String>) -> Self {
+        Self {
+            status,
+            code,
+            detail: detail.into(),
+        }
+    }
+
+    pub(crate) fn unknown_path() -> Self {
+        Self::new(StatusCode::NOT_FOUND, "not_found", "there is no such path")
+    }
+
+    pub(crate) fn method_not_allowed() -> Self {
+        Self::new(
+            StatusCode::METHOD_NOT_ALLOWED,
+            "method_not_allowed",
+            "the path does not take this method",
+        )
+    }
+
+    pub(super) fn cross_site() -> Self {
+        Self::new(
+            StatusCode::FORBIDDEN,
+            "cross_site_request",
+            "a browser may only change things from the pages of this server",
+        )
+    }
+
+    /// A request an extractor refused.
+    pub(super) fn rejected(status: StatusCode, detail: String) -> Self {
+        let code = match status {
+            StatusCode::PAYLOAD_TOO_LARGE => "payload_too_large",
+            StatusCode::UNSUPPORTED_MEDIA_TYPE => "unsupported_media_type",
+            StatusCode::UNPROCESSABLE_ENTITY => "validation",
+            status if status.is_server_error() => return Self::internal(&detail),
+            _ => "invalid_request",
+        };
+        Self::new(status, code, detail)
+    }
+
+    /// Logs the cause, which the client is not told.
+    fn internal(cause: &dyn std::fmt::Debug) -> Self {
+        tracing::error!(error = ?cause, "request failed");
+        Self::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "internal server error",
+        )
+    }
+}
+
+impl From<ValidationError> for ApiError {
+    fn from(error: ValidationError) -> Self {
+        ServiceError::from(error).into()
+    }
+}
+
+impl From<ServiceError> for ApiError {
+    fn from(error: ServiceError) -> Self {
+        use ServiceError as E;
+        let (status, code) = match &error {
+            E::NotFound { .. } | E::FieldNotFound { .. } => (StatusCode::NOT_FOUND, "not_found"),
+            E::Validation(_) => (StatusCode::UNPROCESSABLE_ENTITY, "validation"),
+            E::Conflict(_) => (StatusCode::CONFLICT, "conflict"),
+            E::Cycle { .. } => (StatusCode::CONFLICT, "cycle"),
+            E::NotEmpty { .. } => (StatusCode::CONFLICT, "not_empty"),
+            E::FieldHasValues { .. } => (StatusCode::CONFLICT, "field_has_values"),
+            E::IncompatibleValues { .. } => (StatusCode::CONFLICT, "incompatible_values"),
+            E::InsufficientQuantity { .. } => (StatusCode::CONFLICT, "insufficient_quantity"),
+            E::QuantityOverflow { .. } => (StatusCode::CONFLICT, "quantity_overflow"),
+            E::Database(cause) => return Self::internal(cause),
+            E::Storage(cause) => return Self::internal(cause),
+        };
+        Self::new(status, code, error.to_string())
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let problem = ProblemDetails {
+            problem_type: "about:blank".to_owned(),
+            title: self.status.canonical_reason().unwrap_or("Error").to_owned(),
+            status: self.status.as_u16(),
+            detail: self.detail,
+            code: self.code.to_owned(),
+        };
+        (
+            self.status,
+            [(header::CONTENT_TYPE, PROBLEM_JSON)],
+            Json(problem),
+        )
+            .into_response()
+    }
+}

@@ -1,7 +1,9 @@
-use prince_inventory_core::{EntityType, FieldDraft, FieldKey, FieldType};
-use prince_inventory_server::db;
+use prince_inventory_core::{EntityType, FieldDraft, FieldKey, FieldType, ProblemDetails};
 use prince_inventory_server::service::Service;
+use prince_inventory_server::{build_router, db};
+use reqwest::Response;
 use tempfile::TempDir;
+use tokio::net::TcpListener;
 
 /// A service on a file database; the directory is removed when dropped.
 pub async fn service() -> (Service, TempDir) {
@@ -19,4 +21,29 @@ pub async fn define(service: &Service, entity: EntityType, key: &str, field_type
     let draft = FieldDraft::new(key, field_type);
     let key = FieldKey::parse(key).unwrap();
     service.create_field(entity, &key, &draft).await.unwrap();
+}
+
+/// The API served on a free port over a fresh database, with its base URL ending in `/api/v1`.
+#[allow(dead_code)]
+pub async fn serve() -> (String, Service, TempDir) {
+    let (service, dir) = service().await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}/api/v1", listener.local_addr().unwrap());
+    let router = build_router(service.clone());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    (base, service, dir)
+}
+
+/// Checks that the answer is a problem document with this status and code, and returns it.
+#[allow(dead_code)]
+pub async fn problem(response: Response, status: u16, code: &str) -> ProblemDetails {
+    assert_eq!(response.status(), status);
+    assert_eq!(
+        response.headers()["content-type"],
+        "application/problem+json"
+    );
+    let problem: ProblemDetails = response.json().await.unwrap();
+    assert_eq!((problem.status, problem.code.as_str()), (status, code));
+    assert_eq!(problem.problem_type, "about:blank");
+    problem
 }

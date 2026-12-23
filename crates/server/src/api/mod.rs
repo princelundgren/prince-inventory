@@ -1,0 +1,61 @@
+//! The HTTP API under `/api/v1`.
+
+mod cross_site;
+mod extract;
+mod health;
+mod items;
+mod problem;
+
+use axum::extract::DefaultBodyLimit;
+use axum::http::{HeaderName, StatusCode, header};
+use axum::middleware;
+use axum::{Json, Router};
+use prince_inventory_core::ProblemDetails;
+use utoipa::OpenApi;
+use utoipa::openapi::OpenApi as Document;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
+
+use crate::service::Service;
+
+pub(crate) use problem::ApiError;
+
+const MAX_JSON_BODY_BYTES: usize = 2 * 1024 * 1024;
+
+/// The answer to creating a record: 201 with its path in `Location`.
+type Created<T> = (StatusCode, [(HeaderName, String); 1], Json<T>);
+
+fn created<T>(path: String, record: T) -> Created<T> {
+    (
+        StatusCode::CREATED,
+        [(header::LOCATION, path)],
+        Json(record),
+    )
+}
+
+#[derive(OpenApi)]
+#[openapi(info(title = "Prince Inventory"), components(schemas(ProblemDetails)))]
+struct ApiInfo;
+
+/// Every route with its documentation, so that neither can be added without the other.
+fn documented_routes() -> OpenApiRouter<Service> {
+    let v1 = OpenApiRouter::new()
+        .routes(routes!(health::health))
+        .routes(routes!(items::list_items, items::create_item))
+        .routes(routes!(items::get_item));
+    OpenApiRouter::with_openapi(ApiInfo::openapi()).nest("/api/v1", v1)
+}
+
+pub(crate) fn router(service: Service) -> Router {
+    let (router, _) = documented_routes().split_for_parts();
+    router
+        .method_not_allowed_fallback(async || ApiError::method_not_allowed())
+        .layer(DefaultBodyLimit::max(MAX_JSON_BODY_BYTES))
+        .layer(middleware::from_fn(cross_site::refuse))
+        .with_state(service)
+}
+
+/// The OpenAPI 3.1 description of the API.
+pub fn openapi_document() -> Document {
+    documented_routes().into_openapi()
+}
