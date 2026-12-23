@@ -7,7 +7,10 @@ use axum::http::header::CONTENT_TYPE;
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use common::serve;
 use prince_inventory_client::{ClientError, InventoryClient};
-use prince_inventory_core::{ArchivedFilter, ItemDraft, ItemPatch, PageRequest, TagDraft};
+use prince_inventory_core::{
+    ArchivedFilter, DeleteMode, EntityType, FieldDeleteMode, FieldDraft, FieldKey, FieldPreset,
+    FieldType, ItemDraft, ItemPatch, LocationDraft, LocationPatch, PageRequest, TagDraft,
+};
 use prince_inventory_server::service::Service;
 use tempfile::TempDir;
 use tokio::net::TcpListener;
@@ -90,6 +93,67 @@ async fn tags_are_managed_and_put_on_items() {
     client.delete_tag(tag.id).await.unwrap();
     assert_refused(client.get_tag(tag.id).await, 404, "not_found");
     assert_refused(client.create_tag(&draft(" ")).await, 422, "validation");
+}
+
+#[tokio::test]
+async fn locations_are_managed_and_read_as_a_tree() {
+    let (client, _service, _dir) = client().await;
+    let house = client.create_location(&LocationDraft::new("house")).await;
+    let house = house.unwrap().id;
+    let attic = client.create_location(&LocationDraft::new("attic")).await;
+    let attic = attic.unwrap().id;
+    let mut draft = ItemDraft::new("saw");
+    draft.location_id = Some(attic);
+    let item = client.create_item(&draft).await.unwrap().id;
+
+    let move_in = LocationPatch {
+        parent_id: Some(Some(house)),
+        ..LocationPatch::default()
+    };
+    let moved = client.patch_location(attic, &move_in).await.unwrap();
+
+    assert_eq!(client.get_location(attic).await.unwrap(), moved);
+    let listed = client.list_locations(PageRequest::default()).await.unwrap();
+    assert_eq!(listed.total, 2);
+    let tree = client.location_tree().await.unwrap();
+    assert_eq!(tree[0].children[0].id, attic);
+    let kept = client.delete_location(attic, DeleteMode::RefuseIfNotEmpty);
+    assert_refused(kept.await, 409, "not_empty");
+    let reassigned = client.delete_location(attic, DeleteMode::ReassignTo(house));
+    reassigned.await.unwrap();
+    assert_eq!(
+        client.get_item(item).await.unwrap().location_id,
+        Some(house)
+    );
+    client
+        .delete_location(house, DeleteMode::Unlink)
+        .await
+        .unwrap();
+    assert_eq!(client.get_item(item).await.unwrap().location_id, None);
+}
+
+#[tokio::test]
+async fn fields_and_presets_are_managed() {
+    let (client, _service, _dir) = client().await;
+    let key = FieldKey::parse("size").unwrap();
+    let entity = EntityType::Item;
+    let mut draft = FieldDraft::new("Size", FieldType::Integer);
+    let created = client.create_field(entity, &key, &draft).await.unwrap();
+    assert_eq!(client.get_field(entity, &key).await.unwrap(), created);
+    draft.name = "Length".to_owned();
+
+    let updated = client.update_field(entity, &key, &draft).await.unwrap();
+
+    assert_eq!(client.list_fields(entity).await.unwrap(), [updated]);
+    let mut item = ItemDraft::new("screw");
+    item.extra.insert("size".to_owned(), 3.into());
+    client.create_item(&item).await.unwrap();
+    let kept = client.delete_field(entity, &key, FieldDeleteMode::RefuseIfUsed);
+    assert_refused(kept.await, 409, "field_has_values");
+    let discarded = client.delete_field(entity, &key, FieldDeleteMode::DiscardValues);
+    assert_eq!(discarded.await.unwrap(), 1);
+    let added = client.apply_field_preset(FieldPreset::Consumables).await;
+    assert_eq!(client.list_fields(entity).await.unwrap(), added.unwrap());
 }
 
 /// A client of a server that gives every request the same answer.
