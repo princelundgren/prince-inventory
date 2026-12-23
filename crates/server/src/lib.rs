@@ -6,6 +6,7 @@ pub mod service;
 pub mod web;
 
 use axum::Router;
+use axum::middleware;
 use tower_http::trace::TraceLayer;
 
 pub use api::openapi_document;
@@ -20,5 +21,8 @@ pub fn build_router(service: Service) -> Router {
     #[cfg(not(feature = "embed-web"))]
     let router = router.fallback(async || api::ApiError::unknown_path());
 
-    router.layer(TraceLayer::new_for_http())
+    // Layers wrap only the routes and fallbacks added before them.
+    router
+        .layer(middleware::from_fn(api::unread_bodies))
+        .layer(TraceLayer::new_for_http())
 }

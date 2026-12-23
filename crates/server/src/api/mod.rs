@@ -2,6 +2,7 @@
 
 mod attachments;
 mod cross_site;
+mod drain;
 mod extract;
 mod fields;
 mod health;
@@ -23,6 +24,7 @@ use utoipa_axum::routes;
 
 use crate::service::Service;
 
+pub(crate) use drain::unread_bodies;
 pub(crate) use problem::ApiError;
 
 const MAX_JSON_BODY_BYTES: usize = 2 * 1024 * 1024;

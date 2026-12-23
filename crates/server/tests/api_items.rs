@@ -163,6 +163,32 @@ async fn a_failing_database_is_a_500_that_does_not_say_why() {
 }
 
 #[tokio::test]
+async fn a_client_still_sending_a_refused_write_gets_the_refusal() {
+    let (base, _service, _dir) = serve().await;
+    let http = Client::new();
+
+    // A reset in place of the answer is a race, so one try proves little.
+    for _ in 0..20 {
+        let refused = http
+            .post(format!("{base}/items"))
+            .header("sec-fetch-site", "cross-site")
+            .body(vec![b' '; 8 * 1024 * 1024]);
+        problem(refused.send().await.unwrap(), 403, "cross_site_request").await;
+        // No route takes this one, so it is a fallback that leaves the body unread.
+        let lost = http
+            .post(format!("{base}/nothing"))
+            .body(vec![b' '; 8 * 1024 * 1024]);
+        problem(lost.send().await.unwrap(), 404, "not_found").await;
+        // Expecting anything but `100-continue`, a client sends its body right away.
+        let expecting = http
+            .post(format!("{base}/nothing"))
+            .header(header::EXPECT, "anything")
+            .body(vec![b' '; 8 * 1024 * 1024]);
+        problem(expecting.send().await.unwrap(), 404, "not_found").await;
+    }
+}
+
+#[tokio::test]
 async fn a_write_a_browser_sends_for_another_site_is_refused() {
     let (base, _service, _dir) = serve().await;
     let own = base.strip_suffix("/api/v1").unwrap().to_owned();
