@@ -1,7 +1,7 @@
 mod common;
 
 use common::service;
-use prince_inventory_core::{LocationDraft, LocationId};
+use prince_inventory_core::{DeleteMode, ItemDraft, ItemId, LocationDraft, LocationId};
 use prince_inventory_server::service::{Entity, Service, ServiceError};
 
 async fn add(service: &Service, name: &str, parent: Option<LocationId>) -> LocationId {
@@ -10,12 +10,22 @@ async fn add(service: &Service, name: &str, parent: Option<LocationId>) -> Locat
     service.create_location(&draft).await.unwrap().id
 }
 
+async fn put(service: &Service, location: LocationId) -> ItemId {
+    let mut draft = ItemDraft::new("thing");
+    draft.location_id = Some(location);
+    service.create_item(&draft).await.unwrap().id
+}
+
 async fn parent_of(service: &Service, id: LocationId) -> Option<LocationId> {
     service.get_location(id).await.unwrap().parent_id
 }
 
+async fn location_of(service: &Service, id: ItemId) -> Option<LocationId> {
+    service.get_item(id).await.unwrap().location_id
+}
+
 #[tokio::test]
-async fn location_create_read_update() {
+async fn location_create_read_update_delete() {
     let (service, _dir) = service().await;
     let house = add(&service, "House", None).await;
     let id = add(&service, "Shed", None).await;
@@ -30,8 +40,12 @@ async fn location_create_read_update() {
     assert_eq!(updated.description, "cold");
     assert_eq!(service.get_location(id).await.unwrap(), updated);
     assert_eq!(service.list_locations().await.unwrap().len(), 2);
+    service
+        .delete_location(id, DeleteMode::RefuseIfNotEmpty)
+        .await
+        .unwrap();
     assert!(matches!(
-        service.get_location(LocationId(99)).await,
+        service.get_location(id).await,
         Err(ServiceError::NotFound {
             entity: Entity::Location,
             ..
@@ -51,6 +65,12 @@ async fn location_operations_report_missing_records() {
     for result in [
         service.update_location(missing, &draft).await.map(drop),
         service.update_location(existing, &orphan).await.map(drop),
+        service
+            .delete_location(missing, DeleteMode::RefuseIfNotEmpty)
+            .await,
+        service
+            .delete_location(existing, DeleteMode::ReassignTo(missing))
+            .await,
     ] {
         assert!(matches!(
             result,
@@ -95,6 +115,97 @@ async fn a_location_cannot_be_created_as_its_own_parent() {
     assert_eq!(service.list_locations().await.unwrap().len(), 1);
 }
 
+#[tokio::test]
+async fn deleting_a_non_empty_location_reports_direct_contents() {
+    let (service, _dir) = service().await;
+    let shelf = add(&service, "shelf", None).await;
+    let boxed = add(&service, "box", Some(shelf)).await;
+    add(&service, "tin", Some(boxed)).await;
+    put(&service, shelf).await;
+    let archived = put(&service, shelf).await;
+    put(&service, boxed).await;
+    let mut draft = ItemDraft::new("old");
+    draft.location_id = Some(shelf);
+    draft.archived = true;
+    service.update_item(archived, &draft).await.unwrap();
+
+    let refused = service
+        .delete_location(shelf, DeleteMode::RefuseIfNotEmpty)
+        .await;
+
+    assert!(matches!(
+        refused,
+        Err(ServiceError::NotEmpty {
+            items: 2,
+            children: 1
+        })
+    ));
+    assert_eq!(location_of(&service, archived).await, Some(shelf));
+}
+
+#[tokio::test]
+async fn reassigning_moves_items_and_direct_children() {
+    let (service, _dir) = service().await;
+    let old = add(&service, "old", None).await;
+    let child = add(&service, "child", Some(old)).await;
+    let grandchild = add(&service, "grandchild", Some(child)).await;
+    let new = add(&service, "new", None).await;
+    let item = put(&service, old).await;
+
+    service
+        .delete_location(old, DeleteMode::ReassignTo(new))
+        .await
+        .unwrap();
+
+    assert_eq!(location_of(&service, item).await, Some(new));
+    assert_eq!(parent_of(&service, child).await, Some(new));
+    assert_eq!(parent_of(&service, grandchild).await, Some(child));
+    assert_eq!(service.list_locations().await.unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn reassigning_into_the_deleted_subtree_changes_nothing() {
+    let (service, _dir) = service().await;
+    let old = add(&service, "old", None).await;
+    let child = add(&service, "child", Some(old)).await;
+    let grandchild = add(&service, "grandchild", Some(child)).await;
+    let item = put(&service, old).await;
+
+    for target in [old, child, grandchild] {
+        assert!(matches!(
+            service
+                .delete_location(old, DeleteMode::ReassignTo(target))
+                .await,
+            Err(ServiceError::Cycle { .. })
+        ));
+    }
+    assert!(matches!(
+        service
+            .delete_location(old, DeleteMode::ReassignTo(LocationId(99)))
+            .await,
+        Err(ServiceError::NotFound { id: 99, .. })
+    ));
+    assert_eq!(location_of(&service, item).await, Some(old));
+    assert_eq!(parent_of(&service, child).await, Some(old));
+}
+
+#[tokio::test]
+async fn unlinking_unassigns_items_and_lifts_children() {
+    let (service, _dir) = service().await;
+    let top = add(&service, "top", None).await;
+    let middle = add(&service, "middle", Some(top)).await;
+    let child = add(&service, "child", Some(middle)).await;
+    let item = put(&service, middle).await;
+
+    service
+        .delete_location(middle, DeleteMode::Unlink)
+        .await
+        .unwrap();
+
+    assert_eq!(location_of(&service, item).await, None);
+    assert_eq!(parent_of(&service, child).await, Some(top));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn opposite_moves_at_once_never_create_a_cycle() {
     let (service, _dir) = service().await;
@@ -119,5 +230,26 @@ async fn opposite_moves_at_once_never_create_a_cycle() {
             ),
             "{results:?}"
         );
+    }
+}
+
+#[tokio::test]
+async fn either_items_or_children_alone_block_a_delete() {
+    let (service, _dir) = service().await;
+    let drawer = add(&service, "drawer", None).await;
+    put(&service, drawer).await;
+    let cabinet = add(&service, "cabinet", None).await;
+    add(&service, "tray", Some(cabinet)).await;
+
+    for (location, expected) in [(drawer, (1, 0)), (cabinet, (0, 1))] {
+        match service
+            .delete_location(location, DeleteMode::RefuseIfNotEmpty)
+            .await
+        {
+            Err(ServiceError::NotEmpty { items, children }) => {
+                assert_eq!((items, children), expected);
+            }
+            other => panic!("unexpected result: {other:?}"),
+        }
     }
 }

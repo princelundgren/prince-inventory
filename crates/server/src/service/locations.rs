@@ -1,4 +1,4 @@
-use prince_inventory_core::{Location, LocationDraft, LocationId, validate_name};
+use prince_inventory_core::{DeleteMode, Location, LocationDraft, LocationId, validate_name};
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
 use sqlx::types::Json;
@@ -81,6 +81,29 @@ impl Service {
         tx.commit().await?;
         Ok(location)
     }
+
+    /// Deletes one location; `mode` says what happens to its contents. Items are never deleted.
+    pub async fn delete_location(&self, id: LocationId, mode: DeleteMode) -> ServiceResult<()> {
+        let mut tx = self.begin_write().await?;
+        let location = fetch_location(&mut tx, id).await?;
+        match mode {
+            DeleteMode::RefuseIfNotEmpty => refuse_contents(&mut tx, id).await?,
+            DeleteMode::ReassignTo(target) => {
+                require(&mut tx, Entity::Location, target.0).await?;
+                refuse_cycle(&mut tx, id, target).await?;
+                move_contents(&mut tx, id, Some(target), Some(target)).await?;
+            }
+            DeleteMode::Unlink => {
+                move_contents(&mut tx, id, None, location.parent_id).await?;
+            }
+        }
+        sqlx::query("DELETE FROM locations WHERE id = ?")
+            .bind(id.0)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
 }
 
 async fn fetch_location(conn: &mut SqliteConnection, id: LocationId) -> ServiceResult<Location> {
@@ -114,6 +137,46 @@ async fn refuse_cycle(
         Some(_) => Err(ServiceError::Cycle { location, parent }),
         None => Ok(()),
     }
+}
+
+async fn refuse_contents(conn: &mut SqliteConnection, id: LocationId) -> ServiceResult<()> {
+    let row = sqlx::query(
+        "SELECT (SELECT COUNT(*) FROM items WHERE location_id = ?1) AS items, \
+         (SELECT COUNT(*) FROM locations WHERE parent_id = ?1) AS children",
+    )
+    .bind(id.0)
+    .fetch_one(conn)
+    .await?;
+    let (items, children) = (row.try_get("items")?, row.try_get("children")?);
+    if items > 0 || children > 0 {
+        return Err(ServiceError::NotEmpty { items, children });
+    }
+    Ok(())
+}
+
+async fn move_contents(
+    conn: &mut SqliteConnection,
+    from: LocationId,
+    items_to: Option<LocationId>,
+    children_to: Option<LocationId>,
+) -> ServiceResult<()> {
+    sqlx::query(
+        "UPDATE items SET location_id = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') \
+         WHERE location_id = ?",
+    )
+    .bind(items_to.map(|id| id.0))
+    .bind(from.0)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query(
+        "UPDATE locations SET parent_id = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') \
+         WHERE parent_id = ?",
+    )
+    .bind(children_to.map(|id| id.0))
+    .bind(from.0)
+    .execute(conn)
+    .await?;
+    Ok(())
 }
 
 fn location_from_row(row: &SqliteRow) -> Result<Location, sqlx::Error> {

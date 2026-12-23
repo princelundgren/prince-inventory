@@ -43,6 +43,8 @@ pub enum ServiceError {
         location: LocationId,
         parent: LocationId,
     },
+    #[error("location is not empty: {items} items, {children} child locations")]
+    NotEmpty { items: i64, children: i64 },
     #[error("cannot adjust quantity {available} by {delta}: not enough in stock")]
     InsufficientQuantity { available: i64, delta: i64 },
     #[error("cannot adjust quantity {available} by {delta}: the result is too large")]
