@@ -46,6 +46,14 @@ impl ApiError {
         )
     }
 
+    pub(super) fn cross_site() -> Self {
+        Self::new(
+            StatusCode::FORBIDDEN,
+            "cross_site_request",
+            "a browser may only change things from the pages of this server",
+        )
+    }
+
     /// A request an extractor refused.
     pub(super) fn rejected(status: StatusCode, detail: String) -> Self {
         let code = match status {

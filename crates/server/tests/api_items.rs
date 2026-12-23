@@ -118,3 +118,43 @@ async fn a_failing_database_is_a_500_that_does_not_say_why() {
     let problem = problem(response, 500, "internal").await;
     assert_eq!(problem.detail, "internal server error");
 }
+
+#[tokio::test]
+async fn a_write_a_browser_sends_for_another_site_is_refused() {
+    let (base, _service, _dir) = serve().await;
+    let own = base.strip_suffix("/api/v1").unwrap().to_owned();
+    let http = Client::new();
+    let post = |headers: &[(&str, &str)]| {
+        let mut request = http
+            .post(format!("{base}/items"))
+            .json(&json!({"name": "x"}));
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        request.send()
+    };
+    let elsewhere = "http://elsewhere.example";
+
+    for refused in [
+        &[("sec-fetch-site", "cross-site")][..],
+        &[("sec-fetch-site", "same-site")],
+        &[("origin", elsewhere)],
+        &[("origin", "null")],
+    ] {
+        let response = post(refused).await.unwrap();
+        problem(response, 403, "cross_site_request").await;
+    }
+    for allowed in [
+        &[][..],
+        &[("sec-fetch-site", "same-origin")],
+        &[("sec-fetch-site", "none")],
+        &[("origin", own.as_str())],
+        // A proxy may rewrite `Host`, so the browser's own verdict counts first.
+        &[("sec-fetch-site", "same-origin"), ("origin", elsewhere)],
+    ] {
+        assert_eq!(post(allowed).await.unwrap().status(), 201, "{allowed:?}");
+    }
+    let read = http.get(format!("{base}/items"));
+    let read = read.header("sec-fetch-site", "cross-site").send().await;
+    assert_eq!(read.unwrap().json::<Page<Item>>().await.unwrap().total, 5);
+}

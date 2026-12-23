@@ -1,5 +1,6 @@
 //! The HTTP API under `/api/v1`.
 
+mod cross_site;
 mod extract;
 mod health;
 mod items;
@@ -7,6 +8,7 @@ mod problem;
 
 use axum::extract::DefaultBodyLimit;
 use axum::http::{HeaderName, StatusCode, header};
+use axum::middleware;
 use axum::{Json, Router};
 use prince_inventory_core::ProblemDetails;
 use utoipa::OpenApi;
@@ -49,6 +51,7 @@ pub(crate) fn router(service: Service) -> Router {
     router
         .method_not_allowed_fallback(async || ApiError::method_not_allowed())
         .layer(DefaultBodyLimit::max(MAX_JSON_BODY_BYTES))
+        .layer(middleware::from_fn(cross_site::refuse))
         .with_state(service)
 }
 
