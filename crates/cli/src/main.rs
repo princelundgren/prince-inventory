@@ -1,3 +1,5 @@
+mod output;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -47,7 +49,7 @@ async fn main() -> ExitCode {
     let token = match load_token(cli.token_file.as_deref()) {
         Ok(token) => token,
         Err(msg) => {
-            eprintln!("error: {msg}");
+            eprintln!("error: {}", output::escape_line(&msg));
             return ExitCode::from(EXIT_USAGE);
         }
     };
@@ -55,7 +57,7 @@ async fn main() -> ExitCode {
     match run(cli, token).await {
         Ok(()) => ExitCode::SUCCESS,
         Err((code, msg)) => {
-            eprintln!("error: {msg}");
+            eprintln!("error: {}", output::escape_line(&msg));
             ExitCode::from(code)
         }
     }
@@ -133,11 +135,13 @@ async fn run(cli: Cli, token: Option<String>) -> Result<(), (u8, String)> {
                 .await
                 .map_err(|err| (exit_code_for(&err), err.to_string()))?;
             if cli.json {
-                let encoded = serde_json::to_string_pretty(&health)
-                    .map_err(|err| (EXIT_ERROR, err.to_string()))?;
-                println!("{encoded}");
+                println!("{}", output::json_text(&health));
             } else {
-                println!("{} (v{})", health.status, health.version);
+                println!(
+                    "{} (v{})",
+                    output::escape_line(&health.status),
+                    output::escape_line(&health.version)
+                );
             }
         }
     }
