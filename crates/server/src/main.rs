@@ -6,7 +6,8 @@ use clap::{Parser, Subcommand};
 use prince_inventory_server::service::{self, Service};
 use prince_inventory_server::sign_in::new_setup_token;
 use prince_inventory_server::{
-    DEFAULT_MAX_UPLOAD_BYTES, PublicUrl, ServerOptions, build_router, db, openapi_document,
+    ConnectionLimits, DEFAULT_MAX_UPLOAD_BYTES, PublicUrl, ServerOptions, build_router, db,
+    openapi_document, serve,
 };
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
@@ -117,9 +118,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         setup_token,
         public_urls: args.public_urls,
     };
-    axum::serve(listener, build_router(service, options))
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+    let router = build_router(service, options);
+    let limits = ConnectionLimits::default();
+    serve(listener, router, limits, shutdown_signal()).await;
     pool.close().await;
 
     Ok(())

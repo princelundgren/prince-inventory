@@ -25,6 +25,8 @@ futures-util = "0.3.31"
 getrandom = { version = "0.4.4", features = ["std"] }
 http-body = "1.1.0"
 http-body-util = "0.1.5"
+hyper = { version = "1.13.1", features = ["http1", "server"] }
+hyper-util = { version = "0.1.22", features = ["http1", "server-graceful", "service", "tokio"] }
 jiff = { version = "1.1.1", default-features = false }
 mime_guess = "2.0.5"
 password-auth = "2.0.0"
@@ -39,6 +41,7 @@ sqlx = { version = "0.9.1", default-features = false, features = ["json", "macro
 tempfile = "3.27.0"
 thiserror = "2.0.21"
 tokio = { version = "1.55.0", features = ["macros", "net", "rt-multi-thread", "signal"] }
+tokio-io-timeout = "1.2.1"
 tokio-util = { version = "0.7.20", features = ["io"] }
 tower = "0.5.3"
 tower-http = { version = "0.7.1", features = ["set-header", "trace"] }

@@ -104,7 +104,13 @@ One admin password signs in browsers; API keys sign in `pinv` and automation.
 - **Files**: The database is created with mode `0600` before SQLite opens it, which gives `-wal` and `-shm` the same. The modes of existing files are corrected at startup, and the server does not start if that fails. A restored database brings back the password, sessions and keys it held, so reset the password and check the keys after restoring one.
 - **OpenAPI**: The document describes both ways to sign in and, for each operation, the scope it needs.
 
-Listening beyond `127.0.0.1` also needs limits on stalled connections (#38), so the default bind stays.
+## Connections
+
+The server accepts connections itself, on `hyper`, because `axum::serve` cannot set a time limit for request headers. It speaks HTTP/1.1 without TLS, so it listens on `127.0.0.1` unless told otherwise.
+
+- **Headers**: A connection is closed when the head of a request has not arrived within 30 seconds, counted from opening it or from the end of the request before.
+- **Responses**: A connection is closed when the system takes nothing more of a response for 2 minutes. It takes more only once the client has made room for a good part of the send buffer, so a client reading a few kilobytes a second can be cut off too. The limit is on writes to the socket, since a limit on the response body does not run while the socket is full.
+- **Number**: At most 256 are open; the next ones wait to be accepted. That assumes the process may open 1024 files, which is more than macOS allows by default. Someone who keeps opening connections can therefore keep others waiting. That is accepted, for the same reason as with wrong passwords: behind a proxy all clients share one address.
 
 ## Milestones
 
