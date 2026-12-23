@@ -52,9 +52,9 @@ web/             React 19, TypeScript, Vite, pnpm, React Router, TanStack Query,
 
 ## Data Model and Storage
 
-SQLite runs with `WAL` journal mode, `foreign_keys = ON`, and a connection `busy_timeout`. Planned core tables (implemented in M1–M2):
+SQLite runs with `WAL` journal mode, `foreign_keys = ON`, and a connection `busy_timeout`. Item, location, tag and attachment IDs are integers, never reused. Core tables:
 
-- **`items`**: `id`, `name`, `description`, `quantity` (default `1`; integer vs decimal precision finalized in M1 migration), `location_id`, `extra` JSON, `archived`, timestamps (one row per item record).
+- **`items`**: `id`, `name`, `description`, `quantity` (a whole number, never negative, default `1`), `location_id`, `extra` JSON, `archived`, timestamps (one row per item record).
 - **`locations`**: `id`, `name`, nested `parent_id` tree, `description`, `extra` JSON, timestamps. Guards reject parent-child cycles and refuse deleting non-empty locations unless reassigned or forced (forced delete unassigns items by setting `location_id = NULL` and reparents direct child locations to the deleted location's `parent_id`, never cascading item deletes).
 - **`tags` / `item_tags`**: Flat many-to-many tagging.
 - **`attachments`**: `id`, `entity_type` (`item` | `location`), `entity_id`, `filename`, `mime_type`, `sha256`, `size_bytes`. Blobs are stored deduplicated on disk by SHA-256 digest with path-traversal checks; unlinking a blob requires confirming zero remaining rows reference that `sha256`, and item/location deletes explicitly clean up polymorphic attachment rows in the service layer (since SQLite `FOREIGN KEY` constraints cannot enforce polymorphic targets).
