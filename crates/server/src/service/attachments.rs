@@ -8,6 +8,7 @@ use prince_inventory_core::{
 };
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
+use tokio::io::AsyncReadExt;
 
 use super::{Entity, Service, ServiceError, ServiceResult, require};
 use crate::blob::with_digest;
@@ -31,6 +32,20 @@ impl Service {
         mime_type: &str,
         bytes: Vec<u8>,
     ) -> ServiceResult<Attachment> {
+        self.attach_holding(target, filename, mime_type, bytes, ())
+            .await
+    }
+
+    /// As [`Service::attach`], dropping `hold` only once `bytes` are dropped, which can be after
+    /// the caller has stopped waiting.
+    pub(crate) async fn attach_holding(
+        &self,
+        target: AttachmentTarget,
+        filename: &str,
+        mime_type: &str,
+        bytes: Vec<u8>,
+        hold: impl Send + 'static,
+    ) -> ServiceResult<Attachment> {
         let filename = Filename::parse(filename)?;
         let mime_type = MimeType::parse(mime_type)?;
         let service = self.clone();
@@ -48,6 +63,8 @@ impl Service {
             if attached.is_err() {
                 service.release_blobs(vec![digest]).await;
             }
+            // `put` has consumed the bytes by now.
+            drop(hold);
             attached
         })
         .await
@@ -97,14 +114,26 @@ impl Service {
 
     /// The content of one attachment.
     pub async fn read_attachment(&self, id: AttachmentId) -> ServiceResult<Vec<u8>> {
+        let (_, mut file) = self.open_attachment(id).await?;
+        let mut content = Vec::new();
+        file.read_to_end(&mut content).await?;
+        Ok(content)
+    }
+
+    /// One attachment with its file opened for reading, so deleting it meanwhile doesn't cut the
+    /// read short.
+    pub async fn open_attachment(
+        &self,
+        id: AttachmentId,
+    ) -> ServiceResult<(Attachment, tokio::fs::File)> {
         let attachment = self.get_attachment(id).await?;
-        match self.blobs.read(&attachment.sha256).await {
+        match self.blobs.open_blob(&attachment.sha256).await {
             Err(err) if err.kind() == ErrorKind::NotFound => {
                 // Deleted since the first look: report that, not a storage failure.
                 self.get_attachment(id).await?;
                 Err(err.into())
             }
-            content => Ok(content?),
+            file => Ok((attachment, file?)),
         }
     }
 

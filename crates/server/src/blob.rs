@@ -59,9 +59,8 @@ impl BlobStore {
         blocking(move || write_atomically(&root, &path, &bytes)).await
     }
 
-    pub(crate) async fn read(&self, digest: &Sha256Digest) -> io::Result<Vec<u8>> {
-        let path = self.path(digest);
-        blocking(move || std::fs::read(path)).await
+    pub(crate) async fn open_blob(&self, digest: &Sha256Digest) -> io::Result<tokio::fs::File> {
+        tokio::fs::File::open(self.path(digest)).await
     }
 
     /// Succeeds if the blob is already gone.

@@ -6,6 +6,7 @@ use common::{problem, serve, serve_with_upload_limit};
 use prince_inventory_core::{
     Attachment, AttachmentTarget, ItemDraft, LocationDraft, Page, PageRequest,
 };
+use prince_inventory_server::service::Service;
 use reqwest::{Client, header};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
@@ -223,4 +224,109 @@ async fn an_attachment_list_takes_a_page_and_nothing_else() {
     assert_eq!((page.total, page.items.len()), (2, 1));
     problem(get("?extra=1").await.unwrap(), 400, "invalid_request").await;
     problem(get("?limit=0").await.unwrap(), 422, "validation").await;
+}
+
+/// The `Content-Type` and `Content-Disposition` of downloading a file stored with these.
+async fn served_as(base: &str, service: &Service, name: &str, mime_type: &str) -> (String, String) {
+    let item = service
+        .create_item(&ItemDraft::new("drill"))
+        .await
+        .unwrap()
+        .id;
+    let target = AttachmentTarget::Item(item);
+    let stored = service
+        .attach(target, name, mime_type, b"abc".to_vec())
+        .await;
+    let url = format!("{base}/attachments/{}/content", stored.unwrap().id.0);
+    let response = Client::new().get(url).send().await.unwrap();
+
+    assert_eq!(response.status(), 200);
+    assert_eq!(
+        response.headers()[header::X_CONTENT_TYPE_OPTIONS],
+        "nosniff"
+    );
+    let header = |name| response.headers()[name].to_str().unwrap().to_owned();
+    let served = (
+        header(header::CONTENT_TYPE),
+        header(header::CONTENT_DISPOSITION),
+    );
+    assert_eq!(response.bytes().await.unwrap(), "abc");
+    served
+}
+
+#[tokio::test]
+async fn only_safe_images_are_shown_inline() {
+    let (base, service, _dir) = serve().await;
+
+    for (mime_type, sent_as) in [
+        ("image/png", "image/png"),
+        ("image/jpeg", "image/jpeg"),
+        ("image/gif", "image/gif"),
+        ("image/webp", "image/webp"),
+        ("image/avif", "image/avif"),
+        // A browser reads the last type of a comma-separated list, so no parameter is passed on.
+        ("IMAGE/PNG ; a=b, text/html", "image/png"),
+    ] {
+        let (content_type, disposition) = served_as(&base, &service, "a", mime_type).await;
+        assert_eq!(content_type, sent_as, "{mime_type}");
+        assert!(disposition.starts_with("inline; "), "{mime_type}");
+    }
+    for mime_type in [
+        "text/html",
+        "TEXT/HTML; charset=utf-8",
+        "image/svg+xml",
+        "Image/SVG+XML;charset=utf-8",
+        "text/html;image/png",
+        "application/octet-stream",
+        "text/plain",
+    ] {
+        let (content_type, disposition) = served_as(&base, &service, "a", mime_type).await;
+        assert_eq!(content_type, "application/octet-stream", "{mime_type}");
+        assert!(disposition.starts_with("attachment; "), "{mime_type}");
+    }
+}
+
+#[tokio::test]
+async fn a_file_name_cannot_break_out_of_the_disposition_header() {
+    let (base, service, _dir) = serve().await;
+
+    for (name, ascii, encoded) in [
+        ("plain-1.txt", "plain-1.txt", "plain-1.txt"),
+        (r#"a"; x="b"#, "a_; x=_b", "a%22%3B%20x%3D%22b"),
+        ("100%.txt", "100_.txt", "100%25.txt"),
+        (
+            "kvitto å€.pdf",
+            "kvitto __.pdf",
+            "kvitto%20%C3%A5%E2%82%AC.pdf",
+        ),
+        ("a\u{2028}b'c*", "a_b'c*", "a%E2%80%A8b%27c%2A"),
+    ] {
+        let (_, disposition) = served_as(&base, &service, name, "text/plain").await;
+        let expected = format!("attachment; filename=\"{ascii}\"; filename*=UTF-8''{encoded}");
+        assert_eq!(disposition, expected);
+    }
+}
+
+#[tokio::test]
+async fn a_large_file_comes_back_whole_and_a_missing_one_is_a_404() {
+    let (base, service, _dir) = serve().await;
+    let item = service
+        .create_item(&ItemDraft::new("drill"))
+        .await
+        .unwrap()
+        .id;
+    let content: Vec<u8> = (0..3_000_000u32).map(|i| i as u8).collect();
+    let target = AttachmentTarget::Item(item);
+    let stored = service
+        .attach(target, "a", "video/mp4", content.clone())
+        .await;
+    let http = Client::new();
+    let url = format!("{base}/attachments/{}/content", stored.unwrap().id.0);
+
+    let response = http.get(url).send().await.unwrap();
+
+    assert_eq!(response.content_length(), Some(content.len() as u64));
+    assert!(response.bytes().await.unwrap() == content);
+    let missing = http.get(format!("{base}/attachments/9/content")).send();
+    problem(missing.await.unwrap(), 404, "not_found").await;
 }
