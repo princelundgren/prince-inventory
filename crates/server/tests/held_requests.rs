@@ -75,3 +75,18 @@ async fn an_upload_whose_session_was_reset_while_held_open_stores_nothing() {
     let stored = service.list_attachments(target, Default::default()).await;
     assert_eq!(stored.unwrap().total, 0);
 }
+
+#[tokio::test]
+async fn a_key_requested_with_a_session_that_ended_is_not_created() {
+    let (base, service, dir) = serve().await;
+    let headers = session(&service).await + "Content-Type: application/json\r\n";
+    let body = r#"{"name":"intruder","scope":"manage"}"#;
+    let held = HeldRequest::open(&base, "POST", "api-keys", &headers, body).await;
+
+    reset(&dir).await;
+
+    assert_eq!(held.send_body().await, UNAUTHENTICATED);
+    let keys = service.list_api_keys().await.unwrap();
+    let names: Vec<&str> = keys.iter().map(|key| key.name.as_str()).collect();
+    assert_eq!(names, ["test suite"]);
+}
