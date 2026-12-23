@@ -2,6 +2,7 @@
 
 mod cross_site;
 mod extract;
+mod fields;
 mod health;
 mod items;
 mod locations;
@@ -59,6 +60,13 @@ fn documented_routes() -> OpenApiRouter<Service> {
             locations::get_location,
             locations::patch_location,
             locations::delete_location
+        ))
+        .routes(routes!(fields::list_fields))
+        .routes(routes!(
+            fields::get_field,
+            fields::create_field,
+            fields::update_field,
+            fields::delete_field
         ))
         .routes(routes!(tags::list_tags, tags::create_tag))
         .routes(routes!(tags::get_tag, tags::rename_tag, tags::delete_tag))
