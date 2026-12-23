@@ -1,0 +1,126 @@
+use prince_inventory_core::{ItemId, Tag, TagId, validate_name};
+use sqlx::Row;
+use sqlx::sqlite::SqliteRow;
+
+use super::{Entity, Service, ServiceError, ServiceResult, require};
+
+impl Service {
+    /// Fails with a conflict if the name is taken in any letter case.
+    pub async fn create_tag(&self, name: &str) -> ServiceResult<Tag> {
+        let name = validate_name(name)?;
+        let id = sqlx::query("INSERT INTO tags (name, name_key) VALUES (?, ?)")
+            .bind(&name)
+            .bind(name.to_lowercase())
+            .execute(&self.pool)
+            .await
+            .map_err(|err| taken_name(err, &name))?
+            .last_insert_rowid();
+        Ok(Tag {
+            id: TagId(id),
+            name,
+        })
+    }
+
+    pub async fn get_tag(&self, id: TagId) -> ServiceResult<Tag> {
+        let row = sqlx::query("SELECT id, name FROM tags WHERE id = ?")
+            .bind(id.0)
+            .fetch_optional(&self.pool)
+            .await?
+            .ok_or(ServiceError::not_found(Entity::Tag, id.0))?;
+        Ok(tag_from_row(&row)?)
+    }
+
+    /// All tags, ordered by name ignoring case.
+    pub async fn list_tags(&self) -> ServiceResult<Vec<Tag>> {
+        let rows = sqlx::query("SELECT id, name FROM tags ORDER BY name_key")
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(rows.iter().map(tag_from_row).collect::<Result<_, _>>()?)
+    }
+
+    pub async fn rename_tag(&self, id: TagId, name: &str) -> ServiceResult<Tag> {
+        let name = validate_name(name)?;
+        let updated = sqlx::query("UPDATE tags SET name = ?, name_key = ? WHERE id = ?")
+            .bind(&name)
+            .bind(name.to_lowercase())
+            .bind(id.0)
+            .execute(&self.pool)
+            .await
+            .map_err(|err| taken_name(err, &name))?;
+        if updated.rows_affected() == 0 {
+            return Err(ServiceError::not_found(Entity::Tag, id.0));
+        }
+        Ok(Tag { id, name })
+    }
+
+    /// Deletes the tag and removes it from every item.
+    pub async fn delete_tag(&self, id: TagId) -> ServiceResult<()> {
+        let deleted = sqlx::query("DELETE FROM tags WHERE id = ?")
+            .bind(id.0)
+            .execute(&self.pool)
+            .await?;
+        if deleted.rows_affected() == 0 {
+            return Err(ServiceError::not_found(Entity::Tag, id.0));
+        }
+        Ok(())
+    }
+
+    /// Does nothing if the item already has the tag.
+    pub async fn add_item_tag(&self, item: ItemId, tag: TagId) -> ServiceResult<()> {
+        let mut tx = self.begin_write().await?;
+        require(&mut tx, Entity::Item, item.0).await?;
+        require(&mut tx, Entity::Tag, tag.0).await?;
+        sqlx::query("INSERT INTO item_tags (item_id, tag_id) VALUES (?, ?) ON CONFLICT DO NOTHING")
+            .bind(item.0)
+            .bind(tag.0)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Does nothing if the item does not have the tag.
+    pub async fn remove_item_tag(&self, item: ItemId, tag: TagId) -> ServiceResult<()> {
+        let mut tx = self.begin_write().await?;
+        require(&mut tx, Entity::Item, item.0).await?;
+        require(&mut tx, Entity::Tag, tag.0).await?;
+        sqlx::query("DELETE FROM item_tags WHERE item_id = ? AND tag_id = ?")
+            .bind(item.0)
+            .bind(tag.0)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// The tags of one item, ordered by name ignoring case.
+    pub async fn item_tags(&self, item: ItemId) -> ServiceResult<Vec<Tag>> {
+        // One snapshot for both reads, so a deleted item can't look like an untagged one.
+        let mut tx = self.pool.begin().await?;
+        require(&mut tx, Entity::Item, item.0).await?;
+        let rows = sqlx::query(
+            "SELECT t.id, t.name FROM tags t JOIN item_tags it ON it.tag_id = t.id \
+             WHERE it.item_id = ? ORDER BY t.name_key",
+        )
+        .bind(item.0)
+        .fetch_all(&mut *tx)
+        .await?;
+        Ok(rows.iter().map(tag_from_row).collect::<Result<_, _>>()?)
+    }
+}
+
+fn taken_name(err: sqlx::Error, name: &str) -> ServiceError {
+    match &err {
+        sqlx::Error::Database(db) if db.is_unique_violation() => {
+            ServiceError::Conflict(format!("a tag named '{name}' already exists"))
+        }
+        _ => err.into(),
+    }
+}
+
+fn tag_from_row(row: &SqliteRow) -> Result<Tag, sqlx::Error> {
+    Ok(Tag {
+        id: TagId(row.try_get("id")?),
+        name: row.try_get("name")?,
+    })
+}

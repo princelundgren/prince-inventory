@@ -1,0 +1,192 @@
+use prince_inventory_core::{DeleteMode, Location, LocationDraft, LocationId, validate_name};
+use sqlx::Row;
+use sqlx::sqlite::{SqliteConnection, SqliteRow};
+use sqlx::types::Json;
+
+use super::{Entity, Service, ServiceError, ServiceResult, require};
+
+macro_rules! select_locations {
+    ($tail:literal) => {
+        concat!(
+            "SELECT id, name, parent_id, description, extra, created_at, updated_at ",
+            "FROM locations ",
+            $tail
+        )
+    };
+}
+
+impl Service {
+    pub async fn create_location(&self, draft: &LocationDraft) -> ServiceResult<Location> {
+        let name = validate_name(&draft.name)?;
+        let mut tx = self.begin_write().await?;
+        // The foreign key alone would accept a row naming its own not-yet-assigned id.
+        if let Some(parent) = draft.parent_id {
+            require(&mut tx, Entity::Location, parent.0).await?;
+        }
+        let id = sqlx::query(
+            "INSERT INTO locations (name, parent_id, description, extra) VALUES (?, ?, ?, ?)",
+        )
+        .bind(name)
+        .bind(draft.parent_id.map(|id| id.0))
+        .bind(&draft.description)
+        .bind(Json(&draft.extra))
+        .execute(&mut *tx)
+        .await?
+        .last_insert_rowid();
+        let location = fetch_location(&mut tx, LocationId(id)).await?;
+        tx.commit().await?;
+        Ok(location)
+    }
+
+    pub async fn get_location(&self, id: LocationId) -> ServiceResult<Location> {
+        fetch_location(&mut *self.pool.acquire().await?, id).await
+    }
+
+    /// All locations, oldest first; `parent_id` gives the tree.
+    pub async fn list_locations(&self) -> ServiceResult<Vec<Location>> {
+        let rows = sqlx::query(select_locations!("ORDER BY id"))
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(rows
+            .iter()
+            .map(location_from_row)
+            .collect::<Result<_, _>>()?)
+    }
+
+    /// Replaces every writable field; a parent inside the location itself is refused.
+    pub async fn update_location(
+        &self,
+        id: LocationId,
+        draft: &LocationDraft,
+    ) -> ServiceResult<Location> {
+        let name = validate_name(&draft.name)?;
+        let mut tx = self.begin_write().await?;
+        require(&mut tx, Entity::Location, id.0).await?;
+        if let Some(parent) = draft.parent_id {
+            require(&mut tx, Entity::Location, parent.0).await?;
+            refuse_cycle(&mut tx, id, parent).await?;
+        }
+        sqlx::query(
+            "UPDATE locations SET name = ?, parent_id = ?, description = ?, extra = ?, \
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
+        )
+        .bind(name)
+        .bind(draft.parent_id.map(|id| id.0))
+        .bind(&draft.description)
+        .bind(Json(&draft.extra))
+        .bind(id.0)
+        .execute(&mut *tx)
+        .await?;
+        let location = fetch_location(&mut tx, id).await?;
+        tx.commit().await?;
+        Ok(location)
+    }
+
+    /// Deletes one location; `mode` says what happens to its contents. Items are never deleted.
+    pub async fn delete_location(&self, id: LocationId, mode: DeleteMode) -> ServiceResult<()> {
+        let mut tx = self.begin_write().await?;
+        let location = fetch_location(&mut tx, id).await?;
+        match mode {
+            DeleteMode::RefuseIfNotEmpty => refuse_contents(&mut tx, id).await?,
+            DeleteMode::ReassignTo(target) => {
+                require(&mut tx, Entity::Location, target.0).await?;
+                refuse_cycle(&mut tx, id, target).await?;
+                move_contents(&mut tx, id, Some(target), Some(target)).await?;
+            }
+            DeleteMode::Unlink => {
+                move_contents(&mut tx, id, None, location.parent_id).await?;
+            }
+        }
+        sqlx::query("DELETE FROM locations WHERE id = ?")
+            .bind(id.0)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+}
+
+async fn fetch_location(conn: &mut SqliteConnection, id: LocationId) -> ServiceResult<Location> {
+    let row = sqlx::query(select_locations!("WHERE id = ?"))
+        .bind(id.0)
+        .fetch_optional(conn)
+        .await?
+        .ok_or(ServiceError::not_found(Entity::Location, id.0))?;
+    Ok(location_from_row(&row)?)
+}
+
+/// Fails if `parent` is `location` or lies below it.
+async fn refuse_cycle(
+    conn: &mut SqliteConnection,
+    location: LocationId,
+    parent: LocationId,
+) -> ServiceResult<()> {
+    let found = sqlx::query(
+        "WITH RECURSIVE ancestors (id) AS ( \
+             SELECT ?1 \
+             UNION \
+             SELECT l.parent_id FROM locations l JOIN ancestors a ON l.id = a.id \
+             WHERE l.parent_id IS NOT NULL \
+         ) SELECT 1 FROM ancestors WHERE id = ?2",
+    )
+    .bind(parent.0)
+    .bind(location.0)
+    .fetch_optional(conn)
+    .await?;
+    match found {
+        Some(_) => Err(ServiceError::Cycle { location, parent }),
+        None => Ok(()),
+    }
+}
+
+async fn refuse_contents(conn: &mut SqliteConnection, id: LocationId) -> ServiceResult<()> {
+    let row = sqlx::query(
+        "SELECT (SELECT COUNT(*) FROM items WHERE location_id = ?1) AS items, \
+         (SELECT COUNT(*) FROM locations WHERE parent_id = ?1) AS children",
+    )
+    .bind(id.0)
+    .fetch_one(conn)
+    .await?;
+    let (items, children) = (row.try_get("items")?, row.try_get("children")?);
+    if items > 0 || children > 0 {
+        return Err(ServiceError::NotEmpty { items, children });
+    }
+    Ok(())
+}
+
+async fn move_contents(
+    conn: &mut SqliteConnection,
+    from: LocationId,
+    items_to: Option<LocationId>,
+    children_to: Option<LocationId>,
+) -> ServiceResult<()> {
+    sqlx::query(
+        "UPDATE items SET location_id = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') \
+         WHERE location_id = ?",
+    )
+    .bind(items_to.map(|id| id.0))
+    .bind(from.0)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query(
+        "UPDATE locations SET parent_id = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') \
+         WHERE parent_id = ?",
+    )
+    .bind(children_to.map(|id| id.0))
+    .bind(from.0)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+fn location_from_row(row: &SqliteRow) -> Result<Location, sqlx::Error> {
+    Ok(Location {
+        id: LocationId(row.try_get("id")?),
+        name: row.try_get("name")?,
+        parent_id: row.try_get::<Option<i64>, _>("parent_id")?.map(LocationId),
+        description: row.try_get("description")?,
+        extra: row.try_get::<Json<_>, _>("extra")?.0,
+        created_at: row.try_get("created_at")?,
+        updated_at: row.try_get("updated_at")?,
+    })
+}

@@ -1,11 +1,13 @@
 //! The operations on the inventory, shared by every front end.
 
 mod items;
+mod locations;
+mod tags;
 
 use std::fmt;
 
-use prince_inventory_core::ValidationError;
-use sqlx::sqlite::{Sqlite, SqlitePool};
+use prince_inventory_core::{LocationId, ValidationError};
+use sqlx::sqlite::{Sqlite, SqliteConnection, SqlitePool};
 use sqlx::{Error as SqlxError, Transaction};
 use thiserror::Error;
 
@@ -14,6 +16,7 @@ use thiserror::Error;
 pub enum Entity {
     Item,
     Location,
+    Tag,
 }
 
 impl fmt::Display for Entity {
@@ -21,6 +24,7 @@ impl fmt::Display for Entity {
         f.write_str(match self {
             Self::Item => "item",
             Self::Location => "location",
+            Self::Tag => "tag",
         })
     }
 }
@@ -32,6 +36,15 @@ pub enum ServiceError {
     NotFound { entity: Entity, id: i64 },
     #[error(transparent)]
     Validation(#[from] ValidationError),
+    #[error("{0}")]
+    Conflict(String),
+    #[error("location {} is, or lies inside, location {}: that would create a cycle", parent.0, location.0)]
+    Cycle {
+        location: LocationId,
+        parent: LocationId,
+    },
+    #[error("location is not empty: {items} items, {children} child locations")]
+    NotEmpty { items: i64, children: i64 },
     #[error("cannot adjust quantity {available} by {delta}: not enough in stock")]
     InsufficientQuantity { available: i64, delta: i64 },
     #[error("cannot adjust quantity {available} by {delta}: the result is too large")]
@@ -62,5 +75,17 @@ impl Service {
     /// Takes the write lock up front, so nothing read in the transaction can change before it commits.
     async fn begin_write(&self) -> ServiceResult<Transaction<'static, Sqlite>> {
         Ok(self.pool.begin_with("BEGIN IMMEDIATE").await?)
+    }
+}
+
+async fn require(conn: &mut SqliteConnection, entity: Entity, id: i64) -> ServiceResult<()> {
+    let sql = match entity {
+        Entity::Item => "SELECT 1 FROM items WHERE id = ?",
+        Entity::Location => "SELECT 1 FROM locations WHERE id = ?",
+        Entity::Tag => "SELECT 1 FROM tags WHERE id = ?",
+    };
+    match sqlx::query(sql).bind(id).fetch_optional(conn).await? {
+        Some(_) => Ok(()),
+        None => Err(ServiceError::not_found(entity, id)),
     }
 }
