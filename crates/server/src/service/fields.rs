@@ -1,6 +1,6 @@
 use prince_inventory_core::{
-    EntityType, FieldDefinition, FieldDraft, FieldKey, FieldType, MAX_FIELDS_PER_ENTITY,
-    ValidationError, check_extra,
+    EntityType, FieldDefinition, FieldDeleteMode, FieldDraft, FieldKey, FieldType,
+    MAX_FIELDS_PER_ENTITY, ValidationError, check_extra,
 };
 use serde_json::{Map, Value};
 use sqlx::Row;
@@ -58,6 +58,138 @@ impl Service {
     pub async fn list_fields(&self, entity: EntityType) -> ServiceResult<Vec<FieldDefinition>> {
         fetch_fields(&mut *self.pool.acquire().await?, entity).await
     }
+
+    /// Replaces every writable part of the field, and is refused unless every value records hold
+    /// for it, archived items included, fits the new definition. No record is changed.
+    pub async fn update_field(
+        &self,
+        entity: EntityType,
+        key: &FieldKey,
+        draft: &FieldDraft,
+    ) -> ServiceResult<FieldDefinition> {
+        let draft = draft.validate()?;
+        let mut tx = self.begin_write().await?;
+        fetch_field(&mut tx, entity, key).await?;
+        let unfit = fetch_values(&mut tx, entity, key)
+            .await?
+            .iter()
+            .filter(|value| draft.check_value(key, value).is_err())
+            .count();
+        if unfit > 0 {
+            return Err(ServiceError::IncompatibleValues {
+                entity,
+                key: key.clone(),
+                count: unfit as u64,
+            });
+        }
+        sqlx::query(
+            "UPDATE extra_field_definitions SET name = ?, field_type = ?, unit = ?, \
+             default_value = ?, choices = ?, multi_choice = ?, sort_order = ? \
+             WHERE entity_type = ? AND key = ?",
+        )
+        .bind(&draft.name)
+        .bind(draft.field_type.as_str())
+        .bind(&draft.unit)
+        .bind(draft.default_value.as_ref().map(Json))
+        .bind((!draft.choices.is_empty()).then_some(Json(&draft.choices)))
+        .bind(draft.multi_choice)
+        .bind(draft.sort_order)
+        .bind(entity.as_str())
+        .bind(key.as_str())
+        .execute(&mut *tx)
+        .await?;
+        let field = fetch_field(&mut tx, entity, key).await?;
+        tx.commit().await?;
+        Ok(field)
+    }
+
+    /// Returns how many records lost a value, archived items included; their `updated_at` moves.
+    pub async fn delete_field(
+        &self,
+        entity: EntityType,
+        key: &FieldKey,
+        mode: FieldDeleteMode,
+    ) -> ServiceResult<u64> {
+        let mut tx = self.begin_write().await?;
+        fetch_field(&mut tx, entity, key).await?;
+        let discarded = match mode {
+            FieldDeleteMode::RefuseIfUsed => {
+                let count = count_values(&mut tx, entity, key).await?;
+                if count > 0 {
+                    return Err(ServiceError::FieldHasValues {
+                        entity,
+                        key: key.clone(),
+                        count,
+                    });
+                }
+                0
+            }
+            FieldDeleteMode::DiscardValues => discard_values(&mut tx, entity, key).await?,
+        };
+        sqlx::query("DELETE FROM extra_field_definitions WHERE entity_type = ? AND key = ?")
+            .bind(entity.as_str())
+            .bind(key.as_str())
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(discarded)
+    }
+}
+
+/// The value of every record of the entity type that has one for `key`.
+async fn fetch_values(
+    conn: &mut SqliteConnection,
+    entity: EntityType,
+    key: &FieldKey,
+) -> ServiceResult<Vec<Value>> {
+    let sql = match entity {
+        EntityType::Item => "SELECT extra -> ?1 FROM items WHERE extra -> ?1 IS NOT NULL",
+        EntityType::Location => "SELECT extra -> ?1 FROM locations WHERE extra -> ?1 IS NOT NULL",
+    };
+    let values: Vec<Json<Value>> = sqlx::query_scalar(sql)
+        .bind(json_path(key))
+        .fetch_all(conn)
+        .await?;
+    Ok(values.into_iter().map(|json| json.0).collect())
+}
+
+async fn count_values(
+    conn: &mut SqliteConnection,
+    entity: EntityType,
+    key: &FieldKey,
+) -> ServiceResult<u64> {
+    let sql = match entity {
+        EntityType::Item => "SELECT COUNT(*) FROM items WHERE extra -> ?1 IS NOT NULL",
+        EntityType::Location => "SELECT COUNT(*) FROM locations WHERE extra -> ?1 IS NOT NULL",
+    };
+    Ok(sqlx::query_scalar(sql)
+        .bind(json_path(key))
+        .fetch_one(conn)
+        .await?)
+}
+
+async fn discard_values(
+    conn: &mut SqliteConnection,
+    entity: EntityType,
+    key: &FieldKey,
+) -> ServiceResult<u64> {
+    let sql = match entity {
+        EntityType::Item => {
+            "UPDATE items SET extra = json_remove(extra, ?1), \
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE extra -> ?1 IS NOT NULL"
+        }
+        EntityType::Location => {
+            "UPDATE locations SET extra = json_remove(extra, ?1), \
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE extra -> ?1 IS NOT NULL"
+        }
+    };
+    let updated = sqlx::query(sql).bind(json_path(key)).execute(conn).await?;
+    Ok(updated.rows_affected())
+}
+
+/// Keys hold only letters, digits and underscores, so none needs quoting in a path.
+fn json_path(key: &FieldKey) -> String {
+    format!("$.{}", key.as_str())
 }
 
 /// The `extra` to store for a new record: left-out fields get their default, then all is checked.

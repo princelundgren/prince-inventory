@@ -44,6 +44,26 @@ pub enum ServiceError {
     NotFound { entity: Entity, id: i64 },
     #[error("there is no {} field '{}'", entity.as_str(), key.as_str())]
     FieldNotFound { entity: EntityType, key: FieldKey },
+    #[error(
+        "{count} {} records hold a value of field '{}' that the new definition does not allow",
+        entity.as_str(),
+        key.as_str()
+    )]
+    IncompatibleValues {
+        entity: EntityType,
+        key: FieldKey,
+        count: u64,
+    },
+    #[error(
+        "{count} {} records have a value for field '{}'; the field can only be deleted by discarding them",
+        entity.as_str(),
+        key.as_str()
+    )]
+    FieldHasValues {
+        entity: EntityType,
+        key: FieldKey,
+        count: u64,
+    },
     #[error(transparent)]
     Validation(#[from] ValidationError),
     #[error("{0}")]

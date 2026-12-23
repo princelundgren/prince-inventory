@@ -60,6 +60,16 @@ impl FieldType {
     }
 }
 
+/// What deleting a custom field does with the values records hold for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FieldDeleteMode {
+    /// Delete only a field no record has a value for.
+    RefuseIfUsed,
+    /// Remove the field's value from every record that has one.
+    DiscardValues,
+}
+
 /// The writable part of a custom field definition.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FieldDraft {
@@ -278,6 +288,20 @@ mod tests {
                     Err(ValidationError::InvalidFieldValue { .. })
                 ),
                 "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn delete_mode_names_match_their_json_form() {
+        for (mode, name) in [
+            (FieldDeleteMode::RefuseIfUsed, "refuse_if_used"),
+            (FieldDeleteMode::DiscardValues, "discard_values"),
+        ] {
+            assert_eq!(serde_json::to_value(mode).unwrap(), json!(name));
+            assert_eq!(
+                serde_json::from_value::<FieldDeleteMode>(json!(name)).unwrap(),
+                mode
             );
         }
     }
