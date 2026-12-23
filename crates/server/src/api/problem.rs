@@ -122,6 +122,7 @@ impl From<ServiceError> for ApiError {
                 return Self::internal(&error);
             }
             E::Storage(cause) => return Self::internal(cause),
+            E::Random(cause) => return Self::internal(cause),
         };
         Self::new(status, code, error.to_string())
     }

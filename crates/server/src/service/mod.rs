@@ -6,6 +6,7 @@ mod fields;
 mod items;
 mod locations;
 mod search;
+mod sessions;
 mod tags;
 
 use std::fmt;
@@ -93,6 +94,8 @@ pub enum ServiceError {
     Database(#[from] SqlxError),
     #[error("attachment storage failed")]
     Storage(#[from] std::io::Error),
+    #[error("the system gave no random numbers")]
+    Random(#[from] getrandom::Error),
 }
 
 impl ServiceError {
