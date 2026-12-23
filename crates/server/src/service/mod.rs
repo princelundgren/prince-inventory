@@ -1,6 +1,7 @@
 //! The operations on the inventory, shared by every front end.
 
 mod admin;
+mod api_keys;
 mod attachments;
 mod fields;
 mod items;
@@ -28,6 +29,7 @@ pub enum Entity {
     Location,
     Tag,
     Attachment,
+    ApiKey,
 }
 
 impl fmt::Display for Entity {
@@ -37,6 +39,7 @@ impl fmt::Display for Entity {
             Self::Location => "location",
             Self::Tag => "tag",
             Self::Attachment => "attachment",
+            Self::ApiKey => "API key",
         })
     }
 }
@@ -145,6 +148,7 @@ async fn require(conn: &mut SqliteConnection, entity: Entity, id: i64) -> Servic
         Entity::Location => "SELECT 1 FROM locations WHERE id = ?",
         Entity::Tag => "SELECT 1 FROM tags WHERE id = ?",
         Entity::Attachment => "SELECT 1 FROM attachments WHERE id = ?",
+        Entity::ApiKey => "SELECT 1 FROM api_keys WHERE id = ?",
     };
     match sqlx::query(sql).bind(id).fetch_optional(conn).await? {
         Some(_) => Ok(()),
