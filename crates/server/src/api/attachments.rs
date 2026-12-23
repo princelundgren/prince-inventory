@@ -1,15 +1,72 @@
 use axum::Json;
+use axum::body::Body;
 use axum::extract::State;
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode, header};
+use http_body_util::BodyExt;
 use prince_inventory_core::{
-    Attachment, AttachmentId, AttachmentTarget, ItemId, LocationId, Page, PageRequest,
+    Attachment, AttachmentId, AttachmentTarget, Filename, ItemId, LocationId, MimeType, Page,
+    PageRequest, ValidationError,
 };
 use serde::Deserialize;
-use utoipa::IntoParams;
+use utoipa::{IntoParams, ToSchema};
 
 use super::extract::{PathParam, QueryParams};
 use super::problem::{ApiError, Problems};
+use super::{Created, created};
 use crate::service::Service;
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub(super) struct UploadQuery {
+    /// The name of the file, without any directory
+    filename: String,
+}
+
+/// Any file, as the raw request body.
+#[derive(ToSchema)]
+#[schema(value_type = String, format = Binary)]
+#[allow(dead_code)]
+pub(super) struct FileContent(Vec<u8>);
+
+async fn upload(
+    service: &Service,
+    target: AttachmentTarget,
+    query: UploadQuery,
+    headers: &HeaderMap,
+    body: Body,
+) -> Result<Created<Attachment>, ApiError> {
+    let mime_type = match headers.get(header::CONTENT_TYPE) {
+        Some(value) => value
+            .to_str()
+            .map_err(|_| ValidationError::InvalidMimeType)?,
+        None => "application/octet-stream",
+    };
+    // Everything that can be refused without the file is refused before it is sent.
+    Filename::parse(&query.filename)?;
+    MimeType::parse(mime_type)?;
+    service.require_target(target).await?;
+    let bytes = receive(body).await?;
+    let attachment = service
+        .attach(target, &query.filename, mime_type, bytes)
+        .await?;
+    let path = format!("/api/v1/attachments/{}", attachment.id.0);
+    Ok(created(path, attachment))
+}
+
+async fn receive(mut body: Body) -> Result<Vec<u8>, ApiError> {
+    let mut bytes = Vec::new();
+    while let Some(frame) = body.frame().await {
+        let frame = frame.map_err(|error| {
+            let detail = format!("the body could not be read: {error}");
+            ApiError::rejected(StatusCode::BAD_REQUEST, detail)
+        })?;
+        if let Ok(data) = frame.into_data() {
+            bytes.extend_from_slice(&data);
+        }
+    }
+    Ok(bytes)
+}
 
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -30,6 +87,29 @@ async fn list(
     Ok(Json(service.list_attachments(target, page).await?))
 }
 
+/// Attach a file to an item
+#[utoipa::path(
+    post,
+    path = "/items/{id}/attachments",
+    params(("id" = i64, Path, description = "The item"), UploadQuery),
+    request_body(content = inline(FileContent), content_type = "*/*"),
+    responses(
+        (status = 201, description = "The stored attachment", body = Attachment,
+            headers(("Location" = String, description = "The path of the attachment"))),
+        Problems
+    )
+)]
+pub(super) async fn upload_item_attachment(
+    State(service): State<Service>,
+    PathParam(id): PathParam<i64>,
+    QueryParams(query): QueryParams<UploadQuery>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Created<Attachment>, ApiError> {
+    let target = AttachmentTarget::Item(ItemId(id));
+    upload(&service, target, query, &headers, body).await
+}
+
 /// List the attachments of an item, oldest first
 #[utoipa::path(
     get,
@@ -46,6 +126,29 @@ pub(super) async fn list_item_attachments(
     QueryParams(query): QueryParams<AttachmentListQuery>,
 ) -> Result<Json<Page<Attachment>>, ApiError> {
     list(&service, AttachmentTarget::Item(ItemId(id)), query).await
+}
+
+/// Attach a file to a location
+#[utoipa::path(
+    post,
+    path = "/locations/{id}/attachments",
+    params(("id" = i64, Path, description = "The location"), UploadQuery),
+    request_body(content = inline(FileContent), content_type = "*/*"),
+    responses(
+        (status = 201, description = "The stored attachment", body = Attachment,
+            headers(("Location" = String, description = "The path of the attachment"))),
+        Problems
+    )
+)]
+pub(super) async fn upload_location_attachment(
+    State(service): State<Service>,
+    PathParam(id): PathParam<i64>,
+    QueryParams(query): QueryParams<UploadQuery>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Created<Attachment>, ApiError> {
+    let target = AttachmentTarget::Location(LocationId(id));
+    upload(&service, target, query, &headers, body).await
 }
 
 /// List the attachments of a location, oldest first

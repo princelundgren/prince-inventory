@@ -53,6 +53,12 @@ impl Service {
         .await
     }
 
+    /// Fails with [`ServiceError::NotFound`] unless the item or location exists.
+    pub async fn require_target(&self, target: AttachmentTarget) -> ServiceResult<()> {
+        let mut conn = self.pool.acquire().await?;
+        require(&mut conn, entity_of(target), target.entity_id()).await
+    }
+
     pub async fn get_attachment(&self, id: AttachmentId) -> ServiceResult<Attachment> {
         fetch_attachment(&mut *self.pool.acquire().await?, id).await
     }

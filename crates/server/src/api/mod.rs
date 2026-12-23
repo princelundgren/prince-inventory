@@ -65,8 +65,14 @@ fn documented_routes() -> OpenApiRouter<Service> {
             locations::patch_location,
             locations::delete_location
         ))
-        .routes(routes!(attachments::list_item_attachments))
-        .routes(routes!(attachments::list_location_attachments))
+        .routes(routes!(
+            attachments::list_item_attachments,
+            attachments::upload_item_attachment
+        ))
+        .routes(routes!(
+            attachments::list_location_attachments,
+            attachments::upload_location_attachment
+        ))
         .routes(routes!(
             attachments::get_attachment,
             attachments::delete_attachment

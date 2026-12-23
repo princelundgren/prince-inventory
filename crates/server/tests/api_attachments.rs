@@ -1,8 +1,12 @@
 mod common;
 
+use std::time::Duration;
+
 use common::{problem, serve};
 use prince_inventory_core::{Attachment, AttachmentTarget, ItemDraft, LocationDraft, Page};
-use reqwest::Client;
+use reqwest::{Client, header};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::TcpStream;
 
 #[tokio::test]
 async fn attachments_are_listed_read_and_deleted() {
@@ -34,6 +38,133 @@ async fn attachments_are_listed_read_and_deleted() {
     assert_eq!(read.json::<Attachment>().await.unwrap(), on_item);
     assert_eq!(http.delete(&url).send().await.unwrap().status(), 204);
     problem(http.get(&url).send().await.unwrap(), 404, "not_found").await;
+}
+
+#[tokio::test]
+async fn an_upload_stores_the_raw_body_with_its_name_and_type() {
+    let (base, service, _dir) = serve().await;
+    service.create_item(&ItemDraft::new("drill")).await.unwrap();
+    service
+        .create_location(&LocationDraft::new("bench"))
+        .await
+        .unwrap();
+    let http = Client::new();
+    let of_item = format!("{base}/items/1/attachments");
+
+    let upload = http.post(format!("{of_item}?filename=manual%201.pdf"));
+    let upload = upload
+        .header(header::CONTENT_TYPE, "application/pdf")
+        .body("abc");
+    let created = upload.send().await.unwrap();
+
+    assert_eq!(created.status(), 201);
+    assert_eq!(created.headers()[header::LOCATION], "/api/v1/attachments/1");
+    let stored: Attachment = created.json().await.unwrap();
+    assert_eq!(stored.filename.as_str(), "manual 1.pdf");
+    assert_eq!(stored.mime_type.as_str(), "application/pdf");
+    assert_eq!(service.read_attachment(stored.id).await.unwrap(), b"abc");
+    let untyped = http.post(format!("{base}/locations/1/attachments?filename=a"));
+    let untyped: Attachment = untyped
+        .body("x")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(untyped.mime_type.as_str(), "application/octet-stream");
+    for (path, status, code) in [
+        ("items/1/attachments", 400, "invalid_request"),
+        (
+            "items/1/attachments?filename=a&overwrite=true",
+            400,
+            "invalid_request",
+        ),
+        ("items/1/attachments?filename=..", 422, "validation"),
+        ("items/9/attachments?filename=a", 404, "not_found"),
+    ] {
+        let refused = http.post(format!("{base}/{path}")).body("abc").send();
+        problem(refused.await.unwrap(), status, code).await;
+    }
+}
+
+#[tokio::test]
+async fn a_file_may_be_larger_than_a_json_body_may_be() {
+    let (base, service, _dir) = serve().await;
+    service.create_item(&ItemDraft::new("drill")).await.unwrap();
+    let url = format!("{base}/items/1/attachments?filename=a");
+
+    let upload = Client::new().post(url).body(vec![0; 3 * 1024 * 1024]);
+
+    assert_eq!(upload.send().await.unwrap().status(), 201);
+}
+
+/// Sends `request` as written and returns the answer's status line.
+async fn status_line(base: &str, request: &str) -> String {
+    let address = base.strip_prefix("http://").unwrap();
+    let address = address.strip_suffix("/api/v1").unwrap();
+    let mut connection = TcpStream::connect(address).await.unwrap();
+    connection.write_all(request.as_bytes()).await.unwrap();
+    let mut lines = BufReader::new(connection).lines();
+    let line = tokio::time::timeout(Duration::from_secs(5), lines.next_line());
+    line.await.expect("an answer").unwrap().unwrap()
+}
+
+#[tokio::test]
+async fn an_upload_that_cannot_succeed_is_refused_before_its_file_is_sent() {
+    let (base, service, _dir) = serve().await;
+    service.create_item(&ItemDraft::new("drill")).await.unwrap();
+
+    for (path, content_type, expected) in [
+        ("items/1/attachments?filename=..", "text/plain", "422"),
+        ("items/1/attachments?filename=a", "nonsense", "422"),
+        ("items/9/attachments?filename=a", "text/plain", "404"),
+    ] {
+        let request = format!(
+            "POST /api/v1/{path} HTTP/1.1\r\nHost: test\r\nContent-Type: {content_type}\r\n\
+             Content-Length: 5\r\n\r\n"
+        );
+        let status = status_line(&base, &request).await;
+        assert!(status.contains(expected), "{path}: {status}");
+    }
+}
+
+#[tokio::test]
+async fn a_client_still_sending_its_file_gets_the_refusal() {
+    let (base, _service, _dir) = serve().await;
+    let url = format!("{base}/items/1/attachments?filename=a");
+    let file = vec![0; 8 * 1024 * 1024];
+    let http = Client::new();
+
+    // The reset this guards against is a race, so one attempt could miss it.
+    for _ in 0..20 {
+        let response = http.post(&url).body(file.clone()).send().await.unwrap();
+        problem(response, 404, "not_found").await;
+        let cross_site = http.post(&url).header("sec-fetch-site", "cross-site");
+        let response = cross_site.body(file.clone()).send().await.unwrap();
+        problem(response, 403, "cross_site_request").await;
+    }
+}
+
+#[tokio::test]
+async fn a_client_waiting_for_leave_to_send_gets_the_refusal_instead() {
+    let (base, _service, _dir) = serve().await;
+    let request = "POST /api/v1/items/9/attachments?filename=a HTTP/1.1\r\nHost: test\r\n\
+                   Expect: 100-continue\r\nContent-Length: 5\r\n\r\n";
+
+    let address = base.strip_prefix("http://").unwrap();
+    let address = address.strip_suffix("/api/v1").unwrap();
+    let mut connection = TcpStream::connect(address).await.unwrap();
+    connection.write_all(request.as_bytes()).await.unwrap();
+    let mut answer = String::new();
+    // Told to stop by the server closing, without waiting out a drain for a body nobody sends.
+    let closed = tokio::time::timeout(
+        Duration::from_secs(2),
+        connection.read_to_string(&mut answer),
+    );
+
+    closed.await.expect("a closed connection").unwrap();
+    assert!(answer.starts_with("HTTP/1.1 404 Not Found\r\n"), "{answer}");
 }
 
 #[tokio::test]
