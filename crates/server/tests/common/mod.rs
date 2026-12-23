@@ -8,5 +8,6 @@ pub async fn service() -> (Service, TempDir) {
     let url = format!("sqlite://{}", dir.path().join("inventory.db").display());
     let pool = db::connect_sqlite(&url).await.unwrap();
     db::migrate(&pool).await.unwrap();
-    (Service::new(pool), dir)
+    let service = Service::open(pool, dir.path().join("attachments")).unwrap();
+    (service, dir)
 }
