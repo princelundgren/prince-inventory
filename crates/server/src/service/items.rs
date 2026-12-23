@@ -14,6 +14,7 @@ macro_rules! select_items {
         )
     };
 }
+pub(super) use select_items;
 
 impl Service {
     pub async fn create_item(&self, draft: &ItemDraft) -> ServiceResult<Item> {
@@ -139,7 +140,7 @@ fn missing_location(err: sqlx::Error, location: Option<LocationId>) -> ServiceEr
     }
 }
 
-fn item_from_row(row: &SqliteRow) -> Result<Item, sqlx::Error> {
+pub(super) fn item_from_row(row: &SqliteRow) -> Result<Item, sqlx::Error> {
     Ok(Item {
         id: ItemId(row.try_get("id")?),
         name: row.try_get("name")?,

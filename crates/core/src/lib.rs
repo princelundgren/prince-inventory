@@ -7,6 +7,7 @@ pub use inventory::*;
 
 pub const MAX_FIELD_KEY_LEN: usize = 64;
 pub const MAX_NAME_LEN: usize = 256;
+pub const MAX_SEARCH_QUERY_LEN: usize = 256;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HealthStatus {
@@ -35,6 +36,8 @@ pub enum ValidationError {
     NameTooLong { max: usize, actual: usize },
     #[error("quantity cannot be negative (got {0})")]
     NegativeQuantity(i64),
+    #[error("search query exceeds maximum length of {max} characters (got {actual})")]
+    SearchQueryTooLong { max: usize, actual: usize },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
