@@ -1,7 +1,9 @@
 mod common;
 
 use common::{problem, serve};
-use prince_inventory_core::{ItemDraft, Location, LocationDraft, LocationId, Page};
+use prince_inventory_core::{
+    ItemDraft, Location, LocationDraft, LocationId, LocationNode, MAX_LOCATION_DEPTH, Page,
+};
 use prince_inventory_server::service::Service;
 use reqwest::{Client, header};
 use serde_json::json;
@@ -73,4 +75,45 @@ async fn deleting_follows_the_mode() {
     let other_url = format!("{base}/locations/{}?mode=unlink", other.0);
     assert_eq!(http.delete(other_url).send().await.unwrap().status(), 204);
     assert_eq!(service.get_item(item.id).await.unwrap().location_id, None);
+}
+
+#[tokio::test]
+async fn the_tree_nests_locations_by_parent_and_name() {
+    let (base, service, _dir) = serve().await;
+    let house = add(&service, "house", None).await;
+    let attic = add(&service, "attic", Some(house)).await;
+    add(&service, "Basement", Some(house)).await;
+    add(&service, "barn", None).await;
+    add(&service, "box", Some(attic)).await;
+
+    let tree = Client::new().get(format!("{base}/locations/tree")).send();
+    let tree: Vec<LocationNode> = tree.await.unwrap().json().await.unwrap();
+
+    let outline: Vec<String> = tree.iter().map(outline).collect();
+    assert_eq!(outline, ["barn()", "house(attic(box()) Basement())"]);
+}
+
+#[tokio::test]
+async fn the_deepest_tree_the_api_allows_is_served_and_read_back() {
+    let (base, service, _dir) = serve().await;
+    let mut parent = None;
+    for _ in 0..MAX_LOCATION_DEPTH {
+        parent = Some(add(&service, "level", parent).await);
+    }
+
+    let tree = Client::new().get(format!("{base}/locations/tree")).send();
+    let tree: Vec<LocationNode> = tree.await.unwrap().json().await.unwrap();
+
+    let mut depth = 0;
+    let mut level = &tree;
+    while let [node] = level.as_slice() {
+        depth += 1;
+        level = &node.children;
+    }
+    assert_eq!(depth, MAX_LOCATION_DEPTH);
+}
+
+fn outline(node: &LocationNode) -> String {
+    let children: Vec<String> = node.children.iter().map(outline).collect();
+    format!("{}({})", node.name, children.join(" "))
 }

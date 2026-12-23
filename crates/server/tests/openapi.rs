@@ -39,6 +39,7 @@ fn openapi_prints_every_route_and_creates_no_files() {
         "delete /api/v1/items/{id}/tags/{tag_id}",
         "get /api/v1/locations",
         "post /api/v1/locations",
+        "get /api/v1/locations/tree",
         "get /api/v1/locations/{id}",
         "patch /api/v1/locations/{id}",
         "delete /api/v1/locations/{id}",

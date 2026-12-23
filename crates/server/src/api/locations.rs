@@ -2,7 +2,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use prince_inventory_core::{
-    DeleteMode, Location, LocationDraft, LocationId, LocationPatch, Page, PageRequest,
+    DeleteMode, Location, LocationDraft, LocationId, LocationNode, LocationPatch, Page, PageRequest,
 };
 use serde::Deserialize;
 use utoipa::{IntoParams, ToSchema};
@@ -70,6 +70,19 @@ pub(super) async fn list_locations(
 ) -> Result<Json<Page<Location>>, ApiError> {
     let page = PageRequest::new(query.limit, query.offset)?;
     Ok(Json(service.list_locations(page).await?))
+}
+
+/// All locations as a tree
+#[utoipa::path(
+    get,
+    path = "/locations/tree",
+    responses((status = 200, description = "The top-level locations", body = Vec<LocationNode>),
+        Problems)
+)]
+pub(super) async fn location_tree(
+    State(service): State<Service>,
+) -> Result<Json<Vec<LocationNode>>, ApiError> {
+    Ok(Json(service.location_tree().await?))
 }
 
 /// Create a location

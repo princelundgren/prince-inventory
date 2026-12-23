@@ -54,6 +54,7 @@ fn documented_routes() -> OpenApiRouter<Service> {
             locations::list_locations,
             locations::create_location
         ))
+        .routes(routes!(locations::location_tree))
         .routes(routes!(
             locations::get_location,
             locations::patch_location,

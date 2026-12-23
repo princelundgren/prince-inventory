@@ -1,7 +1,9 @@
+use std::collections::HashMap;
+
 use prince_inventory_core::{
-    AttachmentTarget, DeleteMode, EntityType, Location, LocationDraft, LocationId, LocationPatch,
-    MAX_LOCATION_DEPTH, Page, PageRequest, ValidationError, check_extra_size, validate_description,
-    validate_name,
+    AttachmentTarget, DeleteMode, EntityType, Location, LocationDraft, LocationId, LocationNode,
+    LocationPatch, MAX_LOCATION_DEPTH, Page, PageRequest, ValidationError, check_extra_size,
+    validate_description, validate_name,
 };
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
@@ -72,6 +74,22 @@ impl Service {
             .map(location_from_row)
             .collect::<Result<_, _>>()?;
         Ok(page.answer(locations, total))
+    }
+
+    /// The top-level locations, each with the locations in it, ordered by name.
+    pub async fn location_tree(&self) -> ServiceResult<Vec<LocationNode>> {
+        let rows = sqlx::query(
+            "SELECT id, parent_id, name FROM locations ORDER BY name COLLATE NOCASE, id",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        let mut children: HashMap<Option<i64>, Vec<(i64, String)>> = HashMap::new();
+        for row in rows {
+            let child = (row.try_get("id")?, row.try_get("name")?);
+            let parent = row.try_get("parent_id")?;
+            children.entry(parent).or_default().push(child);
+        }
+        Ok(nodes_under(None, &mut children))
     }
 
     /// Changes what the patch names and leaves the rest; a parent inside the location itself is
@@ -159,6 +177,23 @@ async fn fetch_location(conn: &mut SqliteConnection, id: LocationId) -> ServiceR
         .await?
         .ok_or(ServiceError::not_found(Entity::Location, id.0))?;
     Ok(location_from_row(&row)?)
+}
+
+/// Recurses once per level, which [`MAX_LOCATION_DEPTH`] bounds.
+fn nodes_under(
+    parent: Option<i64>,
+    children: &mut HashMap<Option<i64>, Vec<(i64, String)>>,
+) -> Vec<LocationNode> {
+    children
+        .remove(&parent)
+        .into_iter()
+        .flatten()
+        .map(|(id, name)| LocationNode {
+            id: LocationId(id),
+            name,
+            children: nodes_under(Some(id), children),
+        })
+        .collect()
 }
 
 /// Fails if `parent` is `location` or lies below it.
