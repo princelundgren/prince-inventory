@@ -1,5 +1,6 @@
 use prince_inventory_core::{
-    AttachmentTarget, EntityType, Item, ItemDraft, ItemId, LocationId, Quantity, validate_name,
+    AttachmentTarget, EntityType, Item, ItemDraft, ItemId, LocationId, Quantity,
+    validate_description, validate_name,
 };
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
@@ -25,6 +26,7 @@ impl Service {
     /// must be an item field and its value must fit.
     pub async fn create_item(&self, draft: &ItemDraft) -> ServiceResult<Item> {
         let name = validate_name(&draft.name)?;
+        validate_description(&draft.description)?;
         let mut tx = self.begin_write().await?;
         let extra = extra_for_new_record(&mut tx, EntityType::Item, &draft.extra).await?;
         let id = sqlx::query(
@@ -62,6 +64,7 @@ impl Service {
     /// but no default is filled in.
     pub async fn update_item(&self, id: ItemId, draft: &ItemDraft) -> ServiceResult<Item> {
         let name = validate_name(&draft.name)?;
+        validate_description(&draft.description)?;
         let mut tx = self.begin_write().await?;
         require(&mut tx, Entity::Item, id.0).await?;
         check_record_extra(&mut tx, EntityType::Item, &draft.extra).await?;

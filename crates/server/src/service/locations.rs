@@ -1,5 +1,6 @@
 use prince_inventory_core::{
-    AttachmentTarget, DeleteMode, EntityType, Location, LocationDraft, LocationId, validate_name,
+    AttachmentTarget, DeleteMode, EntityType, Location, LocationDraft, LocationId,
+    validate_description, validate_name,
 };
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
@@ -24,6 +25,7 @@ impl Service {
     /// must be a location field and its value must fit.
     pub async fn create_location(&self, draft: &LocationDraft) -> ServiceResult<Location> {
         let name = validate_name(&draft.name)?;
+        validate_description(&draft.description)?;
         let mut tx = self.begin_write().await?;
         // The foreign key alone would accept a row naming its own not-yet-assigned id.
         if let Some(parent) = draft.parent_id {
@@ -68,6 +70,7 @@ impl Service {
         draft: &LocationDraft,
     ) -> ServiceResult<Location> {
         let name = validate_name(&draft.name)?;
+        validate_description(&draft.description)?;
         let mut tx = self.begin_write().await?;
         require(&mut tx, Entity::Location, id.0).await?;
         if let Some(parent) = draft.parent_id {

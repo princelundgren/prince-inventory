@@ -52,7 +52,7 @@ web/             React 19, TypeScript, Vite, pnpm, React Router, TanStack Query,
 
 ## Data Model and Storage
 
-SQLite runs with `WAL` journal mode, `foreign_keys = ON`, and a connection `busy_timeout`. Item, location, tag and attachment IDs are integers, never reused. Core tables:
+SQLite runs with `WAL` journal mode, `foreign_keys = ON`, and a connection `busy_timeout`. Item, location, tag and attachment IDs are integers, never reused. Item and location descriptions are at most 16384 characters. Core tables:
 
 - **`items`**: `id`, `name`, `description`, `quantity` (a whole number, never negative, default `1`), `location_id`, `extra` JSON, `archived`, timestamps (one row per item record).
 - **`locations`**: `id`, `name`, nested `parent_id` tree, `description`, `extra` JSON, timestamps. Guards reject parent-child cycles and refuse deleting non-empty locations unless the contents are reassigned to a location outside the deleted one, or unlinked (items get `location_id = NULL` and direct child locations move to the deleted location's `parent_id`). Items are never cascade-deleted.

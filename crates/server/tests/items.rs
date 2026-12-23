@@ -2,7 +2,8 @@ mod common;
 
 use common::{define, service};
 use prince_inventory_core::{
-    EntityType, FieldType, ItemDraft, ItemId, LocationId, Quantity, ValidationError,
+    EntityType, FieldType, ItemDraft, ItemId, LocationDraft, LocationId, MAX_DESCRIPTION_LEN,
+    Quantity, ValidationError,
 };
 use prince_inventory_server::service::{Entity, ServiceError};
 use serde_json::json;
@@ -184,4 +185,35 @@ async fn adjusting_by_zero_leaves_the_item_untouched() {
 
     assert_eq!(service.adjust_quantity(item.id, 0).await.unwrap(), item);
     assert_eq!(service.get_item(item.id).await.unwrap(), item);
+}
+
+#[tokio::test]
+async fn descriptions_are_limited_on_items_and_locations() {
+    let (service, _dir) = service().await;
+    let longest = "é".repeat(MAX_DESCRIPTION_LEN);
+    let mut item = ItemDraft::new("a");
+    item.description = longest.clone();
+    let mut location = LocationDraft::new("a");
+    location.description = longest.clone();
+    let item_id = service.create_item(&item).await.unwrap().id;
+    let location_id = service.create_location(&location).await.unwrap().id;
+    item.description.push('é');
+    location.description.push('é');
+
+    for result in [
+        service.create_item(&item).await.map(drop),
+        service.update_item(item_id, &item).await.map(drop),
+        service.create_location(&location).await.map(drop),
+        service
+            .update_location(location_id, &location)
+            .await
+            .map(drop),
+    ] {
+        assert!(matches!(
+            result,
+            Err(ServiceError::Validation(
+                ValidationError::DescriptionTooLong { .. }
+            ))
+        ));
+    }
 }
