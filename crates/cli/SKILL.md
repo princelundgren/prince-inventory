@@ -30,6 +30,7 @@ Add `--json` to get what the API answered. Items, locations and attachments are 
 ```sh
 pinv item search 'drill' --json
 pinv item list --limit 200 --offset 200 --json
+pinv item list --location 2 --nested --tag tools --field voltage=18 --json
 pinv item get 3 --json
 pinv location tree --json
 pinv location list --json
@@ -39,11 +40,11 @@ pinv attach list --item 3 --json
 pinv attach get 7 --output manual.pdf
 ```
 
-A paged answer has `items` and `total`: raise `--offset` until you have them all. Archived items are left out without `--archived include` or `--archived only`. `attach get` never replaces a file; `--output -` writes the file to standard output, for a pipe into another program, and takes no `--json`.
+A paged answer has `items` and `total`: raise `--offset` until you have them all. `item list` and `item search` take the same filters, and an item must meet all of them: `--location` means directly in it unless `--nested` is given, `--tag` and `--field` can be repeated, and `--field` matches a value exactly, not words inside it; for a field that takes several choices, name one of them. Archived items are left out without `--archived include` or `--archived only`. `attach get` never replaces a file; `--output -` writes the file to standard output, for a pipe into another program, and takes no `--json`.
 
 ## Custom fields
 
-Find them before setting one, as `--set` takes only keys that exist:
+Find them before setting or filtering by one, as `--set` and `--field` take only keys that exist:
 
 ```sh
 pinv field list --json

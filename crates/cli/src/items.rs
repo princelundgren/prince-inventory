@@ -3,9 +3,9 @@ use std::fmt;
 use clap::{Args, Subcommand, ValueEnum};
 use prince_inventory_client::{ClientError, InventoryClient};
 use prince_inventory_core::{
-    ArchivedFilter, EntityType, Item, ItemDraft, ItemFilter, ItemId, ItemPatch, LocationId,
-    Quantity, QuantityAdjustment, Tag, TagId, check_extra_size, validate_description,
-    validate_name,
+    ArchivedFilter, EntityType, FieldFilter, Item, ItemDraft, ItemFilter, ItemId, ItemPatch,
+    LocationFilter, LocationId, Quantity, QuantityAdjustment, Tag, TagId, check_extra_size,
+    validate_description, validate_name,
 };
 use serde::Serialize;
 use serde_json::json;
@@ -21,9 +21,8 @@ use crate::tags::find_tags;
 pub enum ItemCommand {
     /// List the items, oldest first
     List {
-        /// Also list archived items, or only those
-        #[arg(long)]
-        archived: Option<Archived>,
+        #[command(flatten)]
+        filter: FilterArgs,
         #[command(flatten)]
         page: PageArgs,
     },
@@ -32,9 +31,8 @@ pub enum ItemCommand {
     /// Search the items, best match first
     Search {
         query: String,
-        /// Also search archived items, or only those
-        #[arg(long)]
-        archived: Option<Archived>,
+        #[command(flatten)]
+        filter: FilterArgs,
         #[command(flatten)]
         page: PageArgs,
     },
@@ -56,6 +54,56 @@ pub enum ItemCommand {
     },
     /// Delete an item and its attachments
     Delete { id: i64 },
+}
+
+/// Which items to look at; an item must meet all of these.
+#[derive(Debug, Args)]
+pub struct FilterArgs {
+    /// Also take archived items, or only those
+    #[arg(long)]
+    archived: Option<Archived>,
+
+    /// Only items in this location
+    #[arg(long, value_name = "ID")]
+    location: Option<i64>,
+
+    /// With --location, also items in the locations inside it
+    #[arg(long, requires = "location")]
+    nested: bool,
+
+    /// Only items with this tag; more than once, with every one of them
+    #[arg(long, value_name = "NAME")]
+    tag: Vec<String>,
+
+    /// Only items whose custom field has exactly this value, or has it among its choices; more
+    /// than once, all of them
+    #[arg(long, value_name = "KEY=VALUE")]
+    field: Vec<String>,
+}
+
+impl FilterArgs {
+    /// The filter for the API, with each tag's ID looked up by its name.
+    async fn look_up(self, client: &InventoryClient) -> Result<ItemFilter, CliError> {
+        let fields = self
+            .field
+            .iter()
+            .map(|raw| FieldFilter::parse(raw))
+            .collect::<Result<_, _>>()?;
+        let tags = find_tags(client, &self.tag).await?;
+        Ok(ItemFilter {
+            archived: match self.archived {
+                None => ArchivedFilter::Exclude,
+                Some(Archived::Include) => ArchivedFilter::Include,
+                Some(Archived::Only) => ArchivedFilter::Only,
+            },
+            location: self.location.map(|id| LocationFilter {
+                id: LocationId(id),
+                nested: self.nested,
+            }),
+            tags: tags.into_iter().map(|tag| tag.id).collect(),
+            fields,
+        })
+    }
 }
 
 #[derive(Debug, Args)]
@@ -140,34 +188,23 @@ pub enum Archived {
     Only,
 }
 
-fn filter(archived: Option<Archived>) -> ItemFilter {
-    let archived = match archived {
-        None => ArchivedFilter::Exclude,
-        Some(Archived::Include) => ArchivedFilter::Include,
-        Some(Archived::Only) => ArchivedFilter::Only,
-    };
-    archived.into()
-}
-
 pub async fn run(context: &Context, command: ItemCommand) -> Result<(), CliError> {
     match command {
-        ItemCommand::List { archived, page } => {
-            let items = context
-                .client
-                .list_items(&filter(archived), page.request()?)
-                .await?;
+        ItemCommand::List { filter, page } => {
+            let page = page.request()?;
+            let filter = filter.look_up(&context.client).await?;
+            let items = context.client.list_items(&filter, page).await?;
             context.answer(&items, &listing(&items, line))
         }
         ItemCommand::Get { id } => get(context, ItemId(id)).await,
         ItemCommand::Search {
             query,
-            archived,
+            filter,
             page,
         } => {
-            let items = context
-                .client
-                .search_items(&query, &filter(archived), page.request()?)
-                .await?;
+            let page = page.request()?;
+            let filter = filter.look_up(&context.client).await?;
+            let items = context.client.search_items(&query, &filter, page).await?;
             context.answer(&items, &listing(&items, line))
         }
         ItemCommand::Add(args) => add(context, args).await,
