@@ -37,7 +37,6 @@ pub fn escape_line(text: &str) -> String {
 
 /// As [`escape_line`], but keeping the line breaks, `\r\n` included, with each line indented by
 /// two spaces.
-#[cfg_attr(not(test), expect(dead_code))]
 pub fn escape_block(text: &str) -> String {
     let lines: Vec<String> = text
         .replace("\r\n", "\n")
