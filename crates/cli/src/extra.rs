@@ -8,7 +8,6 @@ use crate::error::CliError;
 ///
 /// Fails with `validation` for a field not among `definitions`, a value the field does not take,
 /// and a key given twice. Only a field that takes several choices has `--set` once for each.
-#[cfg_attr(not(test), expect(dead_code))]
 pub fn values(
     definitions: &[FieldDefinition],
     set: &[String],

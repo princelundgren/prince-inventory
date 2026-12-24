@@ -1,12 +1,20 @@
-use clap::{Subcommand, ValueEnum};
-use prince_inventory_core::{ArchivedFilter, Item, ItemId, Tag};
-use serde::Serialize;
-use serde_json::Value;
+use std::fmt;
 
-use crate::context::Context;
+use clap::{Args, Subcommand, ValueEnum};
+use prince_inventory_client::{ClientError, InventoryClient};
+use prince_inventory_core::{
+    ArchivedFilter, EntityType, Item, ItemDraft, ItemId, LocationId, Quantity, Tag, TagId,
+    check_extra_size, validate_description, validate_name,
+};
+use serde::Serialize;
+use serde_json::{Map, Value};
+
+use crate::context::{Context, PlannedWrite};
 use crate::error::CliError;
+use crate::extra;
 use crate::output::{escape_block, escape_line};
 use crate::paging::{PageArgs, listing};
+use crate::tags::find_tags;
 
 #[derive(Debug, Subcommand)]
 pub enum ItemCommand {
@@ -29,6 +37,33 @@ pub enum ItemCommand {
         #[command(flatten)]
         page: PageArgs,
     },
+    /// Add an item
+    Add(AddArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct AddArgs {
+    #[arg(long)]
+    name: String,
+
+    #[arg(long)]
+    description: Option<String>,
+
+    /// How many there are [default: 1]
+    #[arg(long)]
+    quantity: Option<i64>,
+
+    /// The location the item is in
+    #[arg(long)]
+    location_id: Option<i64>,
+
+    /// A custom field's value; once for each choice of a field that takes several
+    #[arg(long, value_name = "KEY=VALUE")]
+    set: Vec<String>,
+
+    /// The name of an existing tag to put on the item
+    #[arg(long, value_name = "NAME")]
+    tag: Vec<String>,
 }
 
 /// What `--archived` takes; without it archived items are left out.
@@ -67,7 +102,95 @@ pub async fn run(context: &Context, command: ItemCommand) -> Result<(), CliError
                 .await?;
             context.answer(&items, &listing(&items, line))
         }
+        ItemCommand::Add(args) => add(context, args).await,
     }
+}
+
+async fn add(context: &Context, args: AddArgs) -> Result<(), CliError> {
+    validate_name(&args.name)?;
+    let mut draft = ItemDraft::new(args.name);
+    if let Some(description) = args.description {
+        validate_description(&description)?;
+        draft.description = description;
+    }
+    if let Some(quantity) = args.quantity {
+        draft.quantity = Quantity::new(quantity)?;
+    }
+    draft.location_id = args.location_id.map(LocationId);
+    let changes: Vec<TagChange> = find_tags(&context.client, &args.tag)
+        .await?
+        .into_iter()
+        .map(|tag| TagChange::Add(tag.id))
+        .collect();
+    draft.extra = custom_values(context, &args.set, &[]).await?;
+    check_extra_size(&draft.extra)?;
+
+    let write = PlannedWrite::new("POST", "items").with_body(&draft);
+    if context.dry_run {
+        if let Some(location) = draft.location_id {
+            context.client.get_location(location).await?;
+        }
+        let mut plan = vec![write];
+        plan.extend(changes.iter().map(|change| change.planned("{id}")));
+        return context.print_plan(&plan);
+    }
+    let item = context.client.create_item(&draft).await?;
+    finish(context, item, vec![write], &changes).await
+}
+
+/// The values of the item fields that `set` and `unset` name, as a merge patch of `extra`.
+async fn custom_values(
+    context: &Context,
+    set: &[String],
+    unset: &[String],
+) -> Result<Map<String, Value>, CliError> {
+    if set.is_empty() && unset.is_empty() {
+        return Ok(Map::new());
+    }
+    let definitions = context.client.list_fields(EntityType::Item).await?;
+    extra::values(&definitions, set, unset)
+}
+
+#[derive(Debug, Clone, Copy)]
+enum TagChange {
+    Add(TagId),
+}
+
+impl TagChange {
+    /// The write that makes the change to `item`.
+    fn planned(self, item: impl fmt::Display) -> PlannedWrite {
+        match self {
+            Self::Add(tag) => PlannedWrite::new("PUT", format_args!("items/{item}/tags/{}", tag.0)),
+        }
+    }
+
+    async fn send(self, client: &InventoryClient, item: ItemId) -> Result<(), ClientError> {
+        match self {
+            Self::Add(tag) => client.add_item_tag(item, tag).await,
+        }
+    }
+}
+
+/// Makes the tag changes to the item just written, then prints it with its tags. A failure says
+/// what was `done` before it.
+async fn finish(
+    context: &Context,
+    item: Item,
+    mut done: Vec<PlannedWrite>,
+    changes: &[TagChange],
+) -> Result<(), CliError> {
+    let id = item.id;
+    for &change in changes {
+        if let Err(error) = change.send(&context.client, id).await {
+            return Err(CliError::from(error).after(id.0, done));
+        }
+        done.push(change.planned(id.0));
+    }
+    let shown = match context.client.item_tags(id).await {
+        Ok(tags) => print_tagged(context, &Tagged { item, tags }),
+        Err(error) => Err(error.into()),
+    };
+    shown.map_err(|error| error.after(id.0, done))
 }
 
 /// An item with its tags, as the API gives the two.

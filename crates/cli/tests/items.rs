@@ -2,8 +2,11 @@ mod cli;
 #[path = "../../server/tests/common/mod.rs"]
 mod common;
 
+use axum::http::StatusCode;
+use axum::routing::{get, post, put};
+use axum::{Json, Router};
 use cli::Pinv;
-use common::{define, serve};
+use common::{define, http, serve};
 use prince_inventory_core::{EntityType, FieldType, ItemDraft};
 use prince_inventory_server::service::Service;
 use serde_json::{Value, json};
@@ -94,4 +97,147 @@ async fn stored_escape_sequences_are_not_printed_raw() {
     let got = json_of(&pinv, &["item", "get", "1"]).await;
     assert_eq!(got["name"], stored);
     assert_eq!(got["tags"], json!([{"id": tag.id.0, "name": stored}]));
+}
+
+const ADD: &[&str] = &[
+    "item",
+    "add",
+    "--name",
+    "Drill",
+    "--description",
+    "Cordless",
+    "--quantity",
+    "2",
+    "--set",
+    "serial=A=1",
+    "--tag",
+    "TOOLS",
+];
+
+#[tokio::test]
+async fn an_item_is_added_with_fields_and_tags() {
+    let (pinv, _service, _dir) = inventory().await;
+
+    let added = json_of(&pinv, ADD).await;
+
+    assert_eq!(added["name"], "Drill");
+    assert_eq!(added["description"], "Cordless");
+    assert_eq!(added["quantity"], 2);
+    assert_eq!(added["extra"], json!({"serial": "A=1"}));
+    assert_eq!(added["tags"], json!([{"id": 1, "name": "tools"}]));
+    assert_eq!(json_of(&pinv, &["item", "get", "1"]).await, added);
+}
+
+#[tokio::test]
+async fn an_item_that_cannot_be_added_whole_is_not_added() {
+    let (pinv, _service, _dir) = inventory().await;
+
+    for (options, exit) in [
+        (&["--tag", "tools", "--tag", "spares"][..], 3),
+        (&["--set", "colour=red"], 2),
+        (&["--quantity=-1"], 2),
+        (&["--location-id", "9", "--dry-run"], 3),
+    ] {
+        let run = pinv
+            .run(&[&["item", "add", "--name", "Drill"], options].concat())
+            .await;
+
+        assert_eq!(run.code, Some(exit), "{options:?}: {}", run.stderr);
+    }
+    assert_eq!(json_of(&pinv, &["item", "list"]).await["total"], 0);
+}
+
+/// A server that creates item 7, answers the tag write with `tag_write`, and then fails.
+async fn failing_after_the_item(tag_write: StatusCode) -> String {
+    let tags =
+        json!({"items": [{"id": 3, "name": "tools"}], "total": 1, "limit": 200, "offset": 0});
+    let item = json!({"id": 7, "name": "Drill", "description": "", "quantity": 1,
+        "location_id": null, "extra": {}, "archived": false, "created_at": "", "updated_at": ""});
+    let router = Router::new()
+        .route("/api/v1/tags", get(async move || Json(tags)))
+        .route(
+            "/api/v1/items",
+            post(async move || (StatusCode::CREATED, Json(item))),
+        )
+        .route("/api/v1/items/7/tags/3", put(async move || tag_write))
+        .fallback(async || StatusCode::INTERNAL_SERVER_ERROR);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await });
+    url
+}
+
+#[tokio::test]
+async fn a_failed_tag_reports_the_item_and_what_was_done() {
+    let args = ["item", "add", "--name", "Drill", "--tag", "tools"];
+    let created = json!({"method": "POST", "path": "/api/v1/items", "body": {"name": "Drill",
+        "description": "", "quantity": 1, "location_id": null, "extra": {}, "archived": false}});
+    let tagged = json!({"method": "PUT", "path": "/api/v1/items/7/tags/3"});
+
+    for (tag_write, done) in [
+        (StatusCode::INTERNAL_SERVER_ERROR, json!([created])),
+        // The tag is added, and reading the tags back fails.
+        (StatusCode::NO_CONTENT, json!([created, tagged])),
+    ] {
+        let pinv = Pinv::new(&failing_after_the_item(tag_write).await);
+
+        let json = pinv.run(&[&args[..], &["--json"]].concat()).await;
+        let text = pinv.run(&args).await;
+
+        assert_eq!((json.code, json.stdout.as_str()), (Some(1), ""));
+        let error: Value = serde_json::from_str(&json.stderr).unwrap();
+        assert_eq!((&error["id"], &error["status"]), (&json!(7), &json!(500)));
+        assert_eq!(error["done"], done);
+        assert!(text.stderr.contains("item #7"), "{}", text.stderr);
+        assert!(
+            text.stderr.contains("\nPOST /api/v1/items\n"),
+            "{}",
+            text.stderr
+        );
+    }
+}
+
+/// Sends each planned request as it stands, `{id}` being the item the first of them creates.
+async fn send_plan(root: &str, plan: &Value) {
+    let mut id = String::new();
+    for request in plan["requests"].as_array().unwrap() {
+        let method = request["method"].as_str().unwrap().parse().unwrap();
+        let path = request["path"].as_str().unwrap().replace("{id}", &id);
+        let mut send = http().request(method, format!("{root}{path}"));
+        if let Some(body) = request.get("body") {
+            send = send.json(body);
+        }
+        let response = send.send().await.unwrap();
+        assert!(response.status().is_success(), "{request}");
+        if path == "/api/v1/items" {
+            id = response.json::<Value>().await.unwrap()["id"].to_string();
+        }
+    }
+}
+
+/// The first item with its tags, without the times that tell two servers apart.
+async fn stored(pinv: &Pinv) -> Value {
+    let mut item = json_of(pinv, &["item", "get", "1"]).await;
+    item.as_object_mut()
+        .unwrap()
+        .retain(|key, _| !matches!(key.as_str(), "created_at" | "updated_at"));
+    item
+}
+
+#[tokio::test]
+async fn the_planned_requests_are_the_ones_sent() {
+    let (base, service, _dir) = serve().await;
+    define(&service, EntityType::Item, "serial", FieldType::Text).await;
+    service.create_tag("tools").await.unwrap();
+    let root = base.strip_suffix("/api/v1").unwrap();
+    let planned = Pinv::new(root);
+    let (real, _service, _real_dir) = inventory().await;
+
+    for command in [ADD] {
+        let plan = json_of(&planned, &[command, &["--dry-run"]].concat()).await;
+        send_plan(root, &plan).await;
+        json_of(&real, command).await;
+
+        assert_eq!(stored(&planned).await, stored(&real).await, "{command:?}");
+    }
 }

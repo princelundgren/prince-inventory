@@ -4,6 +4,7 @@ use prince_inventory_client::ClientError;
 use prince_inventory_core::ValidationError;
 use serde::Serialize;
 
+use crate::context::PlannedWrite;
 use crate::output::{Format, escape_line, json_text};
 
 const EXIT_ERROR: u8 = 1;
@@ -20,6 +21,16 @@ pub struct CliError {
     pub detail: String,
     /// The HTTP status of the answer, when the server's answer is what failed.
     pub status: Option<u16>,
+    /// What was already done when the failure came after a write.
+    partial: Option<Partial>,
+}
+
+/// The writes that succeeded before the command failed.
+#[derive(Debug, Serialize)]
+struct Partial {
+    /// The item that was written.
+    id: i64,
+    done: Vec<PlannedWrite>,
 }
 
 impl CliError {
@@ -29,6 +40,16 @@ impl CliError {
             code: code.to_owned(),
             detail: detail.into(),
             status: None,
+            partial: None,
+        }
+    }
+
+    /// This failure as one that came after the writes `done` to item `id`. With nothing done it
+    /// stays as it is.
+    pub fn after(self, id: i64, done: Vec<PlannedWrite>) -> Self {
+        Self {
+            partial: (!done.is_empty()).then_some(Partial { id, done }),
+            ..self
         }
     }
 
@@ -93,6 +114,8 @@ impl CliError {
             detail: &'a str,
             #[serde(skip_serializing_if = "Option::is_none")]
             status: Option<u16>,
+            #[serde(flatten)]
+            partial: Option<&'a Partial>,
         }
 
         match format {
@@ -100,13 +123,21 @@ impl CliError {
                 code: &self.code,
                 detail: &self.detail,
                 status: self.status,
+                partial: self.partial.as_ref(),
             }),
             Format::Text => {
                 let status = self
                     .status
                     .map(|status| format!(" (HTTP {status})"))
                     .unwrap_or_default();
-                format!("error: {}{status}", escape_line(&self.detail))
+                let mut text = format!("error: {}{status}", escape_line(&self.detail));
+                if let Some(Partial { id, done }) = &self.partial {
+                    text.push_str(&format!("\nbut item #{id} was written; already done:"));
+                    for write in done {
+                        text.push_str(&format!("\n{write}"));
+                    }
+                }
+                text
             }
         }
     }
@@ -144,6 +175,7 @@ impl From<ClientError> for CliError {
                 code: problem.code,
                 detail: problem.detail,
                 status: Some(status),
+                partial: None,
             },
             ClientError::UnexpectedStatus { status, body } => {
                 let detail = match body.trim() {

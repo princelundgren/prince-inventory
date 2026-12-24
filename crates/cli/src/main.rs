@@ -46,7 +46,7 @@ struct Cli {
 enum Command {
     /// Check server health and version
     Status,
-    /// List, find and show items
+    /// List, find, show and add items
     #[command(subcommand)]
     Item(ItemCommand),
     /// List, add and delete tags
@@ -63,7 +63,8 @@ impl Command {
                 ItemCommand::List { .. } | ItemCommand::Get { .. } | ItemCommand::Search { .. },
             )
             | Self::Tag(TagCommand::List { .. }) => false,
-            Self::Tag(TagCommand::Add { .. } | TagCommand::Delete { .. }) => true,
+            Self::Item(ItemCommand::Add(_))
+            | Self::Tag(TagCommand::Add { .. } | TagCommand::Delete { .. }) => true,
         }
     }
 }
