@@ -57,6 +57,29 @@ impl CliError {
         Self::new(EXIT_ERROR, "io", detail)
     }
 
+    /// A tag name that no tag has.
+    pub fn unknown_tag(name: &str) -> Self {
+        Self::new(
+            EXIT_NOT_FOUND,
+            "unknown_tag",
+            format!("there is no tag '{name}'"),
+        )
+    }
+
+    /// A deletion that could not ask and was not given `--yes`.
+    pub fn confirmation_required() -> Self {
+        Self::new(
+            EXIT_USAGE,
+            "confirmation_required",
+            "deleting needs --yes with --json or without a terminal",
+        )
+    }
+
+    /// A deletion that was declined when asked.
+    pub fn cancelled() -> Self {
+        Self::new(EXIT_ERROR, "cancelled", "nothing was deleted")
+    }
+
     /// Writes the error to standard error.
     pub fn report(&self, format: Format) {
         // Nowhere is left to report that standard error is gone.

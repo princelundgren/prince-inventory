@@ -1,11 +1,12 @@
 use std::fmt;
+use std::io::{BufRead, IsTerminal as _, Write};
 
 use prince_inventory_client::InventoryClient;
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::error::CliError;
-use crate::output::{self, Format};
+use crate::output::{self, Format, escape_line};
 
 /// What a command that talks to the server works with.
 pub struct Context {
@@ -13,6 +14,8 @@ pub struct Context {
     pub format: Format,
     /// Whether to print the writes instead of sending them.
     pub dry_run: bool,
+    /// Whether to delete without asking.
+    pub assume_yes: bool,
 }
 
 /// A write a dry run would have sent.
@@ -88,5 +91,69 @@ impl Context {
             requests,
         };
         self.answer(&plan, &text)
+    }
+
+    /// Passes when a deletion may go ahead: with `--yes`, or after the person at the terminal
+    /// agreed to `question`. A run for a program, with `--json` or without a terminal, never asks.
+    pub fn confirm(&self, question: &str) -> Result<(), CliError> {
+        if self.assume_yes {
+            return Ok(());
+        }
+        let stdin = std::io::stdin();
+        if !may_ask(self.format, stdin.is_terminal()) {
+            return Err(CliError::confirmation_required());
+        }
+        ask(question, stdin.lock(), std::io::stderr())
+    }
+}
+
+fn may_ask(format: Format, stdin_is_terminal: bool) -> bool {
+    format == Format::Text && stdin_is_terminal
+}
+
+fn ask(question: &str, mut answers: impl BufRead, mut prompt: impl Write) -> Result<(), CliError> {
+    let mut answer = String::new();
+    write!(prompt, "{} [y/N] ", escape_line(question))
+        .and_then(|()| prompt.flush())
+        .and_then(|()| answers.read_line(&mut answer))
+        .map_err(|error| CliError::io(format!("cannot ask for confirmation: {error}")))?;
+    match answer.trim().to_lowercase().as_str() {
+        "y" | "yes" => Ok(()),
+        _ => Err(CliError::cancelled()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_yes_agrees() {
+        let code = |typed: &str| {
+            ask("Delete?", typed.as_bytes(), Vec::new()).map_err(|error| (error.exit, error.code))
+        };
+
+        for typed in ["y\n", "yes\n", "Y\n"] {
+            assert_eq!(code(typed), Ok(()), "{typed}");
+        }
+        for typed in ["", "\n", "n\n", "yess\n"] {
+            assert_eq!(code(typed), Err((1, "cancelled".to_owned())), "{typed}");
+        }
+    }
+
+    #[test]
+    fn only_text_at_a_terminal_may_ask() {
+        assert!(may_ask(Format::Text, true));
+        assert!(!may_ask(Format::Text, false));
+        assert!(!may_ask(Format::Json, true));
+    }
+
+    #[test]
+    fn the_question_is_escaped() {
+        let mut prompt = Vec::new();
+
+        let _ = ask("Delete a\u{1b}b?", "n\n".as_bytes(), &mut prompt);
+
+        assert_eq!(prompt, br"Delete a\u{1b}b? [y/N] ");
     }
 }

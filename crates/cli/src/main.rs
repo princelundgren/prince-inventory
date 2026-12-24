@@ -32,6 +32,9 @@ struct Cli {
     )]
     dry_run: bool,
 
+    #[arg(long, global = true, help = "Delete without asking")]
+    yes: bool,
+
     #[command(subcommand)]
     command: Command,
 }
@@ -40,7 +43,7 @@ struct Cli {
 enum Command {
     /// Check server health and version
     Status,
-    /// List tags
+    /// List, add and delete tags
     #[command(subcommand)]
     Tag(TagCommand),
 }
@@ -50,7 +53,7 @@ impl Command {
     fn writes(&self) -> bool {
         match self {
             Self::Status | Self::Tag(TagCommand::List { .. }) => false,
-            Self::Tag(TagCommand::Add { .. }) => true,
+            Self::Tag(TagCommand::Add { .. } | TagCommand::Delete { .. }) => true,
         }
     }
 }
@@ -79,6 +82,7 @@ async fn run(cli: Cli, format: Format) -> Result<ExitCode, CliError> {
         client: connection::client(&cli.connection)?,
         format,
         dry_run: cli.dry_run,
+        assume_yes: cli.yes,
     };
     match cli.command {
         Command::Status => status(&context).await,

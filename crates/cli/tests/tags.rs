@@ -36,6 +36,56 @@ async fn a_page_says_when_there_is_more() {
 }
 
 #[tokio::test]
+async fn a_tag_is_found_beyond_the_first_page_and_in_any_letter_case() {
+    let names: Vec<String> = (0..200).map(|number| format!("a{number:03}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).chain(["Öl"]).collect();
+    let (pinv, _service, _dir) = with_tags(&names).await;
+
+    let found = pinv.run(&["tag", "delete", " ÖL ", "--yes"]).await;
+    let unknown = pinv.run(&["--json", "tag", "delete", "öl", "--yes"]).await;
+
+    assert_eq!(
+        (found.code, found.stdout.as_str()),
+        (Some(0), "deleted tag Öl\n")
+    );
+    assert_eq!(unknown.code, Some(3));
+    let error: serde_json::Value = serde_json::from_str(&unknown.stderr).unwrap();
+    assert_eq!(error["code"], "unknown_tag");
+    assert_eq!(error["detail"], "there is no tag 'öl'");
+}
+
+#[tokio::test]
+async fn deleting_without_a_terminal_needs_yes() {
+    let (pinv, _service, _dir) = with_tags(&["tools"]).await;
+
+    let text = pinv.run(&["tag", "delete", "tools"]).await;
+    let json = pinv.run(&["tag", "delete", "tools", "--json"]).await;
+    let kept = pinv.run(&["tag", "list"]).await;
+    let agreed = pinv
+        .run(&["--yes", "--json", "tag", "delete", "tools"])
+        .await;
+
+    assert_eq!((text.code, json.code), (Some(2), Some(2)));
+    let error: serde_json::Value = serde_json::from_str(&json.stderr).unwrap();
+    assert_eq!(error["code"], "confirmation_required");
+    assert_eq!(kept.stdout, "tools\n");
+    assert_eq!(agreed.code, Some(0));
+    let deleted: serde_json::Value = serde_json::from_str(&agreed.stdout).unwrap();
+    assert_eq!(deleted, serde_json::json!({"deleted": "tools"}));
+}
+
+#[tokio::test]
+async fn a_tag_with_an_escape_sequence_is_not_printed_raw() {
+    let (pinv, _service, _dir) = with_tags(&["a\u{1b}b"]).await;
+
+    let listed = pinv.run(&["tag", "list"]).await;
+    let deleted = pinv.run(&["tag", "delete", "a\u{1b}b", "--yes"]).await;
+
+    assert_eq!(listed.stdout, "a\\u{1b}b\n");
+    assert_eq!(deleted.stdout, "deleted tag a\\u{1b}b\n");
+}
+
+#[tokio::test]
 async fn an_added_tag_is_stored() {
     let (pinv, _service, _dir) = with_tags(&[]).await;
 
@@ -53,7 +103,8 @@ async fn a_dry_run_changes_nothing() {
     let add = pinv
         .run(&["tag", "add", "spares", "--dry-run", "--json"])
         .await;
-    let text = pinv.run(&["--dry-run", "tag", "add", "spares"]).await;
+    let add_text = pinv.run(&["tag", "add", "spares", "--dry-run"]).await;
+    let delete = pinv.run(&["--dry-run", "tag", "delete", "tools"]).await;
     let invalid = pinv.run(&["tag", "add", " ", "--dry-run"]).await;
     let kept = pinv.run(&["tag", "list"]).await;
 
@@ -64,10 +115,14 @@ async fn a_dry_run_changes_nothing() {
             {"method": "POST", "path": "/api/v1/tags", "body": {"name": "spares"}}
         ]})
     );
-    assert_eq!(text.code, Some(0));
     assert_eq!(
-        text.stdout,
+        add_text.stdout,
         "dry run, nothing is sent:\nPOST /api/v1/tags\n  {\n    \"name\": \"spares\"\n  }\n"
+    );
+    assert_eq!(delete.code, Some(0));
+    assert_eq!(
+        delete.stdout,
+        "dry run, nothing is sent:\nDELETE /api/v1/tags/1\n"
     );
     assert_eq!(invalid.code, Some(2));
     assert_eq!(kept.stdout, "tools\n");
