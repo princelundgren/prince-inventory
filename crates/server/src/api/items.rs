@@ -7,7 +7,8 @@ use prince_inventory_core::{
 use serde::Deserialize;
 use utoipa::IntoParams;
 
-use super::extract::{JsonBody, PathParam, QueryParams};
+use super::extract::{FormQuery, JsonBody, PathParam, given};
+use super::item_filter::item_filter;
 use super::problem::{ApiError, Problems};
 use super::{Created, created};
 use crate::service::Service;
@@ -17,12 +18,27 @@ use crate::service::Service;
 #[serde(deny_unknown_fields)]
 pub(super) struct ItemListQuery {
     /// Page size from 1 to 200; 50 if left out
+    #[serde(default, deserialize_with = "given")]
     limit: Option<i64>,
     /// How many records to skip
+    #[serde(default, deserialize_with = "given")]
     offset: Option<i64>,
     #[serde(default)]
     #[param(inline)]
     archived: ArchivedFilter,
+    /// Only items in this location
+    #[serde(default, deserialize_with = "given")]
+    location: Option<i64>,
+    /// With `location`: whether items in the locations inside it count too
+    #[serde(default, deserialize_with = "given")]
+    nested: Option<bool>,
+    /// Only items with this tag; given more than once, with every one of them
+    #[serde(default)]
+    tag: Vec<i64>,
+    /// Only items whose custom field has this value, or has it among its choices, as `key=value`;
+    /// given more than once, all must match
+    #[serde(default)]
+    field: Vec<String>,
 }
 
 /// List items, oldest first
@@ -34,12 +50,17 @@ pub(super) struct ItemListQuery {
 )]
 pub(super) async fn list_items(
     State(service): State<Service>,
-    QueryParams(query): QueryParams<ItemListQuery>,
+    FormQuery(query): FormQuery<ItemListQuery>,
 ) -> Result<Json<Page<Item>>, ApiError> {
     let page = PageRequest::new(query.limit, query.offset)?;
-    Ok(Json(
-        service.list_items(&query.archived.into(), page).await?,
-    ))
+    let filter = item_filter(
+        query.archived,
+        query.location,
+        query.nested,
+        &query.tag,
+        &query.field,
+    )?;
+    Ok(Json(service.list_items(&filter, page).await?))
 }
 
 /// Create an item

@@ -10,8 +10,8 @@ use common::{TEST_KEY, serve, serve_with_upload_limit};
 use prince_inventory_client::{ClientError, InventoryClient};
 use prince_inventory_core::{
     ArchivedFilter, AttachmentTarget, DeleteMode, EntityType, FieldDeleteMode, FieldDraft,
-    FieldKey, FieldPreset, FieldType, Filename, ItemDraft, ItemId, ItemPatch, LocationDraft,
-    LocationPatch, MimeType, PageRequest, TagDraft,
+    FieldFilter, FieldKey, FieldPreset, FieldType, Filename, ItemDraft, ItemFilter, ItemId,
+    ItemPatch, LocationDraft, LocationFilter, LocationPatch, MimeType, PageRequest, TagDraft,
 };
 use prince_inventory_server::service::Service;
 use tempfile::TempDir;
@@ -73,6 +73,59 @@ async fn items_are_managed_listed_and_searched() {
     client.delete_item(saw.id).await.unwrap();
     assert_refused(client.get_item(saw.id).await, 404, "not_found");
     assert_refused(client.adjust_quantity(saw.id, 1).await, 404, "not_found");
+}
+
+#[tokio::test]
+async fn every_part_of_a_filter_is_sent() {
+    let (client, service, _dir) = client().await;
+    let house = LocationDraft::new("house");
+    let house = client.create_location(&house).await.unwrap().id;
+    let mut attic = LocationDraft::new("attic");
+    attic.parent_id = Some(house);
+    let attic = client.create_location(&attic).await.unwrap().id;
+    common::define(&service, EntityType::Item, "note", FieldType::Text).await;
+    let mut saw = ItemDraft::new("saw");
+    saw.location_id = Some(attic);
+    saw.extra.insert("note".to_owned(), "50% & a=b+c".into());
+    let saw = client.create_item(&saw).await.unwrap();
+    let mut tags = Vec::new();
+    for name in ["old", "sharp"] {
+        let name = name.to_owned();
+        let tag = client.create_tag(&TagDraft { name }).await.unwrap().id;
+        client.add_item_tag(saw.id, tag).await.unwrap();
+        tags.push(tag);
+    }
+    let unused = TagDraft {
+        name: "unused".to_owned(),
+    };
+    let unused = client.create_tag(&unused).await.unwrap().id;
+    let all = ItemFilter {
+        archived: ArchivedFilter::Exclude,
+        location: Some(LocationFilter {
+            id: house,
+            nested: true,
+        }),
+        tags,
+        fields: vec![FieldFilter::parse("note=50% & a=b+c").unwrap()],
+    };
+    let page = PageRequest::default();
+
+    let listed = client.list_items(&all, page).await.unwrap();
+    let found = client.search_items("saw", &all, page).await.unwrap();
+
+    assert_eq!(listed.items, std::slice::from_ref(&saw));
+    assert_eq!(found.items, [saw]);
+    let mut others = [all.clone(), all.clone(), all.clone(), all];
+    others[0].archived = ArchivedFilter::Only;
+    others[1].location.as_mut().unwrap().nested = false;
+    others[2].tags.push(unused);
+    others[3].fields[0].value = "50%".to_owned();
+    for other in others {
+        let listed = client.list_items(&other, page).await.unwrap();
+        assert!(listed.items.is_empty(), "{other:?}");
+        let found = client.search_items("saw", &other, page).await.unwrap();
+        assert!(found.items.is_empty(), "{other:?}");
+    }
 }
 
 #[tokio::test]

@@ -4,7 +4,8 @@ use prince_inventory_core::{ArchivedFilter, Item, Page, PageRequest};
 use serde::Deserialize;
 use utoipa::IntoParams;
 
-use super::extract::QueryParams;
+use super::extract::{FormQuery, given};
+use super::item_filter::item_filter;
 use super::problem::{ApiError, Problems};
 use crate::service::Service;
 
@@ -15,12 +16,27 @@ pub(super) struct SearchQuery {
     /// Words an item must all have; the last also matches as a prefix
     q: String,
     /// Page size from 1 to 200; 50 if left out
+    #[serde(default, deserialize_with = "given")]
     limit: Option<i64>,
     /// How many records to skip
+    #[serde(default, deserialize_with = "given")]
     offset: Option<i64>,
     #[serde(default)]
     #[param(inline)]
     archived: ArchivedFilter,
+    /// Only items in this location
+    #[serde(default, deserialize_with = "given")]
+    location: Option<i64>,
+    /// With `location`: whether items in the locations inside it count too
+    #[serde(default, deserialize_with = "given")]
+    nested: Option<bool>,
+    /// Only items with this tag; given more than once, with every one of them
+    #[serde(default)]
+    tag: Vec<i64>,
+    /// Only items whose custom field has this value, or has it among its choices, as `key=value`;
+    /// given more than once, all must match
+    #[serde(default)]
+    field: Vec<String>,
 }
 
 /// Search items, best match first
@@ -32,11 +48,16 @@ pub(super) struct SearchQuery {
 )]
 pub(super) async fn search_items(
     State(service): State<Service>,
-    QueryParams(query): QueryParams<SearchQuery>,
+    FormQuery(query): FormQuery<SearchQuery>,
 ) -> Result<Json<Page<Item>>, ApiError> {
     let page = PageRequest::new(query.limit, query.offset)?;
-    let items = service
-        .search_items(&query.q, &query.archived.into(), page)
-        .await?;
+    let filter = item_filter(
+        query.archived,
+        query.location,
+        query.nested,
+        &query.tag,
+        &query.field,
+    )?;
+    let items = service.search_items(&query.q, &filter, page).await?;
     Ok(Json(items))
 }

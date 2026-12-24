@@ -1,0 +1,202 @@
+mod common;
+
+use common::{define, problem, serve};
+use prince_inventory_core::{
+    EntityType, FieldDraft, FieldKey, FieldType, Item, ItemDraft, LocationDraft, LocationId, Page,
+};
+use prince_inventory_server::service::Service;
+use serde_json::{Value, json};
+
+async fn location(service: &Service, name: &str, parent: Option<LocationId>) -> LocationId {
+    let mut draft = LocationDraft::new(name);
+    draft.parent_id = parent;
+    service.create_location(&draft).await.unwrap().id
+}
+
+/// Fills an inventory where every name starts with "part", so a search for that finds what the
+/// list does. Location 1 holds 2, which holds 3; 4 is beside them. Tag 1 is "small", tag 2 "blue".
+async fn fill(service: &Service) {
+    let room = location(service, "room", None).await;
+    let shelf = location(service, "shelf", Some(room)).await;
+    let drawer = location(service, "drawer", Some(shelf)).await;
+    let shed = location(service, "shed", None).await;
+    let small = service.create_tag("small").await.unwrap().id;
+    let blue = service.create_tag("blue").await.unwrap().id;
+    for (key, field_type) in [
+        ("note", FieldType::Text),
+        ("volts", FieldType::Integer),
+        ("weight", FieldType::Float),
+        ("works", FieldType::Boolean),
+    ] {
+        define(service, EntityType::Item, key, field_type).await;
+    }
+    let mut uses = FieldDraft::new("uses", FieldType::Choice);
+    uses.choices = ["home", "work"].map(str::to_owned).to_vec();
+    uses.multi_choice = true;
+    let key = FieldKey::parse("uses").unwrap();
+    service
+        .create_field(EntityType::Item, &key, &uses)
+        .await
+        .unwrap();
+
+    for (name, place, tags, extra, archived) in [
+        (
+            "part a",
+            Some(room),
+            &[small][..],
+            json!({"note": "a=b", "volts": 12, "works": true}),
+            false,
+        ),
+        (
+            "part b",
+            Some(shelf),
+            &[small, blue],
+            json!({"note": "A=B", "volts": 5, "weight": 2, "uses": ["work", "home"]}),
+            false,
+        ),
+        (
+            "part c",
+            Some(drawer),
+            &[blue],
+            json!({"note": "12", "weight": 2.5, "works": false, "uses": ["home"]}),
+            false,
+        ),
+        ("part d", Some(shed), &[], json!({"volts": 12}), true),
+        (
+            "part e",
+            None,
+            &[small],
+            json!({"weight": 9_007_199_254_740_993_i64}),
+            false,
+        ),
+    ] {
+        let mut draft = ItemDraft::new(name);
+        draft.location_id = place;
+        draft.extra = extra.as_object().unwrap().clone();
+        draft.archived = archived;
+        let item = service.create_item(&draft).await.unwrap().id;
+        for &tag in tags {
+            service.add_item_tag(item, tag).await.unwrap();
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_list_and_the_search_take_the_same_filters() {
+    let (base, service, _dir) = serve().await;
+    fill(&service).await;
+    let http = common::http();
+
+    for (query, expected) in [
+        ("", "abce"),
+        ("location=1", "a"),
+        ("location=1&nested=false", "a"),
+        ("location=1&nested=true", "abc"),
+        ("location=2&nested=true", "bc"),
+        ("location=4", ""),
+        ("location=4&archived=include", "d"),
+        ("tag=1", "abe"),
+        ("tag=1&tag=2", "b"),
+        ("tag=1&tag=1", "abe"),
+        ("field=note%3Da%3Db", "a"),
+        ("field=note%3D12", "c"),
+        ("field=note%3Da", ""),
+        ("field=volts%3D12", "a"),
+        ("field=volts%3D12&archived=include", "ad"),
+        ("field=weight%3D2", "b"),
+        ("field=weight%3D2.0", "b"),
+        ("field=weight%3D2.5", "c"),
+        ("field=weight%3D9007199254740993", "e"),
+        ("field=works%3Dtrue", "a"),
+        ("field=works%3Dfalse", "c"),
+        ("field=uses%3Dhome", "bc"),
+        ("field=uses%3Dhome&field=uses%3Dwork", "b"),
+        ("field=volts%3D5&field=weight%3D2", "b"),
+        ("location=1&nested=true&tag=2&field=uses%3Dhome", "bc"),
+        ("location=3&tag=1", ""),
+    ] {
+        for path in ["items?", "search?q=part&"] {
+            let request = http.get(format!("{base}/{path}{query}"));
+            let answer = request.send().await.unwrap();
+            assert_eq!(answer.status(), 200, "{path}{query}");
+            let page: Page<Item> = answer.json().await.unwrap();
+
+            let mut found: Vec<&str> = page
+                .items
+                .iter()
+                .map(|item| item.name.trim_start_matches("part "))
+                .collect();
+            found.sort_unstable();
+            assert_eq!(found.concat(), expected, "{path}{query}");
+            assert_eq!(page.total, expected.len() as i64, "{path}{query}");
+        }
+    }
+    let first = http.get(format!("{base}/items?tag=1&limit=1&offset=1"));
+    let page: Page<Item> = first.send().await.unwrap().json().await.unwrap();
+    assert_eq!((page.items[0].name.as_str(), page.total), ("part b", 3));
+}
+
+#[tokio::test]
+async fn a_filter_that_cannot_be_met_as_asked_is_refused() {
+    let (base, service, _dir) = serve().await;
+    fill(&service).await;
+    let http = common::http();
+    let too_many_tags = "tag=1&".repeat(21);
+    let too_many_fields = "field=volts%3D12&".repeat(21);
+
+    for (query, status, code) in [
+        ("location=9", 404, "not_found"),
+        ("location=9&nested=true", 404, "not_found"),
+        ("tag=1&tag=9", 404, "not_found"),
+        ("nested=true", 422, "validation"),
+        ("nested=false", 422, "validation"),
+        ("field=colour%3Dred", 422, "validation"),
+        ("field=volts", 422, "validation"),
+        ("field=volts%3Dmany", 422, "validation"),
+        ("field=volts%3D", 422, "validation"),
+        ("field=note%3D", 422, "validation"),
+        ("field=uses%3Dplay", 422, "validation"),
+        (too_many_tags.as_str(), 422, "validation"),
+        (too_many_fields.as_str(), 422, "validation"),
+        ("location=", 400, "invalid_request"),
+        ("location=1&location=2", 400, "invalid_request"),
+        ("location=1&nested=", 400, "invalid_request"),
+        ("tag=", 400, "invalid_request"),
+        ("tag=small", 400, "invalid_request"),
+        ("tags=1", 400, "invalid_request"),
+        ("limit=", 400, "invalid_request"),
+        ("limit=1&limit=2", 400, "invalid_request"),
+        ("offset=", 400, "invalid_request"),
+        ("archived=", 400, "invalid_request"),
+    ] {
+        // A search without words finds nothing, but a bad filter is still an error.
+        for path in ["items?", "search?q=part&", "search?q=&"] {
+            let request = http.get(format!("{base}/{path}{query}"));
+            let answer = request.send().await.unwrap();
+            assert_eq!(answer.status(), status, "{path}{query}");
+            problem(answer, status, code).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_api_document_lists_the_filters_as_repeatable() {
+    let document = serde_json::to_value(prince_inventory_server::openapi_document()).unwrap();
+
+    for path in ["/api/v1/items", "/api/v1/search"] {
+        let parameters = document["paths"][path]["get"]["parameters"]
+            .as_array()
+            .unwrap();
+        let schema_type = |name: &str| -> &Value {
+            let parameter = parameters.iter().find(|it| it["name"] == name).unwrap();
+            assert_ne!(parameter["required"], true, "{path} {name}");
+            &parameter["schema"]["type"]
+        };
+        for name in ["tag", "field"] {
+            assert_eq!(schema_type(name), "array", "{path} {name}");
+        }
+        for name in ["location", "nested"] {
+            schema_type(name);
+        }
+    }
+}

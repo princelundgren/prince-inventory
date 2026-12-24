@@ -1,8 +1,10 @@
 use prince_inventory_core::{
     Item, ItemFilter, MAX_SEARCH_QUERY_LEN, Page, PageRequest, ValidationError,
 };
+use sqlx::Row;
 
-use super::items::{archived_range, item_from_row, select_items};
+use super::item_filter::{Conditions, meets_filter};
+use super::items::{item_from_row, select_items};
 use super::{Service, ServiceResult};
 
 impl Service {
@@ -25,33 +27,36 @@ impl Service {
             }
             .into());
         }
+        // One snapshot for every read, so the total agrees with the rows.
+        let mut tx = self.pool.begin().await?;
+        let conditions = Conditions::look_up(&mut tx, filter).await?;
         let Some(expression) = match_expression(query) else {
             return Ok(page.answer(Vec::new(), 0));
         };
-        let (lowest, highest) = archived_range(filter.archived);
-        // One snapshot for both reads, so the total agrees with the rows.
-        let mut tx = self.pool.begin().await?;
-        let total = sqlx::query_scalar(
+        let count = concat!(
             "SELECT COUNT(*) FROM item_search JOIN items ON items.id = item_search.rowid \
-             WHERE item_search MATCH ? AND items.archived BETWEEN ? AND ?",
-        )
-        .bind(&expression)
-        .bind(lowest)
-        .bind(highest)
-        .fetch_one(&mut *tx)
-        .await?;
-        let rows = sqlx::query(select_items!(
-            "JOIN (SELECT rowid AS match_id, rank FROM item_search WHERE item_search MATCH ?) \
-             ON match_id = id WHERE archived BETWEEN ? AND ? \
-             ORDER BY rank, id LIMIT ? OFFSET ?"
-        ))
-        .bind(&expression)
-        .bind(lowest)
-        .bind(highest)
-        .bind(page.limit())
-        .bind(page.offset())
-        .fetch_all(&mut *tx)
-        .await?;
+             WHERE item_search MATCH ?6 AND ",
+            meets_filter!()
+        );
+        let total = conditions
+            .bind(sqlx::query(count))
+            .bind(&expression)
+            .fetch_one(&mut *tx)
+            .await?
+            .try_get(0)?;
+        let select = select_items!(
+            "JOIN (SELECT rowid AS match_id, rank FROM item_search WHERE item_search MATCH ?6) \
+             ON match_id = items.id WHERE ",
+            meets_filter!(),
+            " ORDER BY rank, items.id LIMIT ?7 OFFSET ?8"
+        );
+        let rows = conditions
+            .bind(sqlx::query(select))
+            .bind(&expression)
+            .bind(page.limit())
+            .bind(page.offset())
+            .fetch_all(&mut *tx)
+            .await?;
         let items = rows.iter().map(item_from_row).collect::<Result<_, _>>()?;
         Ok(page.answer(items, total))
     }

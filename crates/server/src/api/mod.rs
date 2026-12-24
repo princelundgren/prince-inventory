@@ -9,6 +9,7 @@ mod extract;
 mod fields;
 mod gate;
 mod health;
+mod item_filter;
 mod items;
 mod locations;
 mod problem;

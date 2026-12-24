@@ -19,7 +19,7 @@ prince-inventory-client = { path = "crates/client" }
 prince-inventory-server = { path = "crates/server" }
 
 axum = "0.8.9"
-axum-extra = { version = "0.12.7", features = ["cookie"] }
+axum-extra = { version = "0.12.7", features = ["cookie", "query"] }
 clap = { version = "4.6.10", features = ["derive", "env"] }
 cookie = "0.18.4"
 futures-util = "0.3.31"
