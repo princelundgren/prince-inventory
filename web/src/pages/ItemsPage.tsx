@@ -11,18 +11,22 @@ import { Heading, Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { VStack } from '@astryxdesign/core/VStack';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import type { PageItem, PageItemItemsItem } from '../api/generated/model';
 import { isRefused } from '../api/query-client';
-import { FilterError, listAddress, readFilter, type ItemFilter } from '../items/item-filter';
+import { FilterError, listAddress, tryReadFilter, type ItemFilter } from '../items/item-filter';
 import { itemsQuery, PAGE_SIZE } from '../items/items-query';
+import { locationNames, locationsQuery } from '../locations/locations-query';
 
-const COLUMNS: TableColumn<PageItemItemsItem>[] = [
+/** The name of a location, or what to show in its place. */
+type LocationName = (id: number) => string;
+
+const columns = (locationName: LocationName): TableColumn<PageItemItemsItem>[] => [
   {
     key: 'name',
     header: 'Name',
-    width: proportional(3),
+    width: proportional(2),
     renderCell: ({ name, description }) => (
       <VStack>
         <Text>{name}</Text>
@@ -33,6 +37,11 @@ const COLUMNS: TableColumn<PageItemItemsItem>[] = [
         )}
       </VStack>
     ),
+  },
+  {
+    key: 'location_id',
+    header: 'Location',
+    renderCell: ({ location_id }) => (location_id === null ? null : locationName(location_id)),
   },
   {
     key: 'quantity',
@@ -46,32 +55,33 @@ export function ItemsPage() {
   const [params] = useSearchParams();
   const filter = tryReadFilter(params);
   const heading = useRef<HTMLHeadingElement>(null);
+  const { data: tree, isPending } = useQuery(locationsQuery);
+  const locations = useMemo(() => locationNames(tree ?? []), [tree]);
+  const locationName = (id: number) => locations.get(id) ?? (isPending ? '…' : 'Unknown');
+  const location =
+    filter instanceof FilterError || filter.location === undefined
+      ? undefined
+      : locations.get(filter.location);
   return (
     <VStack padding={6} gap={4}>
       <Heading level={1} ref={heading} tabIndex={-1} style={{ outline: 'none' }}>
-        Items
+        {location === undefined ? 'Items' : `Items in ${location}`}
       </Heading>
       {filter instanceof FilterError ? (
         <FilterProblem message={filter.message} />
       ) : (
         <>
           <SearchForm filter={filter} />
-          <ItemList key={listAddress(filter)} filter={filter} heading={heading} />
+          <ItemList
+            key={listAddress(filter)}
+            filter={filter}
+            locationName={locationName}
+            heading={heading}
+          />
         </>
       )}
     </VStack>
   );
-}
-
-function tryReadFilter(params: URLSearchParams): ItemFilter | FilterError {
-  try {
-    return readFilter(params);
-  } catch (error) {
-    if (error instanceof FilterError) {
-      return error;
-    }
-    throw error;
-  }
 }
 
 function SearchForm({ filter }: { filter: ItemFilter }) {
@@ -133,15 +143,16 @@ function useFocusIfLost(heading: RefObject<HTMLHeadingElement | null>) {
 
 interface ItemListProps {
   filter: ItemFilter;
+  locationName: LocationName;
   heading: RefObject<HTMLHeadingElement | null>;
 }
 
-function ItemList({ filter, heading }: ItemListProps) {
+function ItemList({ filter, locationName, heading }: ItemListProps) {
   const items = useQuery(itemsQuery(filter));
   useFocusIfLost(heading);
 
   if (items.data !== undefined) {
-    return <ItemTable filter={filter} page={items.data} />;
+    return <ItemTable filter={filter} locationName={locationName} page={items.data} />;
   }
   if (items.isPending) {
     return <Loading heading={heading} />;
@@ -168,7 +179,11 @@ function Loading({ heading }: Pick<ItemListProps, 'heading'>) {
   );
 }
 
-function ItemTable({ filter, page }: { filter: ItemFilter; page: PageItem }) {
+interface ItemTableProps extends Omit<ItemListProps, 'heading'> {
+  page: PageItem;
+}
+
+function ItemTable({ filter, locationName, page }: ItemTableProps) {
   const { offset: _, ...withoutOffset } = filter;
   const isFiltered = listAddress(withoutOffset) !== '/';
   const announce = useAnnounce();
@@ -202,7 +217,7 @@ function ItemTable({ filter, page }: { filter: ItemFilter; page: PageItem }) {
   }
   return (
     <VStack gap={4}>
-      <Table data={page.items} columns={COLUMNS} idKey="id" aria-label="Items" />
+      <Table data={page.items} columns={columns(locationName)} idKey="id" aria-label="Items" />
       <Pagination
         page={Math.floor(page.offset / PAGE_SIZE) + 1}
         pageSize={PAGE_SIZE}

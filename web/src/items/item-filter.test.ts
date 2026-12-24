@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { FilterError, listAddress, readFilter } from './item-filter';
+import { FilterError, inLocation, listAddress, readFilter, tryReadFilter } from './item-filter';
 
 function read(query: string) {
   return readFilter(new URLSearchParams(query));
@@ -30,6 +30,22 @@ test.each(['', 'q=', 'q=+', 'offset=0'])('an address with "%s" is the whole list
 
 test('leaves out an empty search and the first page', () => {
   expect(listAddress({ q: '  ', offset: 0, tag: [1] })).toBe('/?tag=1');
+});
+
+test('gives the error of a refused address back', () => {
+  expect(tryReadFilter(new URLSearchParams('q=drill'))).toEqual({ q: 'drill' });
+  expect(tryReadFilter(new URLSearchParams('archived=all'))).toBeInstanceOf(FilterError);
+});
+
+test('a location is chosen together with the ones inside it', () => {
+  expect(listAddress(inLocation(read('q=drill'), 7))).toBe('/?q=drill&location=7&nested=true');
+});
+
+test('another location keeps the other filters and starts at the first page', () => {
+  const filter = read('q=drill&location=3&nested=true&tag=1&offset=50');
+
+  expect(listAddress(inLocation(filter, 7))).toBe('/?q=drill&location=7&nested=true&tag=1');
+  expect(listAddress(inLocation(filter, undefined))).toBe('/?q=drill&tag=1');
 });
 
 test.each([
