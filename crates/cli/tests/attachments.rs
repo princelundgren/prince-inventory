@@ -408,6 +408,28 @@ async fn a_file_that_differs_from_its_record_is_not_saved() {
 }
 
 #[tokio::test]
+async fn a_file_larger_than_its_record_is_not_saved() {
+    let folder = folder(&[]);
+    let file = path(&folder, "a.txt");
+    let pinv = Pinv::new(&sending(|| "fourteen").await);
+
+    let run = pinv
+        .run(&["attach", "get", "1", "--output", &file, "--json"])
+        .await;
+
+    assert_eq!(run.code, Some(1), "{}", run.stderr);
+    let error: Value = serde_json::from_str(&run.stderr).unwrap();
+    assert_eq!(
+        error,
+        json!({
+            "code": "unexpected_answer",
+            "detail": "the answer is larger than the 4 bytes allowed for it",
+        })
+    );
+    assert!(!fs::exists(&file).unwrap());
+}
+
+#[tokio::test]
 async fn a_file_made_during_the_download_is_kept() {
     let folder = folder(&[]);
     let file = path(&folder, "a.txt");

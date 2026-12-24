@@ -186,14 +186,10 @@ async fn files_are_uploaded_downloaded_and_deleted() {
             .await;
         assert_eq!(listed.unwrap().items, std::slice::from_ref(&stored));
         assert_eq!(client.get_attachment(stored.id).await.unwrap(), stored);
-        let downloaded = client.download_attachment(stored.id).await;
+        let downloaded = client.download_attachment(&stored).await;
         assert_eq!(downloaded.unwrap(), content);
         client.delete_attachment(stored.id).await.unwrap();
-        assert_refused(
-            client.download_attachment(stored.id).await,
-            404,
-            "not_found",
-        );
+        assert_refused(client.download_attachment(&stored).await, 404, "not_found");
     }
 }
 

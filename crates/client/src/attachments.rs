@@ -3,7 +3,7 @@ use prince_inventory_core::{
 };
 use reqwest::header;
 
-use crate::{ClientError, InventoryClient};
+use crate::{ClientError, InventoryClient, body_within};
 
 impl InventoryClient {
     pub async fn list_attachments(
@@ -28,7 +28,7 @@ impl InventoryClient {
             .query(&[("filename", filename.as_str())])
             .header(header::CONTENT_TYPE, mime_type.as_str())
             .body(content);
-        Ok(self.send_untimed(request).await?.json().await?)
+        self.parsed(self.send_untimed(request).await?).await
     }
 
     pub async fn get_attachment(&self, id: AttachmentId) -> Result<Attachment, ClientError> {
@@ -36,11 +36,16 @@ impl InventoryClient {
         self.json(self.http.get(url)).await
     }
 
-    /// The content of the attachment. No request timeout applies, however long it takes.
-    pub async fn download_attachment(&self, id: AttachmentId) -> Result<Vec<u8>, ClientError> {
-        let url = self.url(&format!("attachments/{}/content", id.0));
+    /// The content of the attachment, or [`ClientError::TooLarge`] when it is larger than the
+    /// record says. No request timeout applies, however long it takes.
+    pub async fn download_attachment(
+        &self,
+        attachment: &Attachment,
+    ) -> Result<Vec<u8>, ClientError> {
+        let url = self.url(&format!("attachments/{}/content", attachment.id.0));
         let response = self.send_untimed(self.http.get(url)).await?;
-        Ok(response.bytes().await?.into())
+        let size = u64::try_from(attachment.size_bytes).unwrap_or(0);
+        body_within(response, size).await
     }
 
     pub async fn delete_attachment(&self, id: AttachmentId) -> Result<(), ClientError> {

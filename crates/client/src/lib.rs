@@ -14,6 +14,9 @@ use url::{Host, Url};
 const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_ERROR_BODY_BYTES: usize = 64 * 1024;
+/// Room for a page of the largest items, about 32 MiB, and for a tree of tens of thousands of
+/// locations.
+const MAX_JSON_BYTES: u64 = 64 * 1024 * 1024;
 
 #[derive(Debug, Error)]
 pub enum ClientError {
@@ -23,6 +26,13 @@ pub enum ClientError {
     InvalidBaseUrl(String),
     #[error("HTTP request failed: {0}")]
     Http(#[from] reqwest::Error),
+    /// A successful answer that is not the JSON the API gives. The message leaves out the cause,
+    /// which can quote the answer at any length.
+    #[error("the answer is not what the API gives (line {}, column {})", .0.line(), .0.column())]
+    InvalidJson(#[from] serde_json::Error),
+    /// A successful answer over the size allowed for it. The rest of it was not read.
+    #[error("the answer is larger than the {limit} bytes allowed for it")]
+    TooLarge { limit: u64 },
     /// The server refused the request and said why.
     #[error("{} (HTTP {status}): {}", problem.title, problem.detail)]
     Problem {
@@ -41,6 +51,7 @@ pub struct InventoryClient {
     http: reqwest::Client,
     /// For every request but a file transfer
     request_timeout: Duration,
+    max_json_bytes: u64,
 }
 
 impl std::fmt::Debug for InventoryClient {
@@ -71,6 +82,7 @@ impl InventoryClient {
             token,
             http: http.build()?,
             request_timeout: DEFAULT_REQUEST_TIMEOUT,
+            max_json_bytes: MAX_JSON_BYTES,
         })
     }
 
@@ -99,7 +111,12 @@ impl InventoryClient {
     }
 
     async fn json<T: DeserializeOwned>(&self, request: RequestBuilder) -> Result<T, ClientError> {
-        Ok(self.send(request).await?.json().await?)
+        self.parsed(self.send(request).await?).await
+    }
+
+    async fn parsed<T: DeserializeOwned>(&self, response: Response) -> Result<T, ClientError> {
+        let body = body_within(response, self.max_json_bytes).await?;
+        Ok(serde_json::from_slice(&body)?)
     }
 
     /// The answer to the request, if it is a success and arrives in time.
@@ -122,6 +139,21 @@ impl InventoryClient {
             None => req,
         }
     }
+}
+
+/// The whole answer, or an error as soon as it turns out to be larger than `limit` bytes.
+async fn body_within(mut response: Response, limit: u64) -> Result<Vec<u8>, ClientError> {
+    if response.content_length().is_some_and(|size| size > limit) {
+        return Err(ClientError::TooLarge { limit });
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        if (body.len() + chunk.len()) as u64 > limit {
+            return Err(ClientError::TooLarge { limit });
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
 }
 
 async fn refusal(response: Response, body_timeout: Duration) -> ClientError {
@@ -220,7 +252,11 @@ mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
 
-    use prince_inventory_core::{AttachmentId, AttachmentTarget, Filename, ItemId, MimeType};
+    use prince_inventory_core::{
+        Attachment, AttachmentId, AttachmentTarget, Filename, Item, ItemId, LocationId,
+        LocationNode, MAX_DESCRIPTION_LEN, MAX_EXTRA_BYTES, MAX_NAME_LEN, MAX_PAGE_LIMIT, MimeType,
+        Quantity,
+    };
 
     use super::*;
 
@@ -320,6 +356,123 @@ mod tests {
         url
     }
 
+    /// The record of attachment 1, a file of `size_bytes`.
+    fn record(size_bytes: i64) -> Attachment {
+        serde_json::from_value(serde_json::json!({
+            "id": 1, "entity_type": "item", "entity_id": 1, "filename": "a",
+            "mime_type": "text/plain", "sha256": "0".repeat(64), "size_bytes": size_bytes,
+            "created_at": "2026-01-01T00:00:00Z"
+        }))
+        .unwrap()
+    }
+
+    /// Answers one request with `answer` and keeps the connection open, as if more were to come.
+    fn unfinished(answer: String) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut connection, _) = listener.accept().unwrap();
+            let _ = connection.read(&mut [0; 4096]);
+            connection.write_all(answer.as_bytes()).unwrap();
+            std::thread::sleep(Duration::from_secs(60));
+        });
+        url
+    }
+
+    /// Answers that go over 8 bytes, with and without saying so in advance.
+    fn over_eight_bytes() -> [String; 2] {
+        [
+            "HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\n".to_owned(),
+            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\n     \r\n4\r\n    \r\n"
+                .to_owned(),
+        ]
+    }
+
+    #[tokio::test]
+    async fn a_json_answer_over_the_limit_is_refused_without_the_rest() {
+        for answer in over_eight_bytes() {
+            let mut client = InventoryClient::new(unfinished(answer.clone()), None).unwrap();
+            client.max_json_bytes = 8;
+
+            let refused = tokio::time::timeout(Duration::from_secs(5), client.location_tree());
+
+            let error = refused.await.expect("no wait for the rest").unwrap_err();
+            assert!(
+                matches!(error, ClientError::TooLarge { limit: 8 }),
+                "{answer:?}: {error}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_download_stops_once_it_is_larger_than_its_record() {
+        for answer in over_eight_bytes() {
+            let client = InventoryClient::new(unfinished(answer.clone()), None).unwrap();
+
+            let file = record(8);
+            let refused =
+                tokio::time::timeout(Duration::from_secs(5), client.download_attachment(&file));
+
+            let error = refused.await.expect("no wait for the rest").unwrap_err();
+            assert!(
+                matches!(error, ClientError::TooLarge { limit: 8 }),
+                "{answer:?}: {error}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn an_answer_of_exactly_the_limit_is_read() {
+        let url = answering("200 OK", "application/json", "[      ]");
+        let mut client = InventoryClient::new(url, None).unwrap();
+        client.max_json_bytes = 8;
+
+        assert_eq!(client.location_tree().await.unwrap(), []);
+    }
+
+    #[tokio::test]
+    async fn an_answer_that_is_not_what_the_api_gives_is_not_quoted() {
+        let url = answering("200 OK", "application/json", r#""a long text""#);
+
+        let error = InventoryClient::new(url, None)
+            .unwrap()
+            .location_tree()
+            .await
+            .unwrap_err();
+
+        assert!(matches!(error, ClientError::InvalidJson(_)), "{error}");
+        assert!(!error.to_string().contains("long"), "{error}");
+    }
+
+    #[test]
+    fn the_limit_leaves_room_for_the_largest_answers() {
+        // JSON writes U+0001 in six bytes, the most any character takes.
+        let widest = |chars: usize| "\u{1}".repeat(chars);
+        let item = Item {
+            id: ItemId(i64::MAX),
+            name: widest(MAX_NAME_LEN),
+            description: widest(MAX_DESCRIPTION_LEN),
+            quantity: Quantity::new(i64::MAX).unwrap(),
+            location_id: Some(LocationId(i64::MAX)),
+            extra: serde_json::Map::new(),
+            archived: false,
+            created_at: "2026-01-01T00:00:00.000Z".to_owned(),
+            updated_at: "2026-01-01T00:00:00.000Z".to_owned(),
+        };
+        let location = LocationNode {
+            id: LocationId(i64::MAX),
+            name: widest(MAX_NAME_LEN),
+            children: Vec::new(),
+        };
+        let size = |json: String| json.len() as u64;
+
+        let largest_item = size(serde_json::to_string(&item).unwrap()) + MAX_EXTRA_BYTES as u64;
+        let largest_node = size(serde_json::to_string(&location).unwrap());
+
+        assert!((largest_item + 1) * MAX_PAGE_LIMIT as u64 + 1024 < MAX_JSON_BYTES);
+        assert!((largest_node + 1) * 40_000 < MAX_JSON_BYTES);
+    }
+
     #[tokio::test]
     async fn an_unhealthy_server_still_reports_its_health() {
         let report = r#"{"status":"unavailable","version":"1.2.3"}"#;
@@ -349,10 +502,8 @@ mod tests {
 
     #[tokio::test]
     async fn file_transfers_outlast_the_request_timeout() {
-        let attachment = r#"{"id":1,"entity_type":"item","entity_id":1,"filename":"a",
-            "mime_type":"text/plain","sha256":"0000000000000000000000000000000000000000000000000000000000000000",
-            "size_bytes":1,"created_at":"2026-01-01T00:00:00Z"}"#;
-        let url = slow_server(Duration::from_millis(300), attachment);
+        let answer: &'static str = serde_json::to_string(&record(1)).unwrap().leak();
+        let url = slow_server(Duration::from_millis(300), answer);
         let mut client = InventoryClient::new(url, None).unwrap();
         client.request_timeout = Duration::from_millis(50);
         let target = AttachmentTarget::Item(ItemId(1));
@@ -361,28 +512,23 @@ mod tests {
 
         let timed = client.get_attachment(AttachmentId(1)).await;
         let uploaded = client.upload_attachment(target, &name, &kind, b"a".to_vec());
-        let downloaded = client.download_attachment(AttachmentId(1));
+        let file = record(answer.len() as i64);
+        let downloaded = client.download_attachment(&file);
 
         assert!(matches!(timed, Err(ClientError::Http(error)) if error.is_timeout()));
         assert_eq!(uploaded.await.unwrap().id, AttachmentId(1));
-        assert_eq!(downloaded.await.unwrap(), attachment.as_bytes());
+        assert_eq!(downloaded.await.unwrap(), answer.as_bytes());
     }
 
     #[tokio::test]
     async fn a_stalled_error_body_does_not_stall_a_transfer() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
-        std::thread::spawn(move || {
-            let (mut connection, _) = listener.accept().unwrap();
-            let _ = connection.read(&mut [0; 4096]);
-            let head = "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 9\r\n\r\n";
-            connection.write_all(head.as_bytes()).unwrap();
-            std::thread::sleep(Duration::from_secs(60));
-        });
+        let head = "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 9\r\n\r\n";
+        let url = unfinished(head.to_owned());
         let mut client = InventoryClient::new(url, None).unwrap();
         client.request_timeout = Duration::from_millis(50);
 
-        let download = client.download_attachment(AttachmentId(1));
+        let file = record(9);
+        let download = client.download_attachment(&file);
         let answered = tokio::time::timeout(Duration::from_secs(5), download).await;
 
         let error = answered.expect("an answer").unwrap_err();
