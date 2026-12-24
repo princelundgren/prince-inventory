@@ -416,3 +416,25 @@ async fn standard_output_does_not_take_a_file_and_json() {
         assert_eq!(run.stdout, "");
     }
 }
+
+#[tokio::test]
+async fn a_deletion_needs_yes_and_a_dry_run_keeps_the_file() {
+    let (pinv, service, _dir) = inventory().await;
+    attach(&service, AttachmentTarget::Item(ItemId(1)), "a.txt").await;
+    let delete = ["attach", "delete", "1"];
+
+    let asked = pinv.run(&delete).await;
+    let plan = json_of(&pinv, &[&delete[..], &["--dry-run"]].concat()).await;
+    let kept = json_of(&pinv, &["attach", "list", "--item", "1"]).await;
+    let deleted = json_of(&pinv, &[&delete[..], &["--yes"]].concat()).await;
+    let gone = pinv.run(&[&delete[..], &["--dry-run"]].concat()).await;
+
+    assert_eq!(asked.code, Some(2), "{}", asked.stderr);
+    assert_eq!(
+        plan["requests"],
+        json!([{"method": "DELETE", "path": "/api/v1/attachments/1"}])
+    );
+    assert_eq!(kept["total"], 1);
+    assert_eq!(deleted, json!({"deleted": 1}));
+    assert_eq!(gone.code, Some(3), "{}", gone.stderr);
+}

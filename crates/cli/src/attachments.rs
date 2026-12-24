@@ -9,6 +9,7 @@ use prince_inventory_core::{
     Attachment, AttachmentId, AttachmentTarget, Filename, ItemId, LocationId, MimeType,
 };
 use serde::Serialize;
+use serde_json::json;
 use url::form_urlencoded;
 
 use crate::context::{Context, PlannedWrite};
@@ -34,6 +35,8 @@ pub enum AttachmentCommand {
         #[arg(long, value_name = "PATH|-")]
         output: PathBuf,
     },
+    /// Delete an attachment and its file
+    Delete { id: i64 },
 }
 
 #[derive(Debug, Args)]
@@ -88,6 +91,7 @@ pub async fn run(context: &Context, command: AttachmentCommand) -> Result<(), Cl
         }
         AttachmentCommand::Add(args) => add(context, args).await,
         AttachmentCommand::Get { id, output } => get(context, AttachmentId(id), &output).await,
+        AttachmentCommand::Delete { id } => delete(context, AttachmentId(id)).await,
     }
 }
 
@@ -164,6 +168,24 @@ fn save(path: &Path, content: &[u8]) -> Result<(), CliError> {
 
 fn cannot_save(path: &Path, why: impl fmt::Display) -> CliError {
     CliError::io(format!("cannot save to '{}': {why}", path.display()))
+}
+
+async fn delete(context: &Context, id: AttachmentId) -> Result<(), CliError> {
+    let attachment = context.client.get_attachment(id).await?;
+    if context.dry_run {
+        let path = format_args!("attachments/{}", id.0);
+        return context.print_plan(&[PlannedWrite::new("DELETE", path)]);
+    }
+    context.confirm(&format!(
+        "Delete attachment #{} '{}'?",
+        id.0,
+        attachment.filename.as_str()
+    ))?;
+    context.client.delete_attachment(id).await?;
+    context.answer(
+        &json!({ "deleted": id }),
+        &format!("deleted attachment #{}", id.0),
+    )
 }
 
 /// The name given, or else the file's own.
