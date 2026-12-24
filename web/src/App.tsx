@@ -12,6 +12,7 @@ import { createQueryClient } from './api/query-client';
 import { hasCode } from './api/request';
 import { renewSession } from './api/session';
 import { defaultThemeSlug, themes } from './astryx-themes';
+import { LocationNav } from './locations/LocationNav';
 import { ItemsPage } from './pages/ItemsPage';
 import { SessionGate } from './SessionGate';
 
@@ -48,6 +49,7 @@ export function App() {
             <SessionGate>
               <AppShell
                 contentPadding={0}
+                sideNav={<LocationNav />}
                 topNav={
                   <TopNav
                     heading={<TopNavHeading heading="Prince Inventory" headingHref="/" />}

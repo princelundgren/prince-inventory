@@ -19,6 +19,24 @@ export function readFilter(params: URLSearchParams): ItemFilter {
   };
 }
 
+/** Gives the error back instead of throwing it. */
+export function tryReadFilter(params: URLSearchParams): ItemFilter | FilterError {
+  try {
+    return readFilter(params);
+  } catch (error) {
+    if (error instanceof FilterError) {
+      return error;
+    }
+    throw error;
+  }
+}
+
+/** The filter with another location, or none, from its first page. */
+export function inLocation(filter: ItemFilter, location: number | undefined): ItemFilter {
+  const nested = location === undefined ? undefined : true;
+  return { ...filter, location, nested, offset: undefined };
+}
+
 /** The address of the list with this filter. An empty search and the first page are left out. */
 export function listAddress(filter: ItemFilter): string {
   const params = new URLSearchParams();

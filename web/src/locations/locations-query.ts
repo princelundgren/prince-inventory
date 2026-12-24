@@ -1,0 +1,20 @@
+import { queryOptions } from '@tanstack/react-query';
+import { locationTree } from '../api/generated/client';
+import type { LocationNode } from '../api/generated/model';
+
+export const locationsQuery = queryOptions({
+  queryKey: ['locations'],
+  queryFn: ({ signal }) => locationTree({ signal }),
+});
+
+/** The name of every location in the tree, by its id. */
+export function locationNames(tree: LocationNode[]): Map<number, string> {
+  return new Map(
+    tree.flatMap(({ id, name, children }) => [[id, name] as const, ...locationNames(children)]),
+  );
+}
+
+/** Whether the location is this one or inside it, at any depth. */
+export function holdsLocation(node: LocationNode, id: number | undefined): boolean {
+  return node.id === id || node.children.some((child) => holdsLocation(child, id));
+}
