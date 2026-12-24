@@ -15,7 +15,6 @@ pub struct Pinv {
 pub struct Run {
     pub code: Option<i32>,
     pub stdout: String,
-    #[allow(dead_code)]
     pub stderr: String,
 }
 

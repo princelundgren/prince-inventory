@@ -7,7 +7,8 @@ mod tags;
 
 use std::process::ExitCode;
 
-use clap::{Parser, Subcommand};
+use clap::error::ErrorKind;
+use clap::{CommandFactory, Parser, Subcommand};
 
 use crate::connection::ConnectionOptions;
 use crate::context::Context;
@@ -24,6 +25,13 @@ struct Cli {
     #[arg(long, global = true, help = "Emit machine-readable JSON output")]
     json: bool,
 
+    #[arg(
+        long,
+        global = true,
+        help = "Print the writes a command would send, without sending them"
+    )]
+    dry_run: bool,
+
     #[command(subcommand)]
     command: Command,
 }
@@ -37,9 +45,25 @@ enum Command {
     Tag(TagCommand),
 }
 
+impl Command {
+    /// Whether the command sends a write, and so has something to dry-run.
+    fn writes(&self) -> bool {
+        match self {
+            Self::Status | Self::Tag(TagCommand::List { .. }) => false,
+            Self::Tag(TagCommand::Add { .. }) => true,
+        }
+    }
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
     let cli = Cli::parse();
+    if cli.dry_run && !cli.command.writes() {
+        let refusal = "--dry-run is only for commands that write";
+        Cli::command()
+            .error(ErrorKind::ArgumentConflict, refusal)
+            .exit();
+    }
     let format = if cli.json { Format::Json } else { Format::Text };
     match run(cli, format).await {
         Ok(code) => code,
@@ -54,6 +78,7 @@ async fn run(cli: Cli, format: Format) -> Result<ExitCode, CliError> {
     let context = Context {
         client: connection::client(&cli.connection)?,
         format,
+        dry_run: cli.dry_run,
     };
     match cli.command {
         Command::Status => status(&context).await,

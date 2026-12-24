@@ -34,3 +34,53 @@ async fn a_page_says_when_there_is_more() {
     assert_eq!((beyond.code, beyond.stdout.as_str()), (Some(0), ""));
     assert_eq!(too_many.code, Some(2));
 }
+
+#[tokio::test]
+async fn an_added_tag_is_stored() {
+    let (pinv, _service, _dir) = with_tags(&[]).await;
+
+    let added = pinv.run(&["tag", "add", " Tools "]).await;
+    let listed = pinv.run(&["tag", "list"]).await;
+
+    assert_eq!(added.stdout, "added tag Tools\n", "{}", added.stderr);
+    assert_eq!(listed.stdout, "Tools\n");
+}
+
+#[tokio::test]
+async fn a_dry_run_changes_nothing() {
+    let (pinv, _service, _dir) = with_tags(&["tools"]).await;
+
+    let add = pinv
+        .run(&["tag", "add", "spares", "--dry-run", "--json"])
+        .await;
+    let text = pinv.run(&["--dry-run", "tag", "add", "spares"]).await;
+    let invalid = pinv.run(&["tag", "add", " ", "--dry-run"]).await;
+    let kept = pinv.run(&["tag", "list"]).await;
+
+    let plan: serde_json::Value = serde_json::from_str(&add.stdout).unwrap();
+    assert_eq!(
+        plan,
+        serde_json::json!({"dry_run": true, "requests": [
+            {"method": "POST", "path": "/api/v1/tags", "body": {"name": "spares"}}
+        ]})
+    );
+    assert_eq!(text.code, Some(0));
+    assert_eq!(
+        text.stdout,
+        "dry run, nothing is sent:\nPOST /api/v1/tags\n  {\n    \"name\": \"spares\"\n  }\n"
+    );
+    assert_eq!(invalid.code, Some(2));
+    assert_eq!(kept.stdout, "tools\n");
+}
+
+#[tokio::test]
+async fn a_dry_run_of_a_read_is_refused() {
+    let (pinv, _service, _dir) = with_tags(&[]).await;
+
+    for command in [&["tag", "list"][..], &["status"]] {
+        let run = pinv.run(&[command, &["--dry-run"]].concat()).await;
+
+        assert_eq!((run.code, run.stdout.as_str()), (Some(2), ""));
+        assert!(run.stderr.contains("--dry-run"), "{}", run.stderr);
+    }
+}
