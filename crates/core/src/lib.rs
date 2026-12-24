@@ -104,6 +104,12 @@ pub enum ValidationError {
     },
     #[error("there is no field '{key}'")]
     UnknownField { key: String },
+    #[error("a field filter must have the form key=value")]
+    InvalidFieldFilter,
+    #[error("nested is only taken together with location")]
+    NestedWithoutLocation,
+    #[error("at most {max} tags and {max} fields can be filtered on", max = MAX_FILTER_VALUES)]
+    TooManyFilterValues,
     #[error("only integer and float fields take a unit")]
     UnitNotAllowed,
     #[error("unit must not be blank or longer than {max} characters", max = MAX_NAME_LEN)]

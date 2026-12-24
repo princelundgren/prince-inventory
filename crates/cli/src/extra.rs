@@ -1,6 +1,6 @@
 use prince_inventory_client::InventoryClient;
 use prince_inventory_core::{
-    EntityType, FieldDefinition, FieldDraft, FieldType, ValidationError, check_extra_patch,
+    EntityType, FieldDefinition, FieldDraft, ValidationError, check_extra_patch,
 };
 use serde_json::{Map, Value};
 
@@ -101,7 +101,7 @@ pub fn default_value(field: &FieldDraft, texts: &[String]) -> Result<Option<Valu
 /// takes several choices. `false`, with nothing changed, when the key has its one value already.
 fn put(values: &mut Map<String, Value>, key: &str, field: &FieldDraft, text: &str) -> bool {
     let takes_several = field.multi_choice;
-    let value = typed(field.field_type, text);
+    let value = field.field_type.read_value(text);
     match values.get_mut(key) {
         Some(Value::Array(picked)) if takes_several => picked.push(value),
         Some(_) => return false,
@@ -115,26 +115,9 @@ fn put(values: &mut Map<String, Value>, key: &str, field: &FieldDraft, text: &st
     true
 }
 
-/// `text` as a value of `field_type`, or as a string when it cannot be one, which the check of the
-/// patch then refuses for any type that needs more.
-fn typed(field_type: FieldType, text: &str) -> Value {
-    let read = match field_type {
-        FieldType::Integer => text.parse::<i64>().ok().map(Value::from),
-        // `from_f64` is `None` for infinity and NaN.
-        FieldType::Float => text
-            .parse()
-            .ok()
-            .and_then(serde_json::Number::from_f64)
-            .map(Value::Number),
-        FieldType::Boolean => text.parse::<bool>().ok().map(Value::Bool),
-        _ => None,
-    };
-    read.unwrap_or_else(|| Value::String(text.to_owned()))
-}
-
 #[cfg(test)]
 mod tests {
-    use prince_inventory_core::FieldKey;
+    use prince_inventory_core::{FieldKey, FieldType};
     use serde_json::json;
 
     use super::*;
