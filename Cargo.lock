@@ -1420,6 +1420,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "clap",
+ "mime_guess",
  "prince-inventory-client",
  "prince-inventory-core",
  "prince-inventory-server",
@@ -1431,6 +1432,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "toml",
+ "url",
 ]
 
 [[package]]

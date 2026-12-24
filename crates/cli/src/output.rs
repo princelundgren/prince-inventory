@@ -86,7 +86,17 @@ pub fn json_text<T: Serialize>(value: &T) -> String {
 /// Writes `text` and a line break to standard output. A reader that has gone away, as `head`
 /// does, is not an error.
 pub fn print(text: &str) -> Result<(), CliError> {
-    match writeln!(std::io::stdout().lock(), "{text}") {
+    written(writeln!(std::io::stdout().lock(), "{text}"))
+}
+
+/// As [`print`], but writing `bytes` as they are.
+pub fn write_bytes(bytes: &[u8]) -> Result<(), CliError> {
+    let mut stdout = std::io::stdout().lock();
+    written(stdout.write_all(bytes).and_then(|()| stdout.flush()))
+}
+
+fn written(result: std::io::Result<()>) -> Result<(), CliError> {
+    match result {
         Err(error) if error.kind() != ErrorKind::BrokenPipe => Err(CliError::io(format!(
             "cannot write to standard output: {error}"
         ))),
