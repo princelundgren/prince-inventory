@@ -64,7 +64,7 @@ enum Command {
     /// List, add and delete tags
     #[command(subcommand)]
     Tag(TagCommand),
-    /// List the files of items and locations
+    /// List and add the files of items and locations
     #[command(subcommand)]
     Attach(AttachmentCommand),
 }
@@ -102,7 +102,8 @@ impl Command {
                 | FieldCommand::Delete { .. }
                 | FieldCommand::Preset { .. },
             )
-            | Self::Tag(TagCommand::Add { .. } | TagCommand::Delete { .. }) => true,
+            | Self::Tag(TagCommand::Add { .. } | TagCommand::Delete { .. })
+            | Self::Attach(AttachmentCommand::Add(_)) => true,
         }
     }
 }
