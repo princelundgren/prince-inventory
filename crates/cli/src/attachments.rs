@@ -139,7 +139,7 @@ async fn get(context: &Context, id: AttachmentId, output: &Path) -> Result<(), C
         return Err(cannot_save(output, "there is something there already"));
     }
     let attachment = context.client.get_attachment(id).await?;
-    let content = context.client.download_attachment(id).await?;
+    let content = context.client.download_attachment(&attachment).await?;
     if sha256(&content) != attachment.sha256.as_str() {
         return Err(CliError::unexpected_answer(format!(
             "the file of attachment #{} arrived damaged or incomplete: its SHA-256 differs from the record",

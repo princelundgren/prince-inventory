@@ -151,22 +151,14 @@ fn exit_for_status(status: u16) -> u8 {
     }
 }
 
-/// Whether an answer arrived in full but is not the JSON it should be. `is_decode` is also true
-/// for a connection lost while the answer was being read.
-fn is_bad_json(error: &(dyn std::error::Error + 'static)) -> bool {
-    error
-        .source()
-        .is_some_and(|source| source.is::<serde_json::Error>())
-}
-
 impl From<ClientError> for CliError {
     fn from(error: ClientError) -> Self {
         match error {
             ClientError::InvalidBaseUrl(_) => Self::validation(error.to_string()),
-            ClientError::Http(ref cause) if is_bad_json(cause) => {
+            ClientError::Http(_) => Self::network(error.to_string()),
+            ClientError::InvalidJson(_) | ClientError::TooLarge { .. } => {
                 Self::unexpected_answer(error.to_string())
             }
-            ClientError::Http(_) => Self::network(error.to_string()),
             ClientError::Problem { status, problem } => Self {
                 exit: match status {
                     400 | 422 => EXIT_USAGE,
@@ -306,7 +298,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn only_a_whole_answer_can_be_an_unexpected_one() {
+    async fn an_answer_cut_short_is_a_network_error_and_a_wrong_one_is_not() {
         let network = (EXIT_AUTH_OR_NETWORK, "network".to_owned());
         let unexpected = (EXIT_ERROR, "unexpected_answer".to_owned());
 
@@ -317,6 +309,10 @@ mod tests {
         );
         assert_eq!(
             failure_after("HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nnot").await,
+            unexpected
+        );
+        assert_eq!(
+            failure_after("HTTP/1.1 200 OK\r\nContent-Length: 999999999999\r\n\r\n{").await,
             unexpected
         );
     }
