@@ -3,6 +3,21 @@ use std::process::Command;
 use serde_json::Value;
 
 #[test]
+fn the_web_client_is_generated_from_the_current_document() {
+    let committed = include_str!("../../../web/openapi.json").replace("\r\n", "\n");
+
+    let current = prince_inventory_server::openapi_document()
+        .to_pretty_json()
+        .unwrap();
+
+    assert!(
+        committed.trim_end() == current,
+        "web/openapi.json is out of date; run \
+         `cargo run -p prince-inventory-server -- openapi > web/openapi.json`"
+    );
+}
+
+#[test]
 fn openapi_prints_every_route_and_creates_no_files() {
     let dir = tempfile::tempdir().unwrap();
 
