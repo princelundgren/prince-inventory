@@ -1,6 +1,6 @@
 use prince_inventory_core::{
-    ArchivedFilter, AttachmentTarget, EntityType, Item, ItemDraft, ItemFilter, ItemId, ItemPatch,
-    LocationId, Page, PageRequest, Quantity, check_extra_size, validate_description, validate_name,
+    AttachmentTarget, EntityType, Item, ItemDraft, ItemFilter, ItemId, ItemPatch, LocationId, Page,
+    PageRequest, Quantity, check_extra_size, validate_description, validate_name,
 };
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
@@ -8,14 +8,15 @@ use sqlx::types::Json;
 
 use super::attachments::{delete_attachment_rows, run_to_completion};
 use super::fields::{check_record_extra_patch, extra_for_new_record};
+use super::item_filter::{Conditions, meets_filter};
 use super::{Entity, Service, ServiceError, ServiceResult, require};
 
 macro_rules! select_items {
-    ($tail:literal) => {
+    ($($tail:tt)+) => {
         concat!(
             "SELECT id, name, description, quantity, location_id, extra, archived, ",
             "created_at, updated_at FROM items ",
-            $tail
+            $($tail)+
         )
     };
 }
@@ -58,23 +59,26 @@ impl Service {
         filter: &ItemFilter,
         page: PageRequest,
     ) -> ServiceResult<Page<Item>> {
-        let (lowest, highest) = archived_range(filter.archived);
-        // One snapshot for both reads, so the total agrees with the rows.
+        // One snapshot for every read, so the total agrees with the rows.
         let mut tx = self.pool.begin().await?;
-        let total = sqlx::query_scalar("SELECT COUNT(*) FROM items WHERE archived BETWEEN ? AND ?")
-            .bind(lowest)
-            .bind(highest)
+        let conditions = Conditions::look_up(&mut tx, filter).await?;
+        let count = concat!("SELECT COUNT(*) FROM items WHERE ", meets_filter!());
+        let total = conditions
+            .bind(sqlx::query(count))
             .fetch_one(&mut *tx)
+            .await?
+            .try_get(0)?;
+        let select = select_items!(
+            "WHERE ",
+            meets_filter!(),
+            " ORDER BY items.id LIMIT ?6 OFFSET ?7"
+        );
+        let rows = conditions
+            .bind(sqlx::query(select))
+            .bind(page.limit())
+            .bind(page.offset())
+            .fetch_all(&mut *tx)
             .await?;
-        let rows = sqlx::query(select_items!(
-            "WHERE archived BETWEEN ? AND ? ORDER BY id LIMIT ? OFFSET ?"
-        ))
-        .bind(lowest)
-        .bind(highest)
-        .bind(page.limit())
-        .bind(page.offset())
-        .fetch_all(&mut *tx)
-        .await?;
         let items = rows.iter().map(item_from_row).collect::<Result<_, _>>()?;
         Ok(page.answer(items, total))
     }
@@ -165,15 +169,6 @@ impl Service {
         }
         tx.commit().await?;
         Ok(item)
-    }
-}
-
-/// The lowest and highest `archived` column value the filter lets through.
-pub(super) fn archived_range(filter: ArchivedFilter) -> (bool, bool) {
-    match filter {
-        ArchivedFilter::Exclude => (false, false),
-        ArchivedFilter::Include => (false, true),
-        ArchivedFilter::Only => (true, true),
     }
 }
 

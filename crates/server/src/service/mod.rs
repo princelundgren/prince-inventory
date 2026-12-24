@@ -4,6 +4,7 @@ mod admin;
 mod api_keys;
 mod attachments;
 mod fields;
+mod item_filter;
 mod items;
 mod locations;
 mod search;

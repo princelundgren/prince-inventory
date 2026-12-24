@@ -218,7 +218,7 @@ async fn discard_values(
 }
 
 /// Keys hold only letters, digits and underscores, so none needs quoting in a path.
-fn json_path(key: &FieldKey) -> String {
+pub(super) fn json_path(key: &FieldKey) -> String {
     format!("$.{}", key.as_str())
 }
 
@@ -300,7 +300,7 @@ async fn fetch_field(
     Ok(field_from_row(&row)?)
 }
 
-async fn fetch_fields(
+pub(super) async fn fetch_fields(
     conn: &mut SqliteConnection,
     entity: EntityType,
 ) -> ServiceResult<Vec<FieldDefinition>> {

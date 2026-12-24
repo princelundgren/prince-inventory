@@ -7,6 +7,7 @@ use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{FromRequest, FromRequestParts, Request};
 use axum::http::StatusCode;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer};
 use tokio::time::timeout;
 
 use super::gate::require_caller;
@@ -72,6 +73,21 @@ pub(super) struct PathParam<T>(pub(super) T);
 #[from_request(via(axum::extract::Query), rejection(ApiError))]
 pub(super) struct QueryParams<T>(pub(super) T);
 
+/// Like [`QueryParams`], for a query with parameters that can be given more than once. An `Option`
+/// in it needs [`given`].
+#[derive(FromRequestParts)]
+#[from_request(via(axum_extra::extract::Query), rejection(ApiError))]
+pub(super) struct FormQuery<T>(pub(super) T);
+
+/// Reads a parameter that is there, so that an empty one is refused and not taken as left out.
+pub(super) fn given<'de, D, T>(value: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(value).map(Some)
+}
+
 impl From<JsonRejection> for ApiError {
     fn from(rejection: JsonRejection) -> Self {
         Self::rejected(rejection.status(), rejection.body_text())
@@ -80,6 +96,12 @@ impl From<JsonRejection> for ApiError {
 
 impl From<PathRejection> for ApiError {
     fn from(rejection: PathRejection) -> Self {
+        Self::rejected(rejection.status(), rejection.body_text())
+    }
+}
+
+impl From<axum_extra::extract::QueryRejection> for ApiError {
+    fn from(rejection: axum_extra::extract::QueryRejection) -> Self {
         Self::rejected(rejection.status(), rejection.body_text())
     }
 }
