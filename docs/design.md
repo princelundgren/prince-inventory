@@ -191,7 +191,7 @@ The server accepts connections itself, on `hyper`, because `axum::serve` cannot 
 
 ## Web app
 
-The first version signs in, browses, searches and filters. Forms, settings and attachments follow in the same milestone.
+The first version signs in, browses, searches and filters. What [Changing things](#changing-things) describes follows in the same milestone.
 
 **API client**: Orval generates TypeScript types and one `fetch` function per operation. It was compared with three others by running each on this API's document with TypeScript 7.1, the version `web/` uses:
 
@@ -226,9 +226,54 @@ The first version signs in, browses, searches and filters. Forms, settings and a
 - **Custom fields** are shown with their names, in the order of their definitions. A field without a value is left out.
 - **Values**: A number has its unit, a boolean is "Yes" or "No", and a date is written as stored, `2026-01-31`. A URL is a link; only `http` and `https` can be stored, so it cannot run a script. A choice is an Astryx token, the component for categories and selections.
 
-**Large numbers**: A whole number beyond 2^53 is shown rounded, since browsers read JSON numbers as 64-bit floats. That is accepted: serial numbers belong in text fields. Filters are sent as typed, and a form must send only the fields that were changed, so the stored value stays exact.
+**Large numbers**: A whole number outside ±(2^53 − 1) may be shown rounded, since browsers read JSON numbers as 64-bit floats. That is accepted: serial numbers belong in text fields. Filters are sent as typed, and a form sends only what was changed, so the stored value stays exact.
 
 **Tests**: Vitest covers the code that decides something: reading and writing filters in the address, turning error answers into errors, and showing field values. The web job in CI runs it. The pages are checked by hand, in a browser against a real server, when they change.
+
+### Changing things
+
+| Address | Page |
+| --- | --- |
+| `/items/new`, `/items/{id}/edit` | Item form |
+| `/locations/{id}` | One location: description, custom fields and files |
+| `/locations/new`, `/locations/{id}/edit` | Location form |
+| `/settings/fields` | Custom fields of items and locations, and starter presets |
+| `/settings/fields/{entity_type}/new`, `/settings/fields/{entity_type}/{key}/edit` | Custom field form |
+| `/settings/api-keys` | API keys |
+
+The top bar leads to the settings, the item list to a new item and to the page of the location it shows, and the sidebar to a new location.
+
+**Forms** are pages, not dialogs: an item form has a control for every custom field, which a dialog on a phone has no room for, and the browser's back button leaves it.
+
+- **Only what was changed is sent**, compared with the record as it was when the form opened, so saving does not undo a change made elsewhere to another value. A form refuses to send a new whole number outside ±(2^53 − 1), which the browser may round.
+- **Custom fields** each have the control of their type, with several lines for text. An empty control means no value, so a boolean is a choice of "Yes", "No" or nothing, not a checkbox. The server fills in the default of a field that a new record leaves out, so the control starts empty and says which default an empty one gets.
+- **Checks** are the server's. The form shows its message and keeps what was typed. A write that got no answer, or a `5xx`, may have been done, and the form says so before it is sent again.
+- **Leaving a form with changes** asks first, also when the browser tab is closed or reloaded. React Router can only do that in a data router (`createBrowserRouter`), so the app moves to one. When the session ends, what was typed is lost. That is accepted: a session lasts 30 days, and keeping the form would mean keeping data after signing out.
+
+**On the item page**, archiving, tags and files change at once, each with its own request; tags and files have no place in the request that saves an item. A new item gets them on its page, which opens after saving. A tag that does not exist yet can be created there. Deleting a tag stays with `pinv`, and renaming one with the API. `+` and `-`, also in the item list, use `adjust`, so two people counting at once both count. A total is typed in the form. Files work the same way on a location's page.
+
+**Moving** an item or a location is choosing another location in its form. Only items can be archived.
+
+**Deleting** asks first and says what goes too. The app leaves the page of what was deleted before it reads anything again.
+
+- **Location**: one that is not empty offers what the API does: take the items out of any location and move the locations inside up one level, or move both to another location.
+- **Custom field**: one in use is refused, and the app shows the server's message with the number of records before it asks whether to discard the values.
+- **API key**: revoking it stops whatever uses it at once.
+
+**Custom field settings**
+
+- **Order**: buttons move a field up or down. The API gets a request that takes the keys of all fields of an entity type in their new order and stores it in one transaction. Without it, a move would be several `PUT`s, which could stop halfway and would write back everything else about each field.
+- **Editing** replaces the definition, so the later of two edits wins, as with `pinv`. Key and entity type cannot be changed. A change that stored values do not fit is refused with the server's message. A field whose default is outside ±(2^53 − 1) cannot be edited here, since the browser may send it back rounded.
+
+**API keys**: A key is created with a name and a scope and shown once, in a dialog that closes only by its button. The Clipboard API works only in a secure context, `https` or `localhost`, so elsewhere the key is selected for copying by hand.
+
+**Files**: PNG, JPEG, GIF, WebP and AVIF are shown small on the page and large in Astryx's `Lightbox`. The small ones are the full files, since the server makes no thumbnails. A PDF opens in a new tab, in the browser's own viewer: a PDF library in the app was the alternative, but it makes the app larger and is one more thing to update. The server will send `application/pdf` as `inline` under its own type for this. Other files are downloaded. An upload names the file's own type, or `application/octet-stream` when the browser knows none.
+
+**Scripts and forms in a PDF**: In Chromium a script in a PDF [has no authority from the domain](https://chromium.googlesource.com/chromium/src/+/HEAD/docs/security/faq.md), and a form in it is sent only after a click. If a browser sent one with the session, it could at most sign out or upload a file, since every other write needs a JSON body or a method that forms do not have. That is accepted. Firefox and Safari are checked before this is built. PDFs stay downloads if one of them allows more, or does not show a PDF under the policy every answer carries, whose `object-src 'none'` may block a viewer.
+
+**After a write**, also one that may have failed, everything the app holds is read again, except the session. Working out which lists a change touches would be faster, but a miss shows old data.
+
+**Phones**: Every page works at 390 pixels wide.
 
 ## Milestones
 
