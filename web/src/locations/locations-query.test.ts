@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { holdsLocation, locationNames } from './locations-query';
+import { holdsLocation, locationNames, locationPath } from './locations-query';
 
 const shelf = { id: 3, name: 'Shelf', children: [] };
 const garage = { id: 2, name: 'Garage', children: [shelf] };
@@ -20,4 +20,10 @@ test('finds a location at any depth, and none outside', () => {
   expect(holdsLocation(house, 3)).toBe(true);
   expect(holdsLocation(house, 5)).toBe(false);
   expect(holdsLocation(house, undefined)).toBe(false);
+});
+
+test('leads from the outermost location to the one asked for', () => {
+  expect(locationPath([boat, house], 3)).toEqual([house, garage, shelf]);
+  expect(locationPath([boat, house], 1)).toEqual([house]);
+  expect(locationPath([boat, house], 9)).toEqual([]);
 });

@@ -18,3 +18,17 @@ export function locationNames(tree: LocationNode[]): Map<number, string> {
 export function holdsLocation(node: LocationNode, id: number | undefined): boolean {
   return node.id === id || node.children.some((child) => holdsLocation(child, id));
 }
+
+/** The location after the ones that contain it, outermost first; empty if it is not in the tree. */
+export function locationPath(tree: LocationNode[], id: number): LocationNode[] {
+  for (const node of tree) {
+    if (node.id === id) {
+      return [node];
+    }
+    const inside = locationPath(node.children, id);
+    if (inside.length > 0) {
+      return [node, ...inside];
+    }
+  }
+  return [];
+}

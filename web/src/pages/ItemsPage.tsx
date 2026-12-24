@@ -3,6 +3,7 @@ import { Center } from '@astryxdesign/core/Center';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { HStack } from '@astryxdesign/core/HStack';
 import { useAnnounce } from '@astryxdesign/core/hooks';
+import { Link } from '@astryxdesign/core/Link';
 import { Pagination } from '@astryxdesign/core/Pagination';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { StackItem } from '@astryxdesign/core/Stack';
@@ -19,6 +20,7 @@ import { FilterError, listAddress, tryReadFilter, type ItemFilter } from '../ite
 import { ItemFilterBar } from '../items/ItemFilterBar';
 import { itemsQuery, PAGE_SIZE } from '../items/items-query';
 import { locationNames, locationsQuery } from '../locations/locations-query';
+import { useFocusIfLost } from './use-focus-if-lost';
 
 /** The name of a location, or what to show in its place. */
 type LocationName = (id: number) => string;
@@ -28,9 +30,11 @@ const columns = (locationName: LocationName): TableColumn<PageItemItemsItem>[] =
     key: 'name',
     header: 'Name',
     width: proportional(2),
-    renderCell: ({ name, description }) => (
+    renderCell: ({ id, name, description }) => (
       <VStack>
-        <Text>{name}</Text>
+        <Link href={`/items/${id}`} hasUnderline>
+          {name}
+        </Link>
         {description !== '' && (
           <Text type="supporting" color="secondary" maxLines={1}>
             {description}
@@ -146,15 +150,6 @@ function SearchForm({ filter, onChange }: SearchFormProps) {
       </HStack>
     </form>
   );
-}
-
-/** Focuses the heading, which also scrolls to it, if the control that had the focus went away. */
-function useFocusIfLost(heading: RefObject<HTMLHeadingElement | null>) {
-  useEffect(() => {
-    if (document.activeElement === document.body) {
-      heading.current?.focus();
-    }
-  }, [heading]);
 }
 
 interface ItemListProps {

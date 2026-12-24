@@ -13,6 +13,7 @@ import { hasCode } from './api/request';
 import { renewSession } from './api/session';
 import { defaultThemeSlug, themes } from './astryx-themes';
 import { LocationNav } from './locations/LocationNav';
+import { ItemPage } from './pages/ItemPage';
 import { ItemsPage } from './pages/ItemsPage';
 import { SessionGate } from './SessionGate';
 
@@ -59,6 +60,7 @@ export function App() {
               >
                 <Routes>
                   <Route path="/" element={<ItemsPage />} />
+                  <Route path="/items/:id" element={<ItemPage />} />
                   <Route
                     path="*"
                     element={
