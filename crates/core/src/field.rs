@@ -16,6 +16,8 @@ pub const MAX_CHOICES: usize = 100;
 /// The longest text or URL value, in characters.
 pub const MAX_FIELD_VALUE_LEN: usize = 4096;
 
+const ONE_CHOICE: &str = "one of the field's choices";
+
 /// What a custom field holds.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,6 +62,30 @@ impl FieldType {
             .into_iter()
             .find(|field_type| field_type.as_str() == raw)
             .ok_or(ValidationError::UnknownFieldType)
+    }
+
+    /// `text` as a value of this type, or as a string when it cannot be one, which a check of the
+    /// value then refuses for any type that needs more.
+    pub fn read_value(self, text: &str) -> Value {
+        let read = match self {
+            Self::Integer => text.parse::<i64>().ok().map(Value::from),
+            // A whole number first, as an `f64` rounds a large one. `from_f64` is `None` for
+            // infinity and NaN.
+            Self::Float => text
+                .parse::<i64>()
+                .map(Value::from)
+                .or_else(|_| text.parse::<u64>().map(Value::from))
+                .ok()
+                .or_else(|| {
+                    text.parse()
+                        .ok()
+                        .and_then(serde_json::Number::from_f64)
+                        .map(Value::Number)
+                }),
+            Self::Boolean => text.parse::<bool>().ok().map(Value::Bool),
+            Self::Text | Self::Date | Self::Url | Self::Choice => None,
+        };
+        read.unwrap_or_else(|| Value::String(text.to_owned()))
     }
 }
 
@@ -186,6 +212,24 @@ impl FieldDraft {
         })
     }
 
+    /// As [`check_value`](Self::check_value), but a field that takes several choices takes one.
+    pub(crate) fn check_one_value(
+        &self,
+        key: &FieldKey,
+        value: &Value,
+    ) -> Result<(), ValidationError> {
+        if !self.multi_choice {
+            return self.check_value(key, value);
+        }
+        if self.is_choice(value) {
+            return Ok(());
+        }
+        Err(ValidationError::InvalidFieldValue {
+            key: key.clone(),
+            expected: ONE_CHOICE,
+        })
+    }
+
     fn accepts(&self, value: &Value) -> bool {
         match self.field_type {
             FieldType::Text => value
@@ -228,7 +272,7 @@ impl FieldDraft {
             FieldType::Choice if self.multi_choice => {
                 "a non-empty list of distinct choices of the field"
             }
-            FieldType::Choice => "one of the field's choices",
+            FieldType::Choice => ONE_CHOICE,
         }
     }
 }
@@ -399,6 +443,19 @@ mod tests {
                 ),
                 "{value}"
             );
+        }
+    }
+
+    #[test]
+    fn a_float_field_reads_a_large_whole_number_exactly() {
+        for (text, value) in [
+            ("9007199254740993", json!(9_007_199_254_740_993_i64)),
+            ("-9007199254740993", json!(-9_007_199_254_740_993_i64)),
+            ("18446744073709551615", json!(u64::MAX)),
+            ("2.5", json!(2.5)),
+            ("1e3", json!(1000.0)),
+        ] {
+            assert_eq!(FieldType::Float.read_value(text), value, "{text}");
         }
     }
 

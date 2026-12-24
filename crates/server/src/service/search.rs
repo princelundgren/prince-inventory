@@ -1,19 +1,19 @@
 use prince_inventory_core::{
-    ArchivedFilter, Item, MAX_SEARCH_QUERY_LEN, Page, PageRequest, ValidationError,
+    Item, ItemFilter, MAX_SEARCH_QUERY_LEN, Page, PageRequest, ValidationError,
 };
 
 use super::items::{archived_range, item_from_row, select_items};
 use super::{Service, ServiceResult};
 
 impl Service {
-    /// Items the filter lets through that contain every word of `query` in name, description,
+    /// Items that meet the filter and contain every word of `query` in name, description,
     /// tags or custom-field text and number values, best match first. The last word also matches
     /// as a prefix. No words, no matches. A query longer than [`MAX_SEARCH_QUERY_LEN`] characters
     /// is refused.
     pub async fn search_items(
         &self,
         query: &str,
-        archived: ArchivedFilter,
+        filter: &ItemFilter,
         page: PageRequest,
     ) -> ServiceResult<Page<Item>> {
         // Ranking cost grows with the square of a repeated word's count.
@@ -28,7 +28,7 @@ impl Service {
         let Some(expression) = match_expression(query) else {
             return Ok(page.answer(Vec::new(), 0));
         };
-        let (lowest, highest) = archived_range(archived);
+        let (lowest, highest) = archived_range(filter.archived);
         // One snapshot for both reads, so the total agrees with the rows.
         let mut tx = self.pool.begin().await?;
         let total = sqlx::query_scalar(

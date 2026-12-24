@@ -42,7 +42,7 @@ async fn item_create_read_update_delete() {
     let second = service.create_item(&ItemDraft::new("Awl")).await.unwrap();
     assert_eq!(
         service
-            .list_items(ArchivedFilter::Include, PageRequest::default())
+            .list_items(&ArchivedFilter::Include.into(), PageRequest::default())
             .await
             .unwrap()
             .items,
@@ -52,7 +52,7 @@ async fn item_create_read_update_delete() {
     service.delete_item(created.id).await.unwrap();
     assert_eq!(
         service
-            .list_items(ArchivedFilter::Include, PageRequest::default())
+            .list_items(&ArchivedFilter::Include.into(), PageRequest::default())
             .await
             .unwrap()
             .items,
@@ -111,7 +111,7 @@ async fn item_operations_report_missing_records_and_bad_names() {
     ));
     assert!(
         service
-            .list_items(ArchivedFilter::Include, PageRequest::default())
+            .list_items(&ArchivedFilter::Include.into(), PageRequest::default())
             .await
             .unwrap()
             .items

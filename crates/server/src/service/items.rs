@@ -1,6 +1,6 @@
 use prince_inventory_core::{
-    ArchivedFilter, AttachmentTarget, EntityType, Item, ItemDraft, ItemId, ItemPatch, LocationId,
-    Page, PageRequest, Quantity, check_extra_size, validate_description, validate_name,
+    ArchivedFilter, AttachmentTarget, EntityType, Item, ItemDraft, ItemFilter, ItemId, ItemPatch,
+    LocationId, Page, PageRequest, Quantity, check_extra_size, validate_description, validate_name,
 };
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
@@ -52,13 +52,13 @@ impl Service {
         fetch_item(&mut *self.pool.acquire().await?, id).await
     }
 
-    /// Items the filter lets through, oldest first.
+    /// Items that meet the filter, oldest first.
     pub async fn list_items(
         &self,
-        archived: ArchivedFilter,
+        filter: &ItemFilter,
         page: PageRequest,
     ) -> ServiceResult<Page<Item>> {
-        let (lowest, highest) = archived_range(archived);
+        let (lowest, highest) = archived_range(filter.archived);
         // One snapshot for both reads, so the total agrees with the rows.
         let mut tx = self.pool.begin().await?;
         let total = sqlx::query_scalar("SELECT COUNT(*) FROM items WHERE archived BETWEEN ? AND ?")

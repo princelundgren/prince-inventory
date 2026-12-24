@@ -35,6 +35,8 @@ pub(super) async fn search_items(
     QueryParams(query): QueryParams<SearchQuery>,
 ) -> Result<Json<Page<Item>>, ApiError> {
     let page = PageRequest::new(query.limit, query.offset)?;
-    let items = service.search_items(&query.q, query.archived, page).await?;
+    let items = service
+        .search_items(&query.q, &query.archived.into(), page)
+        .await?;
     Ok(Json(items))
 }

@@ -62,10 +62,13 @@ async fn items_are_managed_listed_and_searched() {
     assert_eq!(adjusted.quantity.get(), saw.quantity.get() + 2);
     assert_eq!(client.get_item(saw.id).await.unwrap(), adjusted);
     let second = PageRequest::new(Some(1), Some(1)).unwrap();
-    let page = client.list_items(ArchivedFilter::Include, second).await;
+    let page = client
+        .list_items(&ArchivedFilter::Include.into(), second)
+        .await;
     let page = page.unwrap();
     assert_eq!((page.total, page.limit, page.offset), (2, 1, 1));
-    let found = client.search_items("sa", ArchivedFilter::Only, PageRequest::default());
+    let archived = ArchivedFilter::Only.into();
+    let found = client.search_items("sa", &archived, PageRequest::default());
     assert_eq!(found.await.unwrap().items, [adjusted]);
     client.delete_item(saw.id).await.unwrap();
     assert_refused(client.get_item(saw.id).await, 404, "not_found");

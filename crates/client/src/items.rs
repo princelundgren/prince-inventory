@@ -1,5 +1,5 @@
 use prince_inventory_core::{
-    ArchivedFilter, Item, ItemDraft, ItemId, ItemPatch, Page, PageRequest, QuantityAdjustment, Tag,
+    Item, ItemDraft, ItemFilter, ItemId, ItemPatch, Page, PageRequest, QuantityAdjustment, Tag,
     TagDraft, TagId,
 };
 
@@ -8,10 +8,12 @@ use crate::{ClientError, InventoryClient};
 impl InventoryClient {
     pub async fn list_items(
         &self,
-        archived: ArchivedFilter,
+        filter: &ItemFilter,
         page: PageRequest,
     ) -> Result<Page<Item>, ClientError> {
-        let request = self.page("items", page).query(&[("archived", archived)]);
+        let request = self
+            .page("items", page)
+            .query(&[("archived", filter.archived)]);
         self.json(request).await
     }
 
@@ -19,13 +21,13 @@ impl InventoryClient {
     pub async fn search_items(
         &self,
         query: &str,
-        archived: ArchivedFilter,
+        filter: &ItemFilter,
         page: PageRequest,
     ) -> Result<Page<Item>, ClientError> {
         let request = self
             .page("search", page)
             .query(&[("q", query)])
-            .query(&[("archived", archived)]);
+            .query(&[("archived", filter.archived)]);
         self.json(request).await
     }
 
