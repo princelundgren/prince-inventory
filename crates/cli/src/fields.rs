@@ -1,7 +1,9 @@
 use clap::{ArgAction, Args, Subcommand, ValueEnum};
 use prince_inventory_core::{
-    EntityType, FieldDefinition, FieldDraft, FieldKey, FieldPreset, FieldType, PresetRequest,
+    EntityType, FieldDefinition, FieldDeleteMode, FieldDraft, FieldKey, FieldPreset, FieldType,
+    PresetRequest,
 };
+use serde_json::json;
 
 use crate::context::{Context, PlannedWrite};
 use crate::error::CliError;
@@ -19,6 +21,15 @@ pub enum FieldCommand {
     Add(AddArgs),
     /// Change a custom field, but never its key or type
     Edit(EditArgs),
+    /// Delete a custom field
+    Delete {
+        entity: Entity,
+        /// The key it was added under
+        key: String,
+        /// Delete it also when records have a value for it, removing the values
+        #[arg(long)]
+        discard_values: bool,
+    },
     /// Add a ready-made set of item fields
     Preset { preset: Preset },
 }
@@ -161,6 +172,18 @@ pub async fn run(context: &Context, command: FieldCommand) -> Result<(), CliErro
         FieldCommand::List { entity } => list(context, entity.map(EntityType::from)).await,
         FieldCommand::Add(args) => add(context, args).await,
         FieldCommand::Edit(args) => edit(context, args).await,
+        FieldCommand::Delete {
+            entity,
+            key,
+            discard_values,
+        } => {
+            let mode = if discard_values {
+                FieldDeleteMode::DiscardValues
+            } else {
+                FieldDeleteMode::RefuseIfUsed
+            };
+            delete(context, entity.into(), &FieldKey::parse(&key)?, mode).await
+        }
         FieldCommand::Preset { preset } => apply_preset(context, preset.into()).await,
     }
 }
@@ -215,6 +238,41 @@ async fn edit(context: &Context, args: EditArgs) -> Result<(), CliError> {
     }
     let field = context.client.update_field(entity, &key, &draft).await?;
     context.answer(&field, &line(&field))
+}
+
+async fn delete(
+    context: &Context,
+    entity: EntityType,
+    key: &FieldKey,
+    mode: FieldDeleteMode,
+) -> Result<(), CliError> {
+    context.client.get_field(entity, key).await?;
+    if context.dry_run {
+        return context.print_plan(&[planned_delete(entity, key, mode)]);
+    }
+    let values = match mode {
+        FieldDeleteMode::RefuseIfUsed => "",
+        FieldDeleteMode::DiscardValues => " and every value of it",
+    };
+    let (entity_name, key_name) = (entity.as_str(), key.as_str());
+    context.confirm(&format!(
+        "Delete the {entity_name} field '{key_name}'{values}?"
+    ))?;
+    let discarded = context.client.delete_field(entity, key, mode).await?;
+    context.answer(
+        &json!({ "deleted": key, "discarded": discarded }),
+        &format!("deleted {entity_name} field {key_name} (values discarded: {discarded})"),
+    )
+}
+
+/// The request the client sends for this deletion.
+fn planned_delete(entity: EntityType, key: &FieldKey, mode: FieldDeleteMode) -> PlannedWrite {
+    let mode = match mode {
+        FieldDeleteMode::RefuseIfUsed => "refuse_if_used",
+        FieldDeleteMode::DiscardValues => "discard_values",
+    };
+    let path = format!("{}?mode={mode}", field_path(entity, key));
+    PlannedWrite::new("DELETE", path)
 }
 
 /// The field's path below `/api/v1/`.

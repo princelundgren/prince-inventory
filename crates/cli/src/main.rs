@@ -56,7 +56,7 @@ enum Command {
     /// List, show and change locations
     #[command(subcommand)]
     Location(LocationCommand),
-    /// List, add and change custom fields
+    /// List and change custom fields
     #[command(subcommand)]
     Field(FieldCommand),
     /// List, add and delete tags
@@ -91,7 +91,10 @@ impl Command {
                 | LocationCommand::Delete { .. },
             )
             | Self::Field(
-                FieldCommand::Add(_) | FieldCommand::Edit(_) | FieldCommand::Preset { .. },
+                FieldCommand::Add(_)
+                | FieldCommand::Edit(_)
+                | FieldCommand::Delete { .. }
+                | FieldCommand::Preset { .. },
             )
             | Self::Tag(TagCommand::Add { .. } | TagCommand::Delete { .. }) => true,
         }

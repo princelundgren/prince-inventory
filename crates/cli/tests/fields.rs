@@ -2,9 +2,14 @@ mod cli;
 #[path = "../../server/tests/common/mod.rs"]
 mod common;
 
-use cli::{Pinv, json_of};
+use std::sync::{Arc, Mutex};
+
+use axum::http::{Method, Uri};
+use axum::response::IntoResponse;
+use axum::{Json, Router};
+use cli::{Pinv, json_of, send_plan};
 use common::{define, serve};
-use prince_inventory_core::{EntityType, FieldDraft, FieldKey, FieldType};
+use prince_inventory_core::{EntityType, FieldDraft, FieldKey, FieldType, ItemDraft};
 use prince_inventory_server::service::Service;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -288,4 +293,144 @@ async fn a_field_that_cannot_be_written_is_refused() {
             .len(),
         1
     );
+}
+
+/// Adds a text field `note` to items, and an item that has a value for it.
+async fn used_field(service: &Service) {
+    define(service, EntityType::Item, "note", FieldType::Text).await;
+    let mut draft = ItemDraft::new("Drill");
+    draft.extra.insert("note".to_owned(), json!("new"));
+    service.create_item(&draft).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_field_in_use_needs_discard_values() {
+    let (pinv, service, _dir) = inventory().await;
+    used_field(&service).await;
+    let delete = ["field", "delete", "item", "note"];
+
+    let asked = pinv.run(&delete).await;
+    let refused = pinv
+        .run(&[&delete[..], &["--yes", "--json"]].concat())
+        .await;
+    let unknown = pinv
+        .run(&["field", "delete", "location", "note", "--dry-run"])
+        .await;
+
+    assert_eq!((asked.code, refused.code), (Some(2), Some(1)));
+    assert_eq!(unknown.code, Some(3));
+    let error: Value = serde_json::from_str(&refused.stderr).unwrap();
+    assert!(error["detail"].as_str().unwrap().contains('1'), "{error}");
+    assert_eq!(item_field(&service, "note").await.name, "note");
+}
+
+#[tokio::test]
+async fn deleting_reports_how_many_values_went() {
+    let (pinv, service, _dir) = inventory().await;
+    used_field(&service).await;
+    define(&service, EntityType::Item, "spare", FieldType::Text).await;
+
+    let used = json_of(
+        &pinv,
+        &[
+            "field",
+            "delete",
+            "item",
+            "note",
+            "--discard-values",
+            "--yes",
+        ],
+    )
+    .await;
+    let unused = pinv
+        .run(&["field", "delete", "item", "spare", "--yes"])
+        .await;
+
+    assert_eq!(used, json!({"deleted": "note", "discarded": 1}));
+    assert_eq!(
+        unused.stdout,
+        "deleted item field spare (values discarded: 0)\n"
+    );
+    assert_eq!(json_of(&pinv, &["field", "list"]).await, json!([]));
+}
+
+/// Runs `command` for real on one server, and sends what it plans to the other.
+async fn both_ways(planned: &Pinv, root: &str, real: &Pinv, command: &[&str]) {
+    let plan = json_of(planned, &[command, &["--dry-run"]].concat()).await;
+    send_plan(root, &plan).await;
+    json_of(real, &[command, &["--yes"]].concat()).await;
+
+    let list = ["field", "list"];
+    assert_eq!(
+        json_of(planned, &list).await,
+        json_of(real, &list).await,
+        "{command:?}"
+    );
+}
+
+#[tokio::test]
+async fn the_planned_requests_are_the_ones_sent() {
+    let (base, service, _dir) = serve().await;
+    let root = base.strip_suffix("/api/v1").unwrap();
+    let planned = Pinv::new(root);
+    let (real, real_service, _real_dir) = inventory().await;
+
+    for command in [
+        ADD_WEIGHT,
+        &[
+            "field",
+            "edit",
+            "item",
+            "weight",
+            "--name",
+            "Mass",
+            "--no-unit",
+        ],
+        &["field", "preset", "purchases"],
+        &["field", "delete", "item", "vendor"],
+    ] {
+        both_ways(&planned, root, &real, command).await;
+    }
+    for service in [&service, &real_service] {
+        used_field(service).await;
+    }
+    // Refused by the server if the query were lost, as an item has a value.
+    let delete = ["field", "delete", "item", "note", "--discard-values"];
+    both_ways(&planned, root, &real, &delete).await;
+}
+
+/// A server that has a text field under any key, and notes each deletion it is sent.
+async fn noting_deletions() -> (String, Arc<Mutex<Vec<String>>>) {
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let noted = sent.clone();
+    let field = json!({"entity_type": "item", "key": "note", "name": "Note",
+        "field_type": "text", "unit": null, "default_value": null, "choices": [],
+        "multi_choice": false, "sort_order": 0});
+    let router = Router::new().fallback(async move |method: Method, uri: Uri| {
+        if method == Method::DELETE {
+            noted.lock().unwrap().push(uri.to_string());
+            return Json(json!({"discarded": 0})).into_response();
+        }
+        Json(field).into_response()
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await });
+    (url, sent)
+}
+
+#[tokio::test]
+async fn the_planned_delete_is_the_one_sent() {
+    let (url, sent) = noting_deletions().await;
+    let pinv = Pinv::new(&url);
+    let mut planned = Vec::new();
+
+    for options in [&[][..], &["--discard-values"]] {
+        let command = [&["field", "delete", "item", "note"], options].concat();
+        let plan = json_of(&pinv, &[&command[..], &["--dry-run"]].concat()).await;
+        planned.push(plan["requests"][0]["path"].as_str().unwrap().to_owned());
+        json_of(&pinv, &[&command[..], &["--yes"]].concat()).await;
+    }
+
+    assert_eq!(*sent.lock().unwrap(), planned);
 }
