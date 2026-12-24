@@ -46,11 +46,13 @@ curl -b cookies.txt -X POST http://127.0.0.1:8080/api/v1/auth/logout
 
 The answer holds the token, which is not shown again. Send it as `Authorization: Bearer <token>`. `GET /api/v1/api-keys` lists the keys and `DELETE /api/v1/api-keys/{id}` revokes one, with a session only.
 
-### Check status with `pinv`
+### Use `pinv`
 
 ```bash
 cargo run -p prince-inventory-cli -- --json status
 ```
+
+The commands are `status`, `item`, `location`, `tag`, `field`, `attach` (the files of items and locations) and `skill`; `pinv <command> --help` lists its actions, and `pinv <command> <action> --help` the options of one. `pinv skill` prints instructions for AI agents, with examples, exit codes and error format, without a server.
 
 `pinv` takes the server URL from `--url`, `PINV_URL` or `url` in its config file, else it uses `http://127.0.0.1:8080`. It takes the token from `--token-file`, `PINV_TOKEN` or `token_file` in the config file, in that order.
 
