@@ -1,6 +1,7 @@
 mod connection;
 mod context;
 mod error;
+mod extra;
 mod output;
 mod paging;
 mod tags;
