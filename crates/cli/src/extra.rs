@@ -1,6 +1,6 @@
 use prince_inventory_client::InventoryClient;
 use prince_inventory_core::{
-    EntityType, FieldDefinition, FieldType, ValidationError, check_extra_patch,
+    EntityType, FieldDefinition, FieldDraft, FieldType, ValidationError, check_extra_patch,
 };
 use serde_json::{Map, Value};
 
@@ -30,17 +30,17 @@ pub fn lines(extra: &Map<String, Value>) -> String {
         text.push_str("\nfields:");
     }
     for (key, value) in extra {
-        let value = match value {
-            Value::String(string) => string.clone(),
-            other => other.to_string(),
-        };
-        text.push_str(&format!(
-            "\n  {}: {}",
-            escape_line(key),
-            escape_line(&value)
-        ));
+        text.push_str(&format!("\n  {}: {}", escape_line(key), shown(value)));
     }
     text
+}
+
+/// A field's value as text on one line, a string without its quotes.
+pub fn shown(value: &Value) -> String {
+    match value {
+        Value::String(string) => escape_line(string),
+        other => escape_line(&other.to_string()),
+    }
 }
 
 /// The merge patch of `extra` that `--set key=value` and `--unset key` ask for, each value read as
@@ -65,21 +65,10 @@ fn values(
             .ok_or_else(|| ValidationError::UnknownField {
                 key: key.to_owned(),
             })?;
-        let takes_several = field.multi_choice;
-        let value = typed(field.field_type, text);
-        match patch.get_mut(key) {
-            Some(Value::Array(picked)) if takes_several => picked.push(value),
-            Some(_) => {
-                return Err(CliError::validation(format!(
-                    "--set {key} is given more than once"
-                )));
-            }
-            None if takes_several => {
-                patch.insert(key.to_owned(), Value::Array(vec![value]));
-            }
-            None => {
-                patch.insert(key.to_owned(), value);
-            }
+        if !put(&mut patch, key, field, text) {
+            return Err(CliError::validation(format!(
+                "--set {key} is given more than once"
+            )));
         }
     }
     for key in unset {
@@ -92,6 +81,38 @@ fn values(
     }
     check_extra_patch(definitions, &patch)?;
     Ok(patch)
+}
+
+/// `texts`, read as `--set` reads them, as the default value of `field`; `None` without any.
+pub fn default_value(field: &FieldDraft, texts: &[String]) -> Result<Option<Value>, CliError> {
+    const KEY: &str = "default";
+    let mut read = Map::new();
+    for text in texts {
+        if !put(&mut read, KEY, field, text) {
+            return Err(CliError::validation(
+                "--default-value is given more than once",
+            ));
+        }
+    }
+    Ok(read.remove(KEY))
+}
+
+/// Puts `text`, read as a value of `field`, under `key`, adding to the list there for a field that
+/// takes several choices. `false`, with nothing changed, when the key has its one value already.
+fn put(values: &mut Map<String, Value>, key: &str, field: &FieldDraft, text: &str) -> bool {
+    let takes_several = field.multi_choice;
+    let value = typed(field.field_type, text);
+    match values.get_mut(key) {
+        Some(Value::Array(picked)) if takes_several => picked.push(value),
+        Some(_) => return false,
+        None if takes_several => {
+            values.insert(key.to_owned(), Value::Array(vec![value]));
+        }
+        None => {
+            values.insert(key.to_owned(), value);
+        }
+    }
+    true
 }
 
 /// `text` as a value of `field_type`, or as a string when it cannot be one, which the check of the
@@ -113,7 +134,7 @@ fn typed(field_type: FieldType, text: &str) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use prince_inventory_core::{FieldDraft, FieldKey};
+    use prince_inventory_core::FieldKey;
     use serde_json::json;
 
     use super::*;
