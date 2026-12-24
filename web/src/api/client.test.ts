@@ -80,9 +80,11 @@ test('keeps the status of a refusal that was cut short', async () => {
   await expect(listItems()).rejects.toMatchObject({ status: 404, code: null });
 });
 
-test('retries a failure up to three times, but never a refusal', () => {
+test('retries a failure up to three times, but never a lasting refusal', () => {
   expect(shouldRetry(0, new ApiError(401, 'unauthenticated', ''))).toBe(false);
   expect(shouldRetry(0, new ApiError(422, 'invalid', ''))).toBe(false);
+  expect(shouldRetry(2, new ApiError(408, null, ''))).toBe(true);
+  expect(shouldRetry(2, new ApiError(429, null, ''))).toBe(true);
   expect(shouldRetry(2, new ApiError(503, 'busy', ''))).toBe(true);
   expect(shouldRetry(2, new TypeError('Failed to fetch'))).toBe(true);
   expect(shouldRetry(3, new TypeError('Failed to fetch'))).toBe(false);
