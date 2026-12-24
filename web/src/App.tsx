@@ -5,29 +5,18 @@ import { Text } from '@astryxdesign/core/Text';
 import { Theme } from '@astryxdesign/core/theme';
 import { TopNav, TopNavHeading } from '@astryxdesign/core/TopNav';
 import { VStack } from '@astryxdesign/core/VStack';
-import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { BrowserRouter, Route, Routes } from 'react-router';
+import { health as fetchHealth } from './api/generated/client';
+import { createQueryClient } from './api/query-client';
 import { defaultThemeSlug, themes } from './astryx-themes';
 
-interface HealthStatus {
-  status: string;
-  version: string;
-}
-
-const queryClient = new QueryClient();
-
-async function fetchHealth(signal: AbortSignal): Promise<HealthStatus> {
-  const response = await fetch('/api/v1/health', { signal });
-  if (!response.ok) {
-    throw new Error(`Health check returned ${response.status}`);
-  }
-  return (await response.json()) as HealthStatus;
-}
+const queryClient = createQueryClient();
 
 function HomePage() {
   const health = useQuery({
     queryKey: ['health'],
-    queryFn: ({ signal }) => fetchHealth(signal),
+    queryFn: ({ signal }) => fetchHealth({ signal }),
     retry: false,
   });
 

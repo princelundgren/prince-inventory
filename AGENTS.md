@@ -17,6 +17,7 @@ Web (`web/`):
 ```bash
 pnpm --dir web install --frozen-lockfile
 pnpm --dir web typecheck
+pnpm --dir web test
 pnpm --dir web build
 pnpm --dir web exec astryx doctor --built dist
 ```
@@ -36,6 +37,7 @@ Single-crate or single-test checks: `cargo test -p prince-inventory-core`, `carg
 - `crates/core` stays pure domain models and validation with zero DB or HTTP dependencies.
 - `crates/server`'s `embed-web` feature stays optional so `cargo test --workspace` passes without building `web/`.
 - `pinv` reads bearer tokens from `--token-file`, `PINV_TOKEN` or the config file's `token_file`; never add a raw `--token` argv flag.
+- After an API change, run `cargo run -p prince-inventory-server -- openapi > web/openapi.json`; the client in `web/src/api/generated/` is generated from it and not committed.
 - In `web/`, follow `web/AGENTS.md` for Astryx usage and CLI commands.
 - Keep all `@astryxdesign/*` packages pinned to the exact same version (no `^`).
 - Never hand-edit `web/src/astryx-themes.ts`; manage it with `astryx theme add|use|remove`.
