@@ -1,3 +1,4 @@
+mod attachments;
 mod connection;
 mod context;
 mod error;
@@ -14,6 +15,7 @@ use std::process::ExitCode;
 use clap::error::ErrorKind;
 use clap::{CommandFactory, Parser, Subcommand};
 
+use crate::attachments::AttachmentCommand;
 use crate::connection::ConnectionOptions;
 use crate::context::Context;
 use crate::error::CliError;
@@ -62,6 +64,9 @@ enum Command {
     /// List, add and delete tags
     #[command(subcommand)]
     Tag(TagCommand),
+    /// List the files of items and locations
+    #[command(subcommand)]
+    Attach(AttachmentCommand),
 }
 
 impl Command {
@@ -76,7 +81,8 @@ impl Command {
                 LocationCommand::List { .. } | LocationCommand::Tree | LocationCommand::Get { .. },
             )
             | Self::Field(FieldCommand::List { .. })
-            | Self::Tag(TagCommand::List { .. }) => false,
+            | Self::Tag(TagCommand::List { .. })
+            | Self::Attach(AttachmentCommand::List { .. }) => false,
             Self::Item(
                 ItemCommand::Add(_)
                 | ItemCommand::Edit(_)
@@ -143,6 +149,10 @@ async fn run(cli: Cli, format: Format) -> Result<ExitCode, CliError> {
         }
         Command::Tag(command) => {
             tags::run(&context, command).await?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Attach(command) => {
+            attachments::run(&context, command).await?;
             Ok(ExitCode::SUCCESS)
         }
     }
