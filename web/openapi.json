@@ -1,0 +1,3407 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Prince Inventory",
+    "description": "",
+    "license": {
+      "name": "MIT",
+      "identifier": "MIT"
+    },
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/api/v1/api-keys": {
+      "get": {
+        "summary": "List API keys by name",
+        "operationId": "list_api_keys",
+        "responses": {
+          "200": {
+            "description": "Every key, without its token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ApiKey"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Create an API key; its token is in this answer only",
+        "operationId": "create_api_key",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApiKeyDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The key and its token",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The path that revokes the key"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewApiKey"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/api-keys/{id}": {
+      "delete": {
+        "summary": "Revoke an API key",
+        "operationId": "revoke_api_key",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The key",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The key no longer works"
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/attachments/{id}": {
+      "get": {
+        "summary": "Read what is recorded about an attachment",
+        "operationId": "get_attachment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The attachment",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The attachment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Attachment"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ]
+      },
+      "delete": {
+        "summary": "Delete an attachment",
+        "operationId": "delete_attachment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The attachment",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The attachment is gone"
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "write"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/v1/attachments/{id}/content": {
+      "get": {
+        "summary": "Download the file of an attachment",
+        "operationId": "download_attachment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The attachment",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file",
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The file name"
+              }
+            },
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary",
+                  "description": "Any file, as raw bytes."
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/login": {
+      "post": {
+        "summary": "Sign in with the password",
+        "operationId": "log_in",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Signed in, with a session cookie"
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "summary": "Sign out: end the session and clear its cookie",
+        "operationId": "log_out",
+        "responses": {
+          "204": {
+            "description": "Signed out"
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/session": {
+      "get": {
+        "summary": "Whether the caller is signed in, or the server still needs its password",
+        "operationId": "session",
+        "responses": {
+          "200": {
+            "description": "Where signing in stands",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionState"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/setup": {
+      "post": {
+        "summary": "Set the first password with the token the server printed, and sign in",
+        "operationId": "set_up",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Signed in, with a session cookie"
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/fields/presets": {
+      "post": {
+        "summary": "Add the item fields of a preset",
+        "operationId": "apply_field_preset",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The added fields",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The path of the item fields"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FieldDefinition"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "manage"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/v1/fields/{entity_type}": {
+      "get": {
+        "summary": "List the fields of items or locations by sort order",
+        "operationId": "list_fields",
+        "parameters": [
+          {
+            "name": "entity_type",
+            "in": "path",
+            "description": "What has the fields",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "item",
+                "location"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FieldDefinition"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/v1/fields/{entity_type}/{key}": {
+      "get": {
+        "summary": "Read a field",
+        "operationId": "get_field",
+        "parameters": [
+          {
+            "name": "entity_type",
+            "in": "path",
+            "description": "What has the field",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "item",
+                "location"
+              ]
+            }
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "description": "The field",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldDefinition"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ]
+      },
+      "put": {
+        "summary": "Replace every writable part of a field",
+        "description": "The body is the field without `entity_type` and `key`.",
+        "operationId": "update_field",
+        "parameters": [
+          {
+            "name": "entity_type",
+            "in": "path",
+            "description": "What has the field",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "item",
+                "location"
+              ]
+            }
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "description": "The field",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FieldDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The new field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldDefinition"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "manage"
+            ]
+          }
+        ]
+      },
+      "post": {
+        "summary": "Define a field under a new key",
+        "operationId": "create_field",
+        "parameters": [
+          {
+            "name": "entity_type",
+            "in": "path",
+            "description": "What has the field",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "item",
+                "location"
+              ]
+            }
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "description": "Lowercase letters, digits and underscores",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FieldDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The stored field",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The path of the field"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldDefinition"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "manage"
+            ]
+          }
+        ]
+      },
+      "delete": {
+        "summary": "Delete a field",
+        "operationId": "delete_field",
+        "parameters": [
+          {
+            "name": "entity_type",
+            "in": "path",
+            "description": "What has the field",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "item",
+                "location"
+              ]
+            }
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "description": "The field",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "description": "What happens to the values records hold for the field",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "What deleting a custom field does with the values records hold for it.",
+              "enum": [
+                "refuse_if_used",
+                "discard_values"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How many records lost a value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldDeletion"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "manage"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/v1/health": {
+      "get": {
+        "summary": "Whether the server and its database answer",
+        "operationId": "health",
+        "responses": {
+          "200": {
+            "description": "The server is healthy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthStatus"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database does not answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/items": {
+      "get": {
+        "summary": "List items, oldest first",
+        "operationId": "list_items",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size from 1 to 200; 50 if left out",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many records to skip",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Whether a list or a search looks at archived items.",
+              "enum": [
+                "exclude",
+                "include",
+                "only"
+              ]
+            }
+          },
+          {
+            "name": "location",
+            "in": "query",
+            "description": "Only items in this location",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "nested",
+            "in": "query",
+            "description": "With `location`: whether items in the locations inside it count too",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "description": "Only items with this tag; given more than once, with every one of them",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          },
+          {
+            "name": "field",
+            "in": "query",
+            "description": "Only items whose custom field has this value, or has it among its choices, as `key=value`;\ngiven more than once, all must match",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of items",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Item"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ]
+      },
+      "post": {
+        "summary": "Create an item",
+        "operationId": "create_item",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The stored item",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The path of the item"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Item"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "write"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/v1/items/{id}": {
+      "get": {
+        "summary": "Read an item",
+        "operationId": "get_item",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The item",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Item"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ]
+      },
+      "delete": {
+        "summary": "Delete an item with its attachments",
+        "operationId": "delete_item",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The item",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The item is gone"
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "write"
+            ]
+          }
+        ]
+      },
+      "patch": {
+        "summary": "Change the members the patch names, RFC 7396",
+        "operationId": "patch_item",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The item",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The patched item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Item"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "write"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/v1/items/{id}/adjust": {
+      "post": {
+        "summary": "Add to or take from an item's quantity",
+        "operationId": "adjust_quantity",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The item",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuantityAdjustment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The adjusted item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Item"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "write"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/v1/items/{id}/attachments": {
+      "get": {
+        "summary": "List the attachments of an item, oldest first",
+        "operationId": "list_item_attachments",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The item",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size from 1 to 200; 50 if left out",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many records to skip",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of attachments",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Attachment"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ]
+      },
+      "post": {
+        "summary": "Attach a file to an item",
+        "operationId": "upload_item_attachment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The item",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "filename",
+            "in": "query",
+            "description": "The name of the file, without any directory",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "*/*": {
+              "schema": {
+                "type": "string",
+                "format": "binary",
+                "description": "Any file, as raw bytes."
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The stored attachment",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The path of the attachment"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Attachment"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "write"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/v1/items/{id}/tags": {
+      "get": {
+        "summary": "List the tags of an item by name",
+        "operationId": "list_item_tags",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The item",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The item's tags",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Tag"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/v1/items/{id}/tags/{tag_id}": {
+      "put": {
+        "summary": "Give an item a tag",
+        "operationId": "add_item_tag",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The item",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "tag_id",
+            "in": "path",
+            "description": "The tag",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The item has the tag"
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "write"
+            ]
+          }
+        ]
+      },
+      "delete": {
+        "summary": "Take a tag off an item",
+        "operationId": "remove_item_tag",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The item",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "tag_id",
+            "in": "path",
+            "description": "The tag",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The item does not have the tag"
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "write"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/v1/locations": {
+      "get": {
+        "summary": "List locations, oldest first",
+        "operationId": "list_locations",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size from 1 to 200; 50 if left out",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many records to skip",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of locations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Location"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ]
+      },
+      "post": {
+        "summary": "Create a location",
+        "operationId": "create_location",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocationDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The stored location",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The path of the location"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Location"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "write"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/v1/locations/tree": {
+      "get": {
+        "summary": "All locations as a tree",
+        "operationId": "location_tree",
+        "responses": {
+          "200": {
+            "description": "The top-level locations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LocationNode"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/v1/locations/{id}": {
+      "get": {
+        "summary": "Read a location",
+        "operationId": "get_location",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The location",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The location",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Location"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ]
+      },
+      "delete": {
+        "summary": "Delete a location; items are never deleted",
+        "operationId": "delete_location",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The location",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "description": "What happens to the items and child locations in it",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "refuse_if_not_empty",
+                "reassign_to",
+                "unlink"
+              ]
+            }
+          },
+          {
+            "name": "target",
+            "in": "query",
+            "description": "Where `reassign_to` moves them; refused with any other mode",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The location is gone"
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "write"
+            ]
+          }
+        ]
+      },
+      "patch": {
+        "summary": "Change the members the patch names, RFC 7396",
+        "operationId": "patch_location",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The location",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocationPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The patched location",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Location"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "write"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/v1/locations/{id}/attachments": {
+      "get": {
+        "summary": "List the attachments of a location, oldest first",
+        "operationId": "list_location_attachments",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The location",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size from 1 to 200; 50 if left out",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many records to skip",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of attachments",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Attachment"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ]
+      },
+      "post": {
+        "summary": "Attach a file to a location",
+        "operationId": "upload_location_attachment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The location",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "filename",
+            "in": "query",
+            "description": "The name of the file, without any directory",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "*/*": {
+              "schema": {
+                "type": "string",
+                "format": "binary",
+                "description": "Any file, as raw bytes."
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The stored attachment",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The path of the attachment"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Attachment"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "write"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/v1/search": {
+      "get": {
+        "summary": "Search items, best match first",
+        "operationId": "search_items",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Words an item must all have; the last also matches as a prefix",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size from 1 to 200; 50 if left out",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many records to skip",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Whether a list or a search looks at archived items.",
+              "enum": [
+                "exclude",
+                "include",
+                "only"
+              ]
+            }
+          },
+          {
+            "name": "location",
+            "in": "query",
+            "description": "Only items in this location",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "nested",
+            "in": "query",
+            "description": "With `location`: whether items in the locations inside it count too",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "description": "Only items with this tag; given more than once, with every one of them",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          },
+          {
+            "name": "field",
+            "in": "query",
+            "description": "Only items whose custom field has this value, or has it among its choices, as `key=value`;\ngiven more than once, all must match",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of matches",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Item"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/v1/tags": {
+      "get": {
+        "summary": "List tags by name",
+        "operationId": "list_tags",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size from 1 to 200; 50 if left out",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many records to skip",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of tags",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Tag"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ]
+      },
+      "post": {
+        "summary": "Create a tag",
+        "operationId": "create_tag",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TagDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The stored tag",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The path of the tag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tag"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "write"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/v1/tags/{id}": {
+      "get": {
+        "summary": "Read a tag",
+        "operationId": "get_tag",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The tag",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tag"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ]
+      },
+      "delete": {
+        "summary": "Delete a tag and take it off every item",
+        "operationId": "delete_tag",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The tag",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The tag is gone"
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "write"
+            ]
+          }
+        ]
+      },
+      "patch": {
+        "summary": "Rename a tag",
+        "operationId": "rename_tag",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The tag",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TagDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The renamed tag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tag"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "write"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ApiKey": {
+        "type": "object",
+        "description": "What is known about an API key, its token aside. The timestamp is UTC RFC 3339.",
+        "required": [
+          "id",
+          "name",
+          "scope",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/components/schemas/ApiKeyId"
+          },
+          "name": {
+            "type": "string"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope"
+          }
+        }
+      },
+      "ApiKeyDraft": {
+        "type": "object",
+        "description": "What a new API key is made from. Read from JSON, an unknown member is refused.",
+        "required": [
+          "name",
+          "scope"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ApiKeyId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "Identifies an API key; never reused."
+      },
+      "Attachment": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AttachmentTarget"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "filename",
+              "mime_type",
+              "sha256",
+              "size_bytes",
+              "created_at"
+            ],
+            "properties": {
+              "created_at": {
+                "type": "string"
+              },
+              "filename": {
+                "$ref": "#/components/schemas/Filename"
+              },
+              "id": {
+                "$ref": "#/components/schemas/AttachmentId"
+              },
+              "mime_type": {
+                "$ref": "#/components/schemas/MimeType"
+              },
+              "sha256": {
+                "$ref": "#/components/schemas/Sha256Digest"
+              },
+              "size_bytes": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          }
+        ],
+        "description": "Metadata of a stored file. Timestamps are UTC RFC 3339."
+      },
+      "AttachmentId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "Identifies an attachment; never reused."
+      },
+      "AttachmentTarget": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "entity_id",
+              "entity_type"
+            ],
+            "properties": {
+              "entity_id": {
+                "$ref": "#/components/schemas/ItemId"
+              },
+              "entity_type": {
+                "type": "string",
+                "enum": [
+                  "item"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "entity_id",
+              "entity_type"
+            ],
+            "properties": {
+              "entity_id": {
+                "$ref": "#/components/schemas/LocationId"
+              },
+              "entity_type": {
+                "type": "string",
+                "enum": [
+                  "location"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "The record an attachment belongs to."
+      },
+      "EntityType": {
+        "type": "string",
+        "enum": [
+          "item",
+          "location"
+        ]
+      },
+      "FieldDefinition": {
+        "type": "object",
+        "description": "A stored custom field; its entity type and key identify it and never change.",
+        "required": [
+          "entity_type",
+          "key",
+          "name",
+          "field_type",
+          "unit",
+          "default_value",
+          "choices",
+          "multi_choice",
+          "sort_order"
+        ],
+        "properties": {
+          "choices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "default_value": {},
+          "entity_type": {
+            "$ref": "#/components/schemas/EntityType"
+          },
+          "field_type": {
+            "$ref": "#/components/schemas/FieldType"
+          },
+          "key": {
+            "$ref": "#/components/schemas/FieldKey"
+          },
+          "multi_choice": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sort_order": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "unit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "FieldDeletion": {
+        "type": "object",
+        "description": "What deleting a custom field did.",
+        "required": [
+          "discarded"
+        ],
+        "properties": {
+          "discarded": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many records lost a value",
+            "minimum": 0
+          }
+        }
+      },
+      "FieldDraft": {
+        "type": "object",
+        "description": "The writable part of a custom field definition. Read from JSON, only `name` and `field_type`\nare required and an unknown member is refused.",
+        "required": [
+          "name",
+          "field_type"
+        ],
+        "properties": {
+          "choices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "default_value": {},
+          "field_type": {
+            "$ref": "#/components/schemas/FieldType"
+          },
+          "multi_choice": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sort_order": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "unit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "FieldKey": {
+        "type": "string"
+      },
+      "FieldPreset": {
+        "type": "string",
+        "description": "A starter set of item fields.",
+        "enum": [
+          "purchases",
+          "hardware",
+          "consumables"
+        ]
+      },
+      "FieldType": {
+        "type": "string",
+        "description": "What a custom field holds.",
+        "enum": [
+          "text",
+          "integer",
+          "float",
+          "boolean",
+          "date",
+          "url",
+          "choice"
+        ]
+      },
+      "Filename": {
+        "type": "string",
+        "description": "The name a file was uploaded with: a single path component, kept as metadata only."
+      },
+      "HealthStatus": {
+        "type": "object",
+        "required": [
+          "status",
+          "version"
+        ],
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "Item": {
+        "type": "object",
+        "description": "A stored item. Timestamps are UTC RFC 3339.",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "quantity",
+          "location_id",
+          "extra",
+          "archived",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "archived": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "extra": {
+            "type": "object",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "id": {
+            "$ref": "#/components/schemas/ItemId"
+          },
+          "location_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LocationId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "quantity": {
+            "$ref": "#/components/schemas/Quantity"
+          },
+          "updated_at": {
+            "type": "string"
+          }
+        }
+      },
+      "ItemDraft": {
+        "type": "object",
+        "description": "The writable fields of an item. Read from JSON, only `name` is required and an unknown member\nis refused.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "archived": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          },
+          "extra": {
+            "type": "object",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "location_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LocationId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "quantity": {
+            "$ref": "#/components/schemas/Quantity"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ItemId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "Identifies an item; never reused."
+      },
+      "ItemPatch": {
+        "type": "object",
+        "description": "A change to an item. In `extra`, a `null` removes that key and keys left out are kept.",
+        "properties": {
+          "archived": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          },
+          "extra": {
+            "type": "object",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "location_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LocationId",
+                "description": "`null` takes the item out of its location."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "quantity": {
+            "$ref": "#/components/schemas/Quantity"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Location": {
+        "type": "object",
+        "description": "A stored location. Timestamps are UTC RFC 3339.",
+        "required": [
+          "id",
+          "name",
+          "parent_id",
+          "description",
+          "extra",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "extra": {
+            "type": "object",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "id": {
+            "$ref": "#/components/schemas/LocationId"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LocationId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updated_at": {
+            "type": "string"
+          }
+        }
+      },
+      "LocationDraft": {
+        "type": "object",
+        "description": "The writable fields of a location. Read from JSON, only `name` is required and an unknown\nmember is refused.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "extra": {
+            "type": "object",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LocationId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "LocationId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "Identifies a location; never reused."
+      },
+      "LocationNode": {
+        "type": "object",
+        "description": "A location with the locations in it, ordered by name.",
+        "required": [
+          "id",
+          "name",
+          "children"
+        ],
+        "properties": {
+          "children": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LocationNode"
+            }
+          },
+          "id": {
+            "$ref": "#/components/schemas/LocationId"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "LocationPatch": {
+        "type": "object",
+        "description": "A change to a location. In `extra`, a `null` removes that key and keys left out are kept.",
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "extra": {
+            "type": "object",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LocationId",
+                "description": "`null` moves the location to the top level."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "LoginRequest": {
+        "type": "object",
+        "description": "What signing in takes. Read from JSON, an unknown member is refused.",
+        "required": [
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "MimeType": {
+        "type": "string",
+        "description": "A `type/subtype` media type, safe to send in an HTTP header."
+      },
+      "NewApiKey": {
+        "type": "object",
+        "description": "A key just created, with the token that is shown this once.",
+        "required": [
+          "key",
+          "token"
+        ],
+        "properties": {
+          "key": {
+            "$ref": "#/components/schemas/ApiKey"
+          },
+          "token": {
+            "type": "string"
+          }
+        }
+      },
+      "Page_Attachment": {
+        "type": "object",
+        "description": "Part of a list, with how many records the whole list has.",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/AttachmentTarget"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "filename",
+                    "mime_type",
+                    "sha256",
+                    "size_bytes",
+                    "created_at"
+                  ],
+                  "properties": {
+                    "created_at": {
+                      "type": "string"
+                    },
+                    "filename": {
+                      "$ref": "#/components/schemas/Filename"
+                    },
+                    "id": {
+                      "$ref": "#/components/schemas/AttachmentId"
+                    },
+                    "mime_type": {
+                      "$ref": "#/components/schemas/MimeType"
+                    },
+                    "sha256": {
+                      "$ref": "#/components/schemas/Sha256Digest"
+                    },
+                    "size_bytes": {
+                      "type": "integer",
+                      "format": "int64"
+                    }
+                  }
+                }
+              ],
+              "description": "Metadata of a stored file. Timestamps are UTC RFC 3339."
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "offset": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "Page_Item": {
+        "type": "object",
+        "description": "Part of a list, with how many records the whole list has.",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A stored item. Timestamps are UTC RFC 3339.",
+              "required": [
+                "id",
+                "name",
+                "description",
+                "quantity",
+                "location_id",
+                "extra",
+                "archived",
+                "created_at",
+                "updated_at"
+              ],
+              "properties": {
+                "archived": {
+                  "type": "boolean"
+                },
+                "created_at": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "extra": {
+                  "type": "object",
+                  "additionalProperties": {},
+                  "propertyNames": {
+                    "type": "string"
+                  }
+                },
+                "id": {
+                  "$ref": "#/components/schemas/ItemId"
+                },
+                "location_id": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/LocationId"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                },
+                "quantity": {
+                  "$ref": "#/components/schemas/Quantity"
+                },
+                "updated_at": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "offset": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "Page_Location": {
+        "type": "object",
+        "description": "Part of a list, with how many records the whole list has.",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A stored location. Timestamps are UTC RFC 3339.",
+              "required": [
+                "id",
+                "name",
+                "parent_id",
+                "description",
+                "extra",
+                "created_at",
+                "updated_at"
+              ],
+              "properties": {
+                "created_at": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "extra": {
+                  "type": "object",
+                  "additionalProperties": {},
+                  "propertyNames": {
+                    "type": "string"
+                  }
+                },
+                "id": {
+                  "$ref": "#/components/schemas/LocationId"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "parent_id": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/LocationId"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "updated_at": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "offset": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "Page_Tag": {
+        "type": "object",
+        "description": "Part of a list, with how many records the whole list has.",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A label on items; names are unique ignoring case.",
+              "required": [
+                "id",
+                "name"
+              ],
+              "properties": {
+                "id": {
+                  "$ref": "#/components/schemas/TagId"
+                },
+                "name": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "offset": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "PresetRequest": {
+        "type": "object",
+        "description": "Which preset to apply. Read from JSON, an unknown member is refused.",
+        "required": [
+          "preset"
+        ],
+        "properties": {
+          "preset": {
+            "$ref": "#/components/schemas/FieldPreset"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProblemDetails": {
+        "type": "object",
+        "description": "The body of an error answer, RFC 9457, sent as `application/problem+json`.",
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "A stable snake_case name for the kind of error."
+          },
+          "detail": {
+            "type": "string",
+            "description": "What went wrong, for a person to read."
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "title": {
+            "type": "string",
+            "description": "The status phrase."
+          },
+          "type": {
+            "type": "string",
+            "description": "Always `about:blank`: `code` tells the errors apart."
+          }
+        }
+      },
+      "Quantity": {
+        "type": "integer",
+        "format": "int64",
+        "description": "A whole number of things, never negative.",
+        "minimum": 0
+      },
+      "QuantityAdjustment": {
+        "type": "object",
+        "description": "How much to add to an item's quantity; a negative `delta` takes away.",
+        "required": [
+          "delta"
+        ],
+        "properties": {
+          "delta": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Scope": {
+        "type": "string",
+        "description": "What an API key may do. Each scope includes the ones before it.",
+        "enum": [
+          "read",
+          "write",
+          "manage"
+        ]
+      },
+      "SessionState": {
+        "type": "object",
+        "description": "The answer to reading the session.",
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/SignInState"
+          }
+        }
+      },
+      "SetupRequest": {
+        "type": "object",
+        "description": "What first-run setup takes: the token the server printed, and the password to set.",
+        "required": [
+          "token",
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Sha256Digest": {
+        "type": "string",
+        "description": "A SHA-256 digest as 64 lowercase hex characters, so it is always a safe file name."
+      },
+      "SignInState": {
+        "type": "string",
+        "description": "Where signing in stands for the caller.",
+        "enum": [
+          "setup_required",
+          "signed_out",
+          "signed_in"
+        ]
+      },
+      "Tag": {
+        "type": "object",
+        "description": "A label on items; names are unique ignoring case.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/TagId"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "TagDraft": {
+        "type": "object",
+        "description": "The name to create a tag with or to rename one to.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TagId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "Identifies a tag; never reused."
+      }
+    },
+    "securitySchemes": {
+      "api_key": {
+        "type": "http",
+        "scheme": "bearer"
+      },
+      "session": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "pinv_session"
+      }
+    }
+  }
+}

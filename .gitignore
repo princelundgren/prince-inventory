@@ -17,6 +17,7 @@
 web/node_modules
 web/dist
 web/.vite
+web/src/api/generated
 
 # OS / editor / local env
 .DS_Store

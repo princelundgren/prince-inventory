@@ -74,6 +74,12 @@ pnpm --dir web dev
 
 The Vite dev server proxies `/api` requests to `http://127.0.0.1:8080`.
 
+The TypeScript client is generated from `web/openapi.json`. After a change to the API, or to the version of the server, update that file; `cargo test` fails until you do:
+
+```bash
+cargo run -p prince-inventory-server -- openapi > web/openapi.json
+```
+
 ### Build with the embedded web UI
 
 ```bash
@@ -88,6 +94,7 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 pnpm --dir web typecheck
+pnpm --dir web test
 pnpm --dir web build
 pnpm --dir web exec astryx doctor --built dist
 ```
