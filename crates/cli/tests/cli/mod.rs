@@ -27,6 +27,7 @@ impl Pinv {
     }
 
     /// The folder `XDG_CONFIG_HOME` names.
+    #[allow(dead_code)]
     pub fn config_home(&self) -> &Path {
         self.config_home.path()
     }

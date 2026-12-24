@@ -1,14 +1,20 @@
 mod connection;
+mod context;
 mod error;
 mod output;
+mod paging;
+mod tags;
 
 use std::process::ExitCode;
 
-use clap::{Parser, Subcommand};
+use clap::error::ErrorKind;
+use clap::{CommandFactory, Parser, Subcommand};
 
 use crate::connection::ConnectionOptions;
+use crate::context::Context;
 use crate::error::CliError;
 use crate::output::Format;
+use crate::tags::TagCommand;
 
 #[derive(Debug, Parser)]
 #[command(name = "pinv", version, about = "CLI client for Prince Inventory")]
@@ -19,6 +25,16 @@ struct Cli {
     #[arg(long, global = true, help = "Emit machine-readable JSON output")]
     json: bool,
 
+    #[arg(
+        long,
+        global = true,
+        help = "Print the writes a command would send, without sending them"
+    )]
+    dry_run: bool,
+
+    #[arg(long, global = true, help = "Delete without asking")]
+    yes: bool,
+
     #[command(subcommand)]
     command: Command,
 }
@@ -27,11 +43,30 @@ struct Cli {
 enum Command {
     /// Check server health and version
     Status,
+    /// List, add and delete tags
+    #[command(subcommand)]
+    Tag(TagCommand),
+}
+
+impl Command {
+    /// Whether the command sends a write, and so has something to dry-run.
+    fn writes(&self) -> bool {
+        match self {
+            Self::Status | Self::Tag(TagCommand::List { .. }) => false,
+            Self::Tag(TagCommand::Add { .. } | TagCommand::Delete { .. }) => true,
+        }
+    }
 }
 
 #[tokio::main]
 async fn main() -> ExitCode {
     let cli = Cli::parse();
+    if cli.dry_run && !cli.command.writes() {
+        let refusal = "--dry-run is only for commands that write";
+        Cli::command()
+            .error(ErrorKind::ArgumentConflict, refusal)
+            .exit();
+    }
     let format = if cli.json { Format::Json } else { Format::Text };
     match run(cli, format).await {
         Ok(code) => code,
@@ -43,26 +78,35 @@ async fn main() -> ExitCode {
 }
 
 async fn run(cli: Cli, format: Format) -> Result<ExitCode, CliError> {
+    let context = Context {
+        client: connection::client(&cli.connection)?,
+        format,
+        dry_run: cli.dry_run,
+        assume_yes: cli.yes,
+    };
     match cli.command {
-        Command::Status => {
-            let client = connection::client(&cli.connection)?;
-            let health = client.health().await?;
-            let text = match format {
-                Format::Json => output::json_text(&health),
-                Format::Text => format!(
-                    "{} (v{})",
-                    output::escape_line(&health.status),
-                    output::escape_line(&health.version)
-                ),
-            };
-            output::print(&text)?;
-            Ok(if health.status == "ok" {
-                ExitCode::SUCCESS
-            } else {
-                ExitCode::FAILURE
-            })
+        Command::Status => status(&context).await,
+        Command::Tag(command) => {
+            tags::run(&context, command).await?;
+            Ok(ExitCode::SUCCESS)
         }
     }
+}
+
+/// Prints the server's health, failing when the server is not healthy.
+async fn status(context: &Context) -> Result<ExitCode, CliError> {
+    let health = context.client.health().await?;
+    let text = format!(
+        "{} (v{})",
+        output::escape_line(&health.status),
+        output::escape_line(&health.version)
+    );
+    context.answer(&health, &text)?;
+    Ok(if health.status == "ok" {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
 }
 
 #[cfg(test)]
