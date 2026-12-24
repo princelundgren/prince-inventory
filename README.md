@@ -54,7 +54,7 @@ cargo run -p prince-inventory-cli -- --json status
 
 The commands are `status`, `item`, `location`, `tag`, `field`, `attach` (the files of items and locations) and `skill`; `pinv <command> --help` lists its actions, and `pinv <command> <action> --help` the options of one. `pinv skill` prints instructions for AI agents, with examples, exit codes and error format, without a server.
 
-`pinv` takes the server URL from `--url`, `PINV_URL` or `url` in its config file, else it uses `http://127.0.0.1:8080`. It takes the token from `--token-file`, `PINV_TOKEN` or `token_file` in the config file, in that order.
+`pinv` takes the server URL from `--url`, `PINV_URL` or `url` in its config file, else it uses `http://127.0.0.1:8080`. It takes the token from `--token-file`, `PINV_TOKEN` or `token_file` in the config file, in that order. A proxy set with `HTTP_PROXY` or `ALL_PROXY` can read the token on its way to an `http://` server, except at `localhost` or a loopback address: use `https://`, or name the server in `NO_PROXY`.
 
 The config file is `$XDG_CONFIG_HOME/pinv/config.toml`, by default `~/.config/pinv/config.toml`:
 

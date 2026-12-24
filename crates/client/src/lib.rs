@@ -9,6 +9,7 @@ use prince_inventory_core::{HealthStatus, PageRequest, ProblemDetails};
 use reqwest::{RequestBuilder, Response, header};
 use serde::de::DeserializeOwned;
 use thiserror::Error;
+use url::{Host, Url};
 
 const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -52,17 +53,23 @@ impl std::fmt::Debug for InventoryClient {
 }
 
 impl InventoryClient {
+    /// A client for the server at `base_url`. It uses the proxy the environment names, but never
+    /// for `localhost`, a name under `.localhost`, or a loopback or unspecified address (`0.0.0.0`,
+    /// `::`).
     pub fn new(base_url: impl AsRef<str>, token: Option<String>) -> Result<Self, ClientError> {
-        let normalized = normalize_base_url(base_url.as_ref())?;
-        let http = reqwest::Client::builder()
+        let url = parse_base_url(base_url.as_ref())?;
+        let mut http = reqwest::Client::builder()
             .connect_timeout(DEFAULT_CONNECT_TIMEOUT)
             // Following one can turn a write into a read that succeeds, or send a file elsewhere.
-            .redirect(reqwest::redirect::Policy::none())
-            .build()?;
+            .redirect(reqwest::redirect::Policy::none());
+        if names_this_machine(&url) {
+            // reqwest takes the proxy from the environment for these too, and it would get the token.
+            http = http.no_proxy();
+        }
         Ok(Self {
-            base_url: normalized,
+            base_url: url.as_str().trim_end_matches('/').to_owned(),
             token,
-            http,
+            http: http.build()?,
             request_timeout: DEFAULT_REQUEST_TIMEOUT,
         })
     }
@@ -169,7 +176,7 @@ fn redact_raw_url(raw: &str) -> String {
     }
 }
 
-fn normalize_base_url(raw: &str) -> Result<String, ClientError> {
+fn parse_base_url(raw: &str) -> Result<Url, ClientError> {
     let trimmed = raw.trim();
     let Some((scheme, rest)) = trimmed.split_once("://") else {
         return Err(ClientError::InvalidBaseUrl(redact_raw_url(raw)));
@@ -180,7 +187,7 @@ fn normalize_base_url(raw: &str) -> Result<String, ClientError> {
         return Err(ClientError::InvalidBaseUrl(redact_raw_url(raw)));
     }
     let parsed =
-        url::Url::parse(trimmed).map_err(|_| ClientError::InvalidBaseUrl(redact_raw_url(raw)))?;
+        Url::parse(trimmed).map_err(|_| ClientError::InvalidBaseUrl(redact_raw_url(raw)))?;
     let has_credentials = !parsed.username().is_empty() || parsed.password().is_some();
     if !matches!(parsed.scheme(), "http" | "https")
         || !parsed.has_host()
@@ -190,7 +197,22 @@ fn normalize_base_url(raw: &str) -> Result<String, ClientError> {
     {
         return Err(ClientError::InvalidBaseUrl(redact_raw_url(raw)));
     }
-    Ok(parsed.as_str().trim_end_matches('/').to_owned())
+    Ok(parsed)
+}
+
+fn names_this_machine(url: &Url) -> bool {
+    match url.host() {
+        Some(Host::Domain(name)) => {
+            let name = name.strip_suffix('.').unwrap_or(name);
+            name == "localhost" || name.ends_with(".localhost")
+        }
+        Some(Host::Ipv4(address)) => address.is_loopback() || address.is_unspecified(),
+        Some(Host::Ipv6(address)) => {
+            let address = address.to_canonical();
+            address.is_loopback() || address.is_unspecified()
+        }
+        None => false,
+    }
 }
 
 #[cfg(test)]
@@ -232,6 +254,32 @@ mod tests {
                     Err(ClientError::InvalidBaseUrl(_))
                 ),
                 "expected InvalidBaseUrl for '{bad}'"
+            );
+        }
+    }
+
+    #[test]
+    fn tells_urls_that_name_this_machine_from_others() {
+        for (url, this_machine) in [
+            ("http://127.0.0.1:8080", true),
+            ("http://127.1.2.3", true),
+            ("http://[::1]:8080", true),
+            ("http://[::ffff:127.0.0.1]", true),
+            ("http://0.0.0.0:8080", true),
+            ("http://[::]:8080", true),
+            ("https://LOCALHOST", true),
+            ("http://localhost.", true),
+            ("http://inventory.localhost", true),
+            ("http://192.168.1.2", false),
+            ("http://[fe80::1]", false),
+            ("http://localhost.example.com", false),
+            ("http://notlocalhost", false),
+            ("http://127.0.0.1.example.com", false),
+        ] {
+            assert_eq!(
+                names_this_machine(&parse_base_url(url).unwrap()),
+                this_machine,
+                "{url}"
             );
         }
     }
