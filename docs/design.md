@@ -206,7 +206,7 @@ The first version signs in, browses, searches and filters. Forms, settings and a
 - **Requests**: One function sends every request. An error answer is thrown as an error that carries the status, and the `code` and `detail` when the body is a problem document.
 - **Queries**: Orval can also generate TanStack Query hooks, but that about doubles the generated code. The few queries are written by hand around the generated functions. A read is tried again after a network failure or a `5xx`, but not after a `4xx`, which would only delay the message. A write is never tried again, since it may have been done.
 
-**Signing in**: `GET auth/session` chooses between first-run setup, sign-in and the app. None of the three has an address of its own, so a link to an item still opens that item after signing in. The app has a button to sign out. Signing out, or an `unauthenticated` answer to any request, drops the data the app holds and asks for the session again, which brings back the sign-in page. When the session cannot be read, the app says why and offers to try again.
+**Signing in**: `GET auth/session` chooses between first-run setup, sign-in and the app. None of the three has an address of its own, so a link to an item still opens that item after signing in. The app has a button to sign out. Signing out, or an `unauthenticated` answer to any request, drops the data the app holds and then asks for the session again, which brings back the sign-in page. So do `setup_required` and `already_set_up`, the answers to a sign-in or setup page that is out of date. When the session cannot be read, the app says why and offers to try again.
 
 **Addresses**
 

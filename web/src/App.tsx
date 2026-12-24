@@ -1,47 +1,48 @@
 import { AppShell } from '@astryxdesign/core/AppShell';
-import { Badge } from '@astryxdesign/core/Badge';
+import { Button } from '@astryxdesign/core/Button';
+import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Heading } from '@astryxdesign/core/Heading';
-import { Text } from '@astryxdesign/core/Text';
 import { Theme } from '@astryxdesign/core/theme';
+import { useToast } from '@astryxdesign/core/Toast';
 import { TopNav, TopNavHeading } from '@astryxdesign/core/TopNav';
 import { VStack } from '@astryxdesign/core/VStack';
-import { QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { QueryClientProvider, useMutation, useQueryClient } from '@tanstack/react-query';
 import { BrowserRouter, Route, Routes } from 'react-router';
-import { health as fetchHealth } from './api/generated/client';
+import { logOut } from './api/generated/client';
 import { createQueryClient } from './api/query-client';
+import { hasCode } from './api/request';
+import { renewSession } from './api/session';
 import { defaultThemeSlug, themes } from './astryx-themes';
+import { SessionGate } from './SessionGate';
 
 const queryClient = createQueryClient();
 
-function HomePage() {
-  const health = useQuery({
-    queryKey: ['health'],
-    queryFn: ({ signal }) => fetchHealth({ signal }),
-    retry: false,
+function SignOutButton() {
+  const queryClient = useQueryClient();
+  const showToast = useToast();
+  const signOut = useMutation({
+    mutationFn: () => logOut(),
+    onSuccess: () => renewSession(queryClient),
+    onError: (error) => {
+      if (!hasCode(error, 'unauthenticated')) {
+        showToast({ type: 'error', body: `Not signed out: ${error.message}` });
+      }
+    },
   });
-
-  const statusLabel = health.isPending
-    ? 'Checking server...'
-    : health.isError
-      ? 'Server unavailable'
-      : `${health.data.status} (v${health.data.version})`;
-
-  const statusVariant = health.isPending
-    ? 'neutral'
-    : health.isError
-      ? 'warning'
-      : 'success';
-
   return (
-    <VStack gap={4} padding={6} maxWidth={720}>
-      <Heading level={1}>Prince Inventory</Heading>
-      <Text type="body" color="secondary">
-        Self-hosted household inventory with typed custom fields and a CLI-first workflow.
-      </Text>
-      <VStack gap={2} hAlign="start">
-        <Text type="label">API Status</Text>
-        <Badge label={statusLabel} variant={statusVariant} />
-      </VStack>
+    <Button
+      label="Sign out"
+      variant="ghost"
+      isLoading={signOut.isPending}
+      onClick={() => signOut.mutate()}
+    />
+  );
+}
+
+function HomePage() {
+  return (
+    <VStack padding={6}>
+      <Heading level={1}>Items</Heading>
     </VStack>
   );
 }
@@ -51,25 +52,31 @@ export function App() {
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <Theme theme={themes[defaultThemeSlug]}>
-          <AppShell
-            contentPadding={0}
-            topNav={<TopNav heading={<TopNavHeading heading="Prince Inventory" headingHref="/" />} />}
-          >
-            <Routes>
-              <Route path="/" element={<HomePage />} />
-              <Route
-                path="*"
-                element={
-                  <VStack gap={2} padding={6}>
-                    <Heading level={2}>Page not found</Heading>
-                    <Text type="body" color="secondary">
-                      The requested page does not exist.
-                    </Text>
-                  </VStack>
-                }
-              />
-            </Routes>
-          </AppShell>
+          <SessionGate>
+            <AppShell
+              contentPadding={0}
+              topNav={
+                <TopNav
+                  heading={<TopNavHeading heading="Prince Inventory" headingHref="/" />}
+                  endContent={<SignOutButton />}
+                />
+              }
+            >
+              <Routes>
+                <Route path="/" element={<HomePage />} />
+                <Route
+                  path="*"
+                  element={
+                    <EmptyState
+                      headingLevel={1}
+                      title="Page not found"
+                      description="The requested page does not exist."
+                    />
+                  }
+                />
+              </Routes>
+            </AppShell>
+          </SessionGate>
         </Theme>
       </BrowserRouter>
     </QueryClientProvider>
