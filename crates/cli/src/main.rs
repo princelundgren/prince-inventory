@@ -79,7 +79,10 @@ impl Command {
                 | ItemCommand::Delete { .. },
             )
             | Self::Location(
-                LocationCommand::Add(_) | LocationCommand::Edit(_) | LocationCommand::Move { .. },
+                LocationCommand::Add(_)
+                | LocationCommand::Edit(_)
+                | LocationCommand::Move { .. }
+                | LocationCommand::Delete { .. },
             )
             | Self::Tag(TagCommand::Add { .. } | TagCommand::Delete { .. }) => true,
         }

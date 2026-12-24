@@ -1,8 +1,9 @@
 use clap::{Args, Subcommand};
 use prince_inventory_core::{
-    EntityType, Location, LocationDraft, LocationId, LocationNode, LocationPatch, check_extra_size,
-    validate_description, validate_name,
+    DeleteMode, EntityType, Location, LocationDraft, LocationId, LocationNode, LocationPatch,
+    check_extra_size, validate_description, validate_name,
 };
+use serde_json::json;
 
 use crate::context::{Context, PlannedWrite};
 use crate::error::CliError;
@@ -31,6 +32,35 @@ pub enum LocationCommand {
         #[command(flatten)]
         destination: Destination,
     },
+    /// Delete a location and its attachments, never an item
+    Delete {
+        id: i64,
+        #[command(flatten)]
+        contents: Contents,
+    },
+}
+
+/// What becomes of what is in a deleted location; with neither, only an empty one is deleted.
+#[derive(Debug, Args)]
+#[group(multiple = false)]
+pub struct Contents {
+    /// Leave its items in no location and move its locations up a level
+    #[arg(long)]
+    unlink: bool,
+
+    /// Move its items and locations to this location
+    #[arg(long, value_name = "ID")]
+    move_contents_to: Option<i64>,
+}
+
+impl Contents {
+    fn delete_mode(&self) -> DeleteMode {
+        match self.move_contents_to {
+            Some(target) => DeleteMode::ReassignTo(LocationId(target)),
+            None if self.unlink => DeleteMode::Unlink,
+            None => DeleteMode::RefuseIfNotEmpty,
+        }
+    }
 }
 
 #[derive(Debug, Args)]
@@ -100,6 +130,9 @@ pub async fn run(context: &Context, command: LocationCommand) -> Result<(), CliE
         // Without `--to`, the group leaves only `--top-level`.
         LocationCommand::Move { id, destination } => {
             move_to(context, LocationId(id), destination.to.map(LocationId)).await
+        }
+        LocationCommand::Delete { id, contents } => {
+            delete(context, LocationId(id), contents.delete_mode()).await
         }
     }
 }
@@ -175,6 +208,44 @@ async fn move_to(
     }
     let location = context.client.patch_location(id, &patch).await?;
     context.answer(&location, &details(&location))
+}
+
+async fn delete(context: &Context, id: LocationId, mode: DeleteMode) -> Result<(), CliError> {
+    let location = context.client.get_location(id).await?;
+    if context.dry_run {
+        if let DeleteMode::ReassignTo(target) = mode {
+            context.client.get_location(target).await?;
+        }
+        return context.print_plan(&[planned_delete(id, mode)]);
+    }
+    let contents = match mode {
+        DeleteMode::RefuseIfNotEmpty => String::new(),
+        DeleteMode::Unlink => {
+            ", leaving its items in no location and moving its locations up a level".to_owned()
+        }
+        DeleteMode::ReassignTo(target) => {
+            format!(", moving its items and locations to #{}", target.0)
+        }
+    };
+    context.confirm(&format!(
+        "Delete location #{} '{}' and its attachments{contents}?",
+        id.0, location.name
+    ))?;
+    context.client.delete_location(id, mode).await?;
+    context.answer(
+        &json!({ "deleted": id }),
+        &format!("deleted location #{}", id.0),
+    )
+}
+
+/// The request the client sends for this deletion.
+fn planned_delete(id: LocationId, mode: DeleteMode) -> PlannedWrite {
+    let query = match mode {
+        DeleteMode::RefuseIfNotEmpty => "mode=refuse_if_not_empty".to_owned(),
+        DeleteMode::Unlink => "mode=unlink".to_owned(),
+        DeleteMode::ReassignTo(target) => format!("mode=reassign_to&target={}", target.0),
+    };
+    PlannedWrite::new("DELETE", format_args!("locations/{}?{query}", id.0))
 }
 
 fn planned_patch(id: LocationId, patch: &LocationPatch) -> PlannedWrite {
