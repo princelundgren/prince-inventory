@@ -1,18 +1,18 @@
 import { AppShell } from '@astryxdesign/core/AppShell';
 import { Button } from '@astryxdesign/core/Button';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
-import { Heading } from '@astryxdesign/core/Heading';
+import { LinkProvider } from '@astryxdesign/core/Link';
 import { Theme } from '@astryxdesign/core/theme';
 import { useToast } from '@astryxdesign/core/Toast';
 import { TopNav, TopNavHeading } from '@astryxdesign/core/TopNav';
-import { VStack } from '@astryxdesign/core/VStack';
 import { QueryClientProvider, useMutation, useQueryClient } from '@tanstack/react-query';
-import { BrowserRouter, Route, Routes } from 'react-router';
+import { BrowserRouter, Link, Route, Routes } from 'react-router';
 import { logOut } from './api/generated/client';
 import { createQueryClient } from './api/query-client';
 import { hasCode } from './api/request';
 import { renewSession } from './api/session';
 import { defaultThemeSlug, themes } from './astryx-themes';
+import { ItemsPage } from './pages/ItemsPage';
 import { SessionGate } from './SessionGate';
 
 const queryClient = createQueryClient();
@@ -39,45 +39,39 @@ function SignOutButton() {
   );
 }
 
-function HomePage() {
-  return (
-    <VStack padding={6}>
-      <Heading level={1}>Items</Heading>
-    </VStack>
-  );
-}
-
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <Theme theme={themes[defaultThemeSlug]}>
-          <SessionGate>
-            <AppShell
-              contentPadding={0}
-              topNav={
-                <TopNav
-                  heading={<TopNavHeading heading="Prince Inventory" headingHref="/" />}
-                  endContent={<SignOutButton />}
-                />
-              }
-            >
-              <Routes>
-                <Route path="/" element={<HomePage />} />
-                <Route
-                  path="*"
-                  element={
-                    <EmptyState
-                      headingLevel={1}
-                      title="Page not found"
-                      description="The requested page does not exist."
-                    />
-                  }
-                />
-              </Routes>
-            </AppShell>
-          </SessionGate>
-        </Theme>
+        <LinkProvider component={Link}>
+          <Theme theme={themes[defaultThemeSlug]}>
+            <SessionGate>
+              <AppShell
+                contentPadding={0}
+                topNav={
+                  <TopNav
+                    heading={<TopNavHeading heading="Prince Inventory" headingHref="/" />}
+                    endContent={<SignOutButton />}
+                  />
+                }
+              >
+                <Routes>
+                  <Route path="/" element={<ItemsPage />} />
+                  <Route
+                    path="*"
+                    element={
+                      <EmptyState
+                        headingLevel={1}
+                        title="Page not found"
+                        description="The requested page does not exist."
+                      />
+                    }
+                  />
+                </Routes>
+              </AppShell>
+            </SessionGate>
+          </Theme>
+        </LinkProvider>
       </BrowserRouter>
     </QueryClientProvider>
   );
