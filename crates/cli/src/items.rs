@@ -3,8 +3,9 @@ use std::fmt;
 use clap::{Args, Subcommand, ValueEnum};
 use prince_inventory_client::{ClientError, InventoryClient};
 use prince_inventory_core::{
-    ArchivedFilter, EntityType, Item, ItemDraft, ItemId, ItemPatch, LocationId, Quantity,
-    QuantityAdjustment, Tag, TagId, check_extra_size, validate_description, validate_name,
+    ArchivedFilter, EntityType, Item, ItemDraft, ItemFilter, ItemId, ItemPatch, LocationId,
+    Quantity, QuantityAdjustment, Tag, TagId, check_extra_size, validate_description,
+    validate_name,
 };
 use serde::Serialize;
 use serde_json::json;
@@ -139,12 +140,13 @@ pub enum Archived {
     Only,
 }
 
-fn filter(archived: Option<Archived>) -> ArchivedFilter {
-    match archived {
+fn filter(archived: Option<Archived>) -> ItemFilter {
+    let archived = match archived {
         None => ArchivedFilter::Exclude,
         Some(Archived::Include) => ArchivedFilter::Include,
         Some(Archived::Only) => ArchivedFilter::Only,
-    }
+    };
+    archived.into()
 }
 
 pub async fn run(context: &Context, command: ItemCommand) -> Result<(), CliError> {
@@ -152,7 +154,7 @@ pub async fn run(context: &Context, command: ItemCommand) -> Result<(), CliError
         ItemCommand::List { archived, page } => {
             let items = context
                 .client
-                .list_items(filter(archived), page.request()?)
+                .list_items(&filter(archived), page.request()?)
                 .await?;
             context.answer(&items, &listing(&items, line))
         }
@@ -164,7 +166,7 @@ pub async fn run(context: &Context, command: ItemCommand) -> Result<(), CliError
         } => {
             let items = context
                 .client
-                .search_items(&query, filter(archived), page.request()?)
+                .search_items(&query, &filter(archived), page.request()?)
                 .await?;
             context.answer(&items, &listing(&items, line))
         }

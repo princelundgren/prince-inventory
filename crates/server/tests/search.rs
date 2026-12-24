@@ -11,7 +11,11 @@ use serde_json::json;
 
 async fn found(service: &Service, query: &str) -> Vec<ItemId> {
     let items = service
-        .search_items(query, ArchivedFilter::Include, PageRequest::default())
+        .search_items(
+            query,
+            &ArchivedFilter::Include.into(),
+            PageRequest::default(),
+        )
         .await
         .unwrap()
         .items;
@@ -180,7 +184,11 @@ async fn search_input_is_never_query_syntax() {
         "^usb -cable",
     ] {
         service
-            .search_items(query, ArchivedFilter::Include, PageRequest::default())
+            .search_items(
+                query,
+                &ArchivedFilter::Include.into(),
+                PageRequest::default(),
+            )
             .await
             .unwrap_or_else(|err| panic!("query {query:?}: {err:?}"));
     }
@@ -222,7 +230,7 @@ async fn refuses_queries_over_the_length_limit() {
         service
             .search_items(
                 &format!("{longest}é"),
-                ArchivedFilter::Include,
+                &ArchivedFilter::Include.into(),
                 PageRequest::default()
             )
             .await,

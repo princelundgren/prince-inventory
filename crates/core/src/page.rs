@@ -67,7 +67,7 @@ pub struct Page<T> {
     pub offset: i64,
 }
 
-/// Which items a list or a search looks at.
+/// Whether a list or a search looks at archived items.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

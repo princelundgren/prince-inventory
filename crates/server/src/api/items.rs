@@ -37,7 +37,9 @@ pub(super) async fn list_items(
     QueryParams(query): QueryParams<ItemListQuery>,
 ) -> Result<Json<Page<Item>>, ApiError> {
     let page = PageRequest::new(query.limit, query.offset)?;
-    Ok(Json(service.list_items(query.archived, page).await?))
+    Ok(Json(
+        service.list_items(&query.archived.into(), page).await?,
+    ))
 }
 
 /// Create an item

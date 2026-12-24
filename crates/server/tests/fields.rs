@@ -290,7 +290,7 @@ async fn record_writes_refuse_unknown_keys_and_unfit_values() {
 
     assert_eq!(
         service
-            .list_items(ArchivedFilter::Include, PageRequest::default())
+            .list_items(&ArchivedFilter::Include.into(), PageRequest::default())
             .await
             .unwrap()
             .items,
@@ -458,7 +458,7 @@ async fn deleting_a_used_field_takes_an_explicit_discard() {
     let unused = item_with(&service, json!({"kept": "y"}), false).await;
     let place = location_with(&service, json!({"note": "x", "kept": "y"})).await;
     let items = service
-        .list_items(ArchivedFilter::Include, PageRequest::default())
+        .list_items(&ArchivedFilter::Include.into(), PageRequest::default())
         .await
         .unwrap()
         .items;
@@ -481,7 +481,7 @@ async fn deleting_a_used_field_takes_an_explicit_discard() {
     }
     assert_eq!(
         service
-            .list_items(ArchivedFilter::Include, PageRequest::default())
+            .list_items(&ArchivedFilter::Include.into(), PageRequest::default())
             .await
             .unwrap()
             .items,
@@ -511,7 +511,7 @@ async fn deleting_a_used_field_takes_an_explicit_discard() {
     assert!(after.updated_at > locations[0].updated_at);
     assert_eq!(
         service
-            .list_items(ArchivedFilter::Include, PageRequest::default())
+            .list_items(&ArchivedFilter::Include.into(), PageRequest::default())
             .await
             .unwrap()
             .items,
@@ -564,7 +564,11 @@ async fn search_forgets_discarded_values() {
     let id = item_with(&service, json!({"2nd_maker": "Hakko"}), false).await;
     assert_eq!(
         service
-            .search_items("hakko", ArchivedFilter::Include, PageRequest::default())
+            .search_items(
+                "hakko",
+                &ArchivedFilter::Include.into(),
+                PageRequest::default()
+            )
             .await
             .unwrap()
             .items
@@ -583,7 +587,11 @@ async fn search_forgets_discarded_values() {
 
     assert!(
         service
-            .search_items("hakko", ArchivedFilter::Include, PageRequest::default())
+            .search_items(
+                "hakko",
+                &ArchivedFilter::Include.into(),
+                PageRequest::default()
+            )
             .await
             .unwrap()
             .items
@@ -591,7 +599,11 @@ async fn search_forgets_discarded_values() {
     );
     assert_eq!(
         service
-            .search_items("thing", ArchivedFilter::Include, PageRequest::default())
+            .search_items(
+                "thing",
+                &ArchivedFilter::Include.into(),
+                PageRequest::default()
+            )
             .await
             .unwrap()
             .items[0]

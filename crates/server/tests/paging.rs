@@ -49,14 +49,14 @@ async fn every_list_returns_one_page_and_the_total() {
     let middle = page(1, 2);
 
     let items = service
-        .list_items(ArchivedFilter::Exclude, middle)
+        .list_items(&ArchivedFilter::Exclude.into(), middle)
         .await
         .unwrap();
     let locations = service.list_locations(middle).await.unwrap();
     let tags = service.list_tags(middle).await.unwrap();
     let files = service.list_attachments(target, middle).await.unwrap();
     let found = service
-        .search_items("saw", ArchivedFilter::Exclude, middle)
+        .search_items("saw", &ArchivedFilter::Exclude.into(), middle)
         .await
         .unwrap();
 
@@ -82,11 +82,11 @@ async fn a_page_past_the_end_is_empty_and_keeps_the_total() {
     service.create_item(&ItemDraft::new("saw")).await.unwrap();
 
     let items = service
-        .list_items(ArchivedFilter::Exclude, page(10, 5))
+        .list_items(&ArchivedFilter::Exclude.into(), page(10, 5))
         .await
         .unwrap();
     let unmatched = service
-        .search_items("", ArchivedFilter::Exclude, PageRequest::default())
+        .search_items("", &ArchivedFilter::Exclude.into(), PageRequest::default())
         .await
         .unwrap();
 
@@ -111,8 +111,11 @@ async fn the_archived_filter_counts_what_it_returns() {
         (ArchivedFilter::Include, 3, &["saw a", "saw b"]),
         (ArchivedFilter::Only, 1, &["saw b"]),
     ] {
-        let listed = service.list_items(filter, two).await.unwrap();
-        let found = service.search_items("saw", filter, two).await.unwrap();
+        let listed = service.list_items(&filter.into(), two).await.unwrap();
+        let found = service
+            .search_items("saw", &filter.into(), two)
+            .await
+            .unwrap();
 
         for page in [listed, found] {
             assert_eq!(page.total, total, "{filter:?}");
