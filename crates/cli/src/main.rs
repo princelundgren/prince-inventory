@@ -1,6 +1,8 @@
 mod connection;
 mod context;
 mod error;
+mod extra;
+mod items;
 mod output;
 mod paging;
 mod tags;
@@ -13,6 +15,7 @@ use clap::{CommandFactory, Parser, Subcommand};
 use crate::connection::ConnectionOptions;
 use crate::context::Context;
 use crate::error::CliError;
+use crate::items::ItemCommand;
 use crate::output::Format;
 use crate::tags::TagCommand;
 
@@ -43,6 +46,9 @@ struct Cli {
 enum Command {
     /// Check server health and version
     Status,
+    /// List, find, show and change items
+    #[command(subcommand)]
+    Item(ItemCommand),
     /// List, add and delete tags
     #[command(subcommand)]
     Tag(TagCommand),
@@ -52,8 +58,19 @@ impl Command {
     /// Whether the command sends a write, and so has something to dry-run.
     fn writes(&self) -> bool {
         match self {
-            Self::Status | Self::Tag(TagCommand::List { .. }) => false,
-            Self::Tag(TagCommand::Add { .. } | TagCommand::Delete { .. }) => true,
+            Self::Status
+            | Self::Item(
+                ItemCommand::List { .. } | ItemCommand::Get { .. } | ItemCommand::Search { .. },
+            )
+            | Self::Tag(TagCommand::List { .. }) => false,
+            Self::Item(
+                ItemCommand::Add(_)
+                | ItemCommand::Edit(_)
+                | ItemCommand::Move { .. }
+                | ItemCommand::Adjust { .. }
+                | ItemCommand::Delete { .. },
+            )
+            | Self::Tag(TagCommand::Add { .. } | TagCommand::Delete { .. }) => true,
         }
     }
 }
@@ -86,6 +103,10 @@ async fn run(cli: Cli, format: Format) -> Result<ExitCode, CliError> {
     };
     match cli.command {
         Command::Status => status(&context).await,
+        Command::Item(command) => {
+            items::run(&context, command).await?;
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Tag(command) => {
             tags::run(&context, command).await?;
             Ok(ExitCode::SUCCESS)

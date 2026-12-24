@@ -1,0 +1,467 @@
+use std::fmt;
+
+use clap::{Args, Subcommand, ValueEnum};
+use prince_inventory_client::{ClientError, InventoryClient};
+use prince_inventory_core::{
+    ArchivedFilter, EntityType, Item, ItemDraft, ItemId, ItemPatch, LocationId, Quantity,
+    QuantityAdjustment, Tag, TagId, check_extra_size, validate_description, validate_name,
+};
+use serde::Serialize;
+use serde_json::{Map, Value, json};
+
+use crate::context::{Context, PlannedWrite};
+use crate::error::CliError;
+use crate::extra;
+use crate::output::{escape_block, escape_line};
+use crate::paging::{PageArgs, listing};
+use crate::tags::find_tags;
+
+#[derive(Debug, Subcommand)]
+pub enum ItemCommand {
+    /// List the items, oldest first
+    List {
+        /// Also list archived items, or only those
+        #[arg(long)]
+        archived: Option<Archived>,
+        #[command(flatten)]
+        page: PageArgs,
+    },
+    /// Show one item with its tags
+    Get { id: i64 },
+    /// Search the items, best match first
+    Search {
+        query: String,
+        /// Also search archived items, or only those
+        #[arg(long)]
+        archived: Option<Archived>,
+        #[command(flatten)]
+        page: PageArgs,
+    },
+    /// Add an item
+    Add(AddArgs),
+    /// Change an item and its tags
+    Edit(EditArgs),
+    /// Move an item to a location, or out of one
+    Move {
+        id: i64,
+        #[command(flatten)]
+        destination: Destination,
+    },
+    /// Add to the quantity, or with a negative number take from it
+    Adjust {
+        id: i64,
+        #[arg(allow_negative_numbers = true)]
+        delta: i64,
+    },
+    /// Delete an item and its attachments
+    Delete { id: i64 },
+}
+
+#[derive(Debug, Args)]
+#[group(required = true, multiple = false)]
+pub struct Destination {
+    /// The location to move the item to
+    #[arg(long)]
+    to: Option<i64>,
+
+    /// Take the item out of its location
+    #[arg(long)]
+    nowhere: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct AddArgs {
+    #[arg(long)]
+    name: String,
+
+    #[arg(long)]
+    description: Option<String>,
+
+    /// How many there are [default: 1]
+    #[arg(long)]
+    quantity: Option<i64>,
+
+    /// The location the item is in
+    #[arg(long)]
+    location_id: Option<i64>,
+
+    /// A custom field's value; once for each choice of a field that takes several
+    #[arg(long, value_name = "KEY=VALUE")]
+    set: Vec<String>,
+
+    /// The name of an existing tag to put on the item
+    #[arg(long, value_name = "NAME")]
+    tag: Vec<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct EditArgs {
+    id: i64,
+
+    #[arg(long)]
+    name: Option<String>,
+
+    #[arg(long)]
+    description: Option<String>,
+
+    #[arg(long)]
+    quantity: Option<i64>,
+
+    /// A custom field's new value; once for each choice of a field that takes several
+    #[arg(long, value_name = "KEY=VALUE")]
+    set: Vec<String>,
+
+    /// A custom field to remove the value of
+    #[arg(long, value_name = "KEY")]
+    unset: Vec<String>,
+
+    /// The name of an existing tag to put on the item
+    #[arg(long, value_name = "NAME")]
+    add_tag: Vec<String>,
+
+    /// The name of a tag to take off the item
+    #[arg(long, value_name = "NAME")]
+    remove_tag: Vec<String>,
+
+    /// Leave the item out of lists and searches
+    #[arg(long, conflicts_with = "unarchive")]
+    archive: bool,
+
+    /// Bring an archived item back
+    #[arg(long)]
+    unarchive: bool,
+}
+
+/// What `--archived` takes; without it archived items are left out.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum Archived {
+    Include,
+    Only,
+}
+
+fn filter(archived: Option<Archived>) -> ArchivedFilter {
+    match archived {
+        None => ArchivedFilter::Exclude,
+        Some(Archived::Include) => ArchivedFilter::Include,
+        Some(Archived::Only) => ArchivedFilter::Only,
+    }
+}
+
+pub async fn run(context: &Context, command: ItemCommand) -> Result<(), CliError> {
+    match command {
+        ItemCommand::List { archived, page } => {
+            let items = context
+                .client
+                .list_items(filter(archived), page.request()?)
+                .await?;
+            context.answer(&items, &listing(&items, line))
+        }
+        ItemCommand::Get { id } => get(context, ItemId(id)).await,
+        ItemCommand::Search {
+            query,
+            archived,
+            page,
+        } => {
+            let items = context
+                .client
+                .search_items(&query, filter(archived), page.request()?)
+                .await?;
+            context.answer(&items, &listing(&items, line))
+        }
+        ItemCommand::Add(args) => add(context, args).await,
+        ItemCommand::Edit(args) => edit(context, args).await,
+        // Without `--to`, the group leaves only `--nowhere`.
+        ItemCommand::Move { id, destination } => {
+            move_to(context, ItemId(id), destination.to.map(LocationId)).await
+        }
+        ItemCommand::Adjust { id, delta } => adjust(context, ItemId(id), delta).await,
+        ItemCommand::Delete { id } => delete(context, ItemId(id)).await,
+    }
+}
+
+async fn add(context: &Context, args: AddArgs) -> Result<(), CliError> {
+    validate_name(&args.name)?;
+    let mut draft = ItemDraft::new(args.name);
+    if let Some(description) = args.description {
+        validate_description(&description)?;
+        draft.description = description;
+    }
+    if let Some(quantity) = args.quantity {
+        draft.quantity = Quantity::new(quantity)?;
+    }
+    draft.location_id = args.location_id.map(LocationId);
+    let changes: Vec<TagChange> = find_tags(&context.client, &args.tag)
+        .await?
+        .into_iter()
+        .map(|tag| TagChange::Add(tag.id))
+        .collect();
+    draft.extra = custom_values(context, &args.set, &[]).await?;
+    check_extra_size(&draft.extra)?;
+
+    let write = PlannedWrite::new("POST", "items").with_body(&draft);
+    if context.dry_run {
+        if let Some(location) = draft.location_id {
+            context.client.get_location(location).await?;
+        }
+        let mut plan = vec![write];
+        plan.extend(changes.iter().map(|change| change.planned("{id}")));
+        return context.print_plan(&plan);
+    }
+    let item = context.client.create_item(&draft).await?;
+    finish(context, item.id, Some(item), vec![write], &changes).await
+}
+
+async fn edit(context: &Context, args: EditArgs) -> Result<(), CliError> {
+    if let Some(name) = &args.name {
+        validate_name(name)?;
+    }
+    if let Some(description) = &args.description {
+        validate_description(description)?;
+    }
+    let quantity = args.quantity.map(Quantity::new).transpose()?;
+    let added = find_tags(&context.client, &args.add_tag).await?;
+    let removed = find_tags(&context.client, &args.remove_tag).await?;
+    if let Some(tag) = added.iter().find(|tag| removed.contains(tag)) {
+        return Err(CliError::validation(format!(
+            "the tag '{}' is given to both --add-tag and --remove-tag",
+            tag.name
+        )));
+    }
+    let changes: Vec<TagChange> = added
+        .into_iter()
+        .map(|tag| TagChange::Add(tag.id))
+        .chain(removed.into_iter().map(|tag| TagChange::Remove(tag.id)))
+        .collect();
+    let extra = custom_values(context, &args.set, &args.unset).await?;
+    let patch = ItemPatch {
+        name: args.name,
+        description: args.description,
+        quantity,
+        location_id: None,
+        extra: (!extra.is_empty()).then_some(extra),
+        archived: (args.archive || args.unarchive).then_some(args.archive),
+    };
+    if patch.is_empty() && changes.is_empty() {
+        return Err(CliError::validation("nothing to change"));
+    }
+
+    let id = ItemId(args.id);
+    let write = (!patch.is_empty()).then(|| planned_patch(id, &patch));
+    if context.dry_run {
+        let item = context.client.get_item(id).await?;
+        if patch.extra.is_some() {
+            check_extra_size(&patch.apply(&item).extra)?;
+        }
+        let mut plan: Vec<PlannedWrite> = write.into_iter().collect();
+        plan.extend(changes.iter().map(|change| change.planned(id.0)));
+        return context.print_plan(&plan);
+    }
+    let patched = match write {
+        Some(_) => Some(context.client.patch_item(id, &patch).await?),
+        None => None,
+    };
+    finish(context, id, patched, write.into_iter().collect(), &changes).await
+}
+
+async fn move_to(
+    context: &Context,
+    id: ItemId,
+    location: Option<LocationId>,
+) -> Result<(), CliError> {
+    let patch = ItemPatch {
+        location_id: Some(location),
+        ..ItemPatch::default()
+    };
+    let write = planned_patch(id, &patch);
+    if context.dry_run {
+        context.client.get_item(id).await?;
+        if let Some(location) = location {
+            context.client.get_location(location).await?;
+        }
+        return context.print_plan(&[write]);
+    }
+    let item = context.client.patch_item(id, &patch).await?;
+    let shown = context.answer(&item, &placed(&item));
+    shown.map_err(|error| error.after(id.0, vec![write]))
+}
+
+async fn adjust(context: &Context, id: ItemId, delta: i64) -> Result<(), CliError> {
+    let write = PlannedWrite::new("POST", format_args!("items/{}/adjust", id.0))
+        .with_body(&QuantityAdjustment { delta });
+    if context.dry_run {
+        let item = context.client.get_item(id).await?;
+        let quantity = item.quantity.get().checked_add(delta);
+        Quantity::new(quantity.ok_or_else(|| CliError::validation("the result is too large"))?)?;
+        return context.print_plan(&[write]);
+    }
+    let item = context.client.adjust_quantity(id, delta).await?;
+    let shown = context.answer(&item, &placed(&item));
+    shown.map_err(|error| error.after(id.0, vec![write]))
+}
+
+async fn delete(context: &Context, id: ItemId) -> Result<(), CliError> {
+    let item = context.client.get_item(id).await?;
+    let write = PlannedWrite::new("DELETE", format_args!("items/{}", id.0));
+    if context.dry_run {
+        return context.print_plan(&[write]);
+    }
+    context.confirm(&format!(
+        "Delete item #{} '{}' and its attachments?",
+        id.0, item.name
+    ))?;
+    context.client.delete_item(id).await?;
+    let shown = context.answer(
+        &json!({ "deleted": id }),
+        &format!("deleted item #{}", id.0),
+    );
+    shown.map_err(|error| error.after(id.0, vec![write]))
+}
+
+fn planned_patch(id: ItemId, patch: &ItemPatch) -> PlannedWrite {
+    PlannedWrite::new("PATCH", format_args!("items/{}", id.0)).with_body(patch)
+}
+
+/// The values of the item fields that `set` and `unset` name, as a merge patch of `extra`.
+async fn custom_values(
+    context: &Context,
+    set: &[String],
+    unset: &[String],
+) -> Result<Map<String, Value>, CliError> {
+    if set.is_empty() && unset.is_empty() {
+        return Ok(Map::new());
+    }
+    let definitions = context.client.list_fields(EntityType::Item).await?;
+    extra::values(&definitions, set, unset)
+}
+
+#[derive(Debug, Clone, Copy)]
+enum TagChange {
+    Add(TagId),
+    Remove(TagId),
+}
+
+impl TagChange {
+    /// The write that makes the change to `item`.
+    fn planned(self, item: impl fmt::Display) -> PlannedWrite {
+        let (method, tag) = match self {
+            Self::Add(tag) => ("PUT", tag),
+            Self::Remove(tag) => ("DELETE", tag),
+        };
+        PlannedWrite::new(method, format_args!("items/{item}/tags/{}", tag.0))
+    }
+
+    async fn send(self, client: &InventoryClient, item: ItemId) -> Result<(), ClientError> {
+        match self {
+            Self::Add(tag) => client.add_item_tag(item, tag).await,
+            Self::Remove(tag) => client.remove_item_tag(item, tag).await,
+        }
+    }
+}
+
+/// Makes the tag changes to the item, then prints it with its tags. `written` is the item as the
+/// write before this answered, if there was one. A failure says what was `done` before it.
+async fn finish(
+    context: &Context,
+    id: ItemId,
+    written: Option<Item>,
+    mut done: Vec<PlannedWrite>,
+    changes: &[TagChange],
+) -> Result<(), CliError> {
+    for &change in changes {
+        if let Err(error) = change.send(&context.client, id).await {
+            return Err(CliError::from(error).after(id.0, done));
+        }
+        done.push(change.planned(id.0));
+    }
+    let shown = match tagged(&context.client, id, written).await {
+        Ok(tagged) => print_tagged(context, &tagged),
+        Err(error) => Err(error.into()),
+    };
+    shown.map_err(|error| error.after(id.0, done))
+}
+
+/// An item with its tags, as the API gives the two.
+#[derive(Serialize)]
+struct Tagged {
+    #[serde(flatten)]
+    item: Item,
+    tags: Vec<Tag>,
+}
+
+async fn get(context: &Context, id: ItemId) -> Result<(), CliError> {
+    let tagged = tagged(&context.client, id, None).await?;
+    print_tagged(context, &tagged)
+}
+
+/// The item with its tags, reading the item unless it is already `known`.
+async fn tagged(
+    client: &InventoryClient,
+    id: ItemId,
+    known: Option<Item>,
+) -> Result<Tagged, ClientError> {
+    let item = match known {
+        Some(item) => item,
+        None => client.get_item(id).await?,
+    };
+    let tags = client.item_tags(id).await?;
+    Ok(Tagged { item, tags })
+}
+
+fn print_tagged(context: &Context, tagged: &Tagged) -> Result<(), CliError> {
+    context.answer(tagged, &details(&tagged.item, &tagged.tags))
+}
+
+/// The item on one line, for lists.
+fn line(item: &Item) -> String {
+    let archived = if item.archived { ", archived" } else { "" };
+    format!(
+        "#{} {} (quantity {}{archived})",
+        item.id.0,
+        escape_line(&item.name),
+        item.quantity.get()
+    )
+}
+
+/// The item on one line, and its location on a second if it has one.
+fn placed(item: &Item) -> String {
+    let mut text = line(item);
+    if let Some(location) = item.location_id {
+        text.push_str(&format!("\nlocation: #{}", location.0));
+    }
+    text
+}
+
+/// The item with everything stored about it and these tags, the description last.
+fn details(item: &Item, tags: &[Tag]) -> String {
+    let mut text = placed(item);
+    text.push_str(&format!(
+        "\ncreated: {}\nupdated: {}",
+        escape_line(&item.created_at),
+        escape_line(&item.updated_at)
+    ));
+    if !item.extra.is_empty() {
+        text.push_str("\nfields:");
+    }
+    for (key, value) in &item.extra {
+        let value = match value {
+            Value::String(string) => string.clone(),
+            other => other.to_string(),
+        };
+        text.push_str(&format!(
+            "\n  {}: {}",
+            escape_line(key),
+            escape_line(&value)
+        ));
+    }
+    if !tags.is_empty() {
+        let names: Vec<String> = tags.iter().map(|tag| escape_line(&tag.name)).collect();
+        text.push_str(&format!("\ntags: {}", names.join(", ")));
+    }
+    if !item.description.is_empty() {
+        text.push_str(&format!(
+            "\ndescription:\n{}",
+            escape_block(&item.description)
+        ));
+    }
+    text
+}
