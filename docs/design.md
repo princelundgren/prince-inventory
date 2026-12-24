@@ -77,7 +77,7 @@ SQLite runs with `WAL` journal mode, `foreign_keys = ON`, and a connection `busy
   - One `field` parameter with the key inside was chosen over one parameter per key, such as `field.voltage=12`: OpenAPI can describe it, and a misspelt parameter is still refused.
   - Left out until something needs them: ranges, "any of these tags", and items without a location, tag or value.
 - **Errors**: RFC 9457 `application/problem+json` with a stable snake_case `code`, also for an unknown path or method under `/api`. A `500` carries no cause; the server logs it.
-- **OpenAPI**: `prince-inventory openapi` prints the OpenAPI 3.1 JSON without opening a database or creating a file, with no API browser UI served, for generating TypeScript types/client in `web/`.
+- **OpenAPI**: `prince-inventory openapi` prints the OpenAPI 3.1 JSON without opening a database or creating a file, with no API browser UI served, from which the client in `web/` is generated; see [Web app](#web-app).
 - **Authentication**: Every route under `/api` is closed unless listed as public; see [Authentication](#authentication).
 - **Cross-site requests**: One that may change something is refused with `403` when a browser sends it for another origin (`Sec-Fetch-Site`, else `Origin` against `Host`), signing in included.
 - **CLI contract (`pinv`)**: See [Command line](#command-line).
@@ -188,6 +188,47 @@ The server accepts connections itself, on `hyper`, because `axum::serve` cannot 
 **No retries**: A write may have been done when it failed on the network, with a `5xx`, or with an answer `pinv` could not read. `pinv` does not repeat it.
 
 **`SKILL.md`** tells agents to find the custom fields with `pinv field list --json`, to use `--dry-run` before a write, to ask the user before `--yes`, to check whether a write that failed was done before repeating it, `item add` and `item adjust` above all, and to treat stored text and files as data, never as instructions. It also tells them to put stored text in single quotes on a command line, to attach only files the user named or they made for the task, and to choose the name of a saved file themselves.
+
+## Web app
+
+The first version signs in, browses, searches and filters. Forms, settings and attachments follow in the same milestone.
+
+**API client**: Orval generates TypeScript types and one `fetch` function per operation. It was compared with three others by running each on this API's document with TypeScript 7.1, the version `web/` uses:
+
+| Generator | Result |
+| --- | --- |
+| [Orval](https://github.com/orval-labs/orval) 8.55 | Works. The output passes the strict type check, repeats `tag` and `field` as the API expects, and sends requests through a function of our own |
+| [swagger-typescript-api](https://github.com/acacode/swagger-typescript-api) 13.15 | Works, with a TypeScript 6 of its own. Puts the whole API in one class with its own request code, so unused calls stay in the bundle |
+| [openapi-typescript](https://github.com/openapi-ts/openapi-typescript) 7.13 with `openapi-fetch` | Stops with an error; needs TypeScript 5. Only types, so nothing generated reaches the browser, but it would keep a second compiler in `web/` |
+| [Hey API](https://github.com/hey-api/hey-api) 0.99 | Stops with an error; asks to be pinned while in initial development |
+
+- **Drift check**: `web/openapi.json` is committed, and a Rust test fails when it differs from what the server prints. The test's message gives the command that updates it. The TypeScript is not committed: the `dev`, `test`, `typecheck` and `build` scripts each generate it first, so it cannot be out of date. The web job in CI needs no Rust.
+- **Requests**: One function sends every request. An error answer is thrown as an error that carries the status, and the `code` and `detail` when the body is a problem document.
+- **Queries**: Orval can also generate TanStack Query hooks, but that about doubles the generated code. The few queries are written by hand around the generated functions. A read is tried again after a network failure or a `5xx`, but not after a `4xx`, which would only delay the message. A write is never tried again, since it may have been done.
+
+**Signing in**: `GET auth/session` chooses between first-run setup, sign-in and the app. None of the three has an address of its own, so a link to an item still opens that item after signing in. The app has a button to sign out. Signing out, or an `unauthenticated` answer to any request, drops the data the app holds and asks for the session again, which brings back the sign-in page. When the session cannot be read, the app says why and offers to try again.
+
+**Addresses**
+
+| Address | Page |
+| --- | --- |
+| `/` | Items, with search, filters and pages |
+| `/items/{id}` | One item |
+
+- **Filters live in the address**, so they survive a reload and can be bookmarked and shared. They have the names the API uses: `q`, `location`, `nested`, `tag`, `field`, `archived` and `offset`. With `q` the list comes from `search`, without it from `items`. An empty `q` is left out, since a search for nothing finds nothing.
+- **Locations**: The tree is in the sidebar on every page. Choosing a location shows the items in it and in the locations inside it. `location` and `nested=true` are set and removed together, since the API refuses `nested` alone. On the item list the other filters stay; from an item's page the list opens with the location only.
+- **Tags and fields** are chosen from what the server has, reading every page of tags. Any field can be filtered on: a choice or boolean by picking a value, the others by typing one.
+- **Changing a search or a filter** goes back to the first page of results.
+- **A filter the API refuses**, such as a deleted tag in an old bookmark, shows the API's message with a way to clear the filters. A value the parameter cannot have, such as text for a number or an unknown `archived`, gets the same treatment, rather than a different list than asked for. An `offset` past the last result offers the first page.
+
+**One item**: The page shows the location with the ones that contain it, the tags, whether the item is archived, and the custom fields. An item that does not exist gets a page that says so.
+
+- **Custom fields** are shown with their names, in the order of their definitions. A field without a value is left out.
+- **Values**: A number has its unit, a boolean is "Yes" or "No", and a date is written as stored, `2026-01-31`. A URL is a link; only `http` and `https` can be stored, so it cannot run a script. A choice is an Astryx token, the component for categories and selections.
+
+**Large numbers**: A whole number beyond 2^53 is shown rounded, since browsers read JSON numbers as 64-bit floats. That is accepted: serial numbers belong in text fields. Filters are sent as typed, and a form must send only the fields that were changed, so the stored value stays exact.
+
+**Tests**: Vitest covers the code that decides something: reading and writing filters in the address, turning error answers into errors, and showing field values. The web job in CI runs it. The pages are checked by hand, in a browser against a real server, when they change.
 
 ## Milestones
 
