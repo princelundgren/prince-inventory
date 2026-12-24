@@ -1,0 +1,58 @@
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { Center } from '@astryxdesign/core/Center';
+import { FormLayout } from '@astryxdesign/core/FormLayout';
+import { Heading } from '@astryxdesign/core/Heading';
+import { Text } from '@astryxdesign/core/Text';
+import { VStack } from '@astryxdesign/core/VStack';
+import type { ReactNode } from 'react';
+
+interface WelcomePageProps {
+  title: string;
+  description: string;
+  submitLabel: string;
+  isSubmitting: boolean;
+  canSubmit: boolean;
+  /** What went wrong, unless a field already shows it. */
+  problem: string | null;
+  onSubmit: () => void;
+  children: ReactNode;
+}
+
+/** The centred form that signing in and first-run setup share. */
+export function WelcomePage(props: WelcomePageProps) {
+  return (
+    <Center role="main" minHeight="100dvh" padding={6}>
+      <Card padding={8} width="100%" maxWidth={400}>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (props.canSubmit && !props.isSubmitting) {
+              props.onSubmit();
+            }
+          }}
+        >
+          <VStack gap={4}>
+            <VStack gap={1}>
+              <Heading level={1}>{props.title}</Heading>
+              <Text type="body" color="secondary">
+                {props.description}
+              </Text>
+            </VStack>
+            {props.problem !== null && <Banner role="alert" status="error" title={props.problem} />}
+            <FormLayout>{props.children}</FormLayout>
+            <Button
+              label={props.submitLabel}
+              type="submit"
+              variant="primary"
+              width="100%"
+              isDisabled={!props.canSubmit}
+              isLoading={props.isSubmitting}
+            />
+          </VStack>
+        </form>
+      </Card>
+    </Center>
+  );
+}

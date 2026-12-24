@@ -29,3 +29,7 @@ async function readError(response: Response): Promise<ApiError> {
   }
   return new ApiError(response.status, null, `The server answered with status ${response.status}`);
 }
+
+export function hasCode(error: Error | null, code: string): boolean {
+  return error instanceof ApiError && error.code === code;
+}
