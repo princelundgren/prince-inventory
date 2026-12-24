@@ -57,7 +57,7 @@ type Read<T> = (value: string) => T | undefined;
 
 const readText: Read<string> = (value) => value;
 
-const readWholeNumber: Read<number> = (value) => {
+export const readWholeNumber: Read<number> = (value) => {
   const number = /^\d+$/.test(value) ? Number(value) : undefined;
   return Number.isSafeInteger(number) ? number : undefined;
 };
