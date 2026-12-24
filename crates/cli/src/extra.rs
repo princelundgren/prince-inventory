@@ -30,17 +30,17 @@ pub fn lines(extra: &Map<String, Value>) -> String {
         text.push_str("\nfields:");
     }
     for (key, value) in extra {
-        let value = match value {
-            Value::String(string) => string.clone(),
-            other => other.to_string(),
-        };
-        text.push_str(&format!(
-            "\n  {}: {}",
-            escape_line(key),
-            escape_line(&value)
-        ));
+        text.push_str(&format!("\n  {}: {}", escape_line(key), shown(value)));
     }
     text
+}
+
+/// A field's value as text on one line, a string without its quotes.
+pub fn shown(value: &Value) -> String {
+    match value {
+        Value::String(string) => escape_line(string),
+        other => escape_line(&other.to_string()),
+    }
 }
 
 /// The merge patch of `extra` that `--set key=value` and `--unset key` ask for, each value read as

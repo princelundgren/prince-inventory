@@ -1,0 +1,94 @@
+mod cli;
+#[path = "../../server/tests/common/mod.rs"]
+mod common;
+
+use cli::{Pinv, json_of};
+use common::{define, serve};
+use prince_inventory_core::{EntityType, FieldDraft, FieldKey, FieldType};
+use prince_inventory_server::service::Service;
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+/// `pinv` against a fresh server.
+async fn inventory() -> (Pinv, Service, TempDir) {
+    let (base, service, dir) = serve().await;
+    let pinv = Pinv::new(base.strip_suffix("/api/v1").unwrap());
+    (pinv, service, dir)
+}
+
+#[tokio::test]
+async fn fields_of_both_types_are_listed_items_first() {
+    let (pinv, service, _dir) = inventory().await;
+    define(&service, EntityType::Location, "aisle", FieldType::Text).await;
+    define(&service, EntityType::Item, "vendor", FieldType::Text).await;
+    let mut colour = FieldDraft::new("Colour", FieldType::Choice);
+    colour.choices = vec!["red".to_owned(), "blue".to_owned()];
+    colour.multi_choice = true;
+    colour.default_value = Some(json!(["red"]));
+    let key = FieldKey::parse("colour").unwrap();
+    service
+        .create_field(EntityType::Item, &key, &colour)
+        .await
+        .unwrap();
+
+    let all = pinv.run(&["field", "list"]).await;
+    let locations = pinv.run(&["field", "list", "location"]).await;
+    let json = json_of(&pinv, &["field", "list"]).await;
+
+    assert_eq!(
+        all.stdout,
+        "item colour: Colour (choice, choices red | blue, several at once, default [\"red\"])\n\
+         item vendor: vendor (text)\n\
+         location aisle: aisle (text)\n"
+    );
+    assert_eq!(locations.stdout, "location aisle: aisle (text)\n");
+    assert_eq!(json.as_array().unwrap().len(), 3);
+    assert_eq!(json[2]["entity_type"], "location");
+}
+
+#[tokio::test]
+async fn a_preset_adds_its_fields() {
+    let (pinv, _service, _dir) = inventory().await;
+
+    let planned = pinv
+        .run(&["field", "preset", "consumables", "--dry-run", "--json"])
+        .await;
+    let before = json_of(&pinv, &["field", "list"]).await;
+    let added = json_of(&pinv, &["field", "preset", "consumables"]).await;
+
+    let plan: Value = serde_json::from_str(&planned.stdout).unwrap();
+    assert_eq!(
+        plan["requests"],
+        json!([{"method": "POST", "path": "/api/v1/fields/presets",
+            "body": {"preset": "consumables"}}])
+    );
+    assert_eq!(before, json!([]));
+    assert_eq!(added.as_array().unwrap().len(), 4);
+    assert_eq!(json_of(&pinv, &["field", "list", "item"]).await, added);
+}
+
+#[tokio::test]
+async fn stored_escape_sequences_are_not_printed_raw() {
+    const RAW: [char; 4] = ['\u{1b}', '\u{9b}', '\u{202e}', '\r'];
+    let (pinv, service, _dir) = inventory().await;
+    let stored = "a\u{1b}[2J\u{9b}\u{202e}\rb";
+    let mut choice = FieldDraft::new(stored, FieldType::Choice);
+    choice.choices = vec![stored.to_owned()];
+    choice.default_value = Some(json!(stored));
+    let mut number = FieldDraft::new("Number", FieldType::Integer);
+    number.unit = Some(stored.to_owned());
+    for (key, field) in [("choice", choice), ("number", number)] {
+        let key = FieldKey::parse(key).unwrap();
+        service
+            .create_field(EntityType::Item, &key, &field)
+            .await
+            .unwrap();
+    }
+
+    for json in [&[][..], &["--json"]] {
+        let run = pinv.run(&[&["field", "list"], json].concat()).await;
+
+        assert_eq!(run.code, Some(0));
+        assert!(!run.stdout.contains(RAW), "{:?}", run.stdout);
+    }
+}

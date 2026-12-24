@@ -2,6 +2,7 @@ mod connection;
 mod context;
 mod error;
 mod extra;
+mod fields;
 mod items;
 mod locations;
 mod output;
@@ -16,6 +17,7 @@ use clap::{CommandFactory, Parser, Subcommand};
 use crate::connection::ConnectionOptions;
 use crate::context::Context;
 use crate::error::CliError;
+use crate::fields::FieldCommand;
 use crate::items::ItemCommand;
 use crate::locations::LocationCommand;
 use crate::output::Format;
@@ -54,6 +56,9 @@ enum Command {
     /// List, show and change locations
     #[command(subcommand)]
     Location(LocationCommand),
+    /// List custom fields and add presets of them
+    #[command(subcommand)]
+    Field(FieldCommand),
     /// List, add and delete tags
     #[command(subcommand)]
     Tag(TagCommand),
@@ -70,6 +75,7 @@ impl Command {
             | Self::Location(
                 LocationCommand::List { .. } | LocationCommand::Tree | LocationCommand::Get { .. },
             )
+            | Self::Field(FieldCommand::List { .. })
             | Self::Tag(TagCommand::List { .. }) => false,
             Self::Item(
                 ItemCommand::Add(_)
@@ -84,6 +90,7 @@ impl Command {
                 | LocationCommand::Move { .. }
                 | LocationCommand::Delete { .. },
             )
+            | Self::Field(FieldCommand::Preset { .. })
             | Self::Tag(TagCommand::Add { .. } | TagCommand::Delete { .. }) => true,
         }
     }
@@ -123,6 +130,10 @@ async fn run(cli: Cli, format: Format) -> Result<ExitCode, CliError> {
         }
         Command::Location(command) => {
             locations::run(&context, command).await?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Field(command) => {
+            fields::run(&context, command).await?;
             Ok(ExitCode::SUCCESS)
         }
         Command::Tag(command) => {
