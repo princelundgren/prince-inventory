@@ -146,6 +146,8 @@ The server accepts connections itself, on `hyper`, because `axum::serve` cannot 
 
 **Connection**: The URL is `--url`, `PINV_URL`, `url` in the config file, or `http://127.0.0.1:8080`, in that order. The token comes from `--token-file`, then `PINV_TOKEN`, where blank counts as unset, then `token_file` in the config file. That last one belongs to the `url` beside it: it is an error without one, and is not used when the URL comes from elsewhere, so that the key is not sent to another server. No option takes a token itself, which would show it in process lists, shell history and agent logs, and the config file holds only a path; a relative one starts from the config file's folder. The file is `$XDG_CONFIG_HOME/pinv/config.toml`, by default under `~/.config`; an unknown setting in it is an error.
 
+**Proxy**: `pinv` uses the proxy that `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` name, but never for `localhost`, a name under `.localhost`, a loopback address, or `0.0.0.0` and `::`, which reach this machine too. There the proxy would get the token and look for the server on its own machine. For any other `http://` server the proxy can read the token. That is accepted: the proxy is the user's choice and can be the only way to the server, and `NO_PROXY` or `https://` keeps the token from it.
+
 **Output**
 
 - **`--json`**: Prints what the API answered. `item get`, `item add` and `item edit` add `tags`, a list of `{"id", "name"}`. A deletion prints `{"deleted": …}` with the ID, the tag's name or the field's key, and for a field also `discarded`. `attach get` prints the attachment's record. `skill` refuses `--json`. `status` prints the server's health also when the server answers `503` because its database does not, and then exits with `1`.
