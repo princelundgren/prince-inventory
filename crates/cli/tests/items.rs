@@ -8,8 +8,8 @@ use std::process::Stdio;
 use axum::http::StatusCode;
 use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
-use cli::Pinv;
-use common::{define, http, serve};
+use cli::{Pinv, json_of, send_plan};
+use common::{define, serve};
 use prince_inventory_core::{EntityType, FieldType, ItemDraft, LocationDraft, MAX_EXTRA_BYTES};
 use prince_inventory_server::service::Service;
 use serde_json::{Value, json};
@@ -22,13 +22,6 @@ async fn inventory() -> (Pinv, Service, TempDir) {
     service.create_tag("tools").await.unwrap();
     let pinv = Pinv::new(base.strip_suffix("/api/v1").unwrap());
     (pinv, service, dir)
-}
-
-/// The JSON a successful run of `args` prints.
-async fn json_of(pinv: &Pinv, args: &[&str]) -> Value {
-    let run = pinv.run(&[args, &["--json"]].concat()).await;
-    assert_eq!((run.code, run.stderr.as_str()), (Some(0), ""), "{args:?}");
-    serde_json::from_str(&run.stdout).unwrap()
 }
 
 #[tokio::test]
@@ -215,24 +208,6 @@ async fn a_failed_tag_reports_the_edit_that_was_done() {
         error["done"],
         json!([{"method": "PATCH", "path": "/api/v1/items/7", "body": {"name": "Saw"}}])
     );
-}
-
-/// Sends each planned request as it stands, `{id}` being the item the first of them creates.
-async fn send_plan(root: &str, plan: &Value) {
-    let mut id = String::new();
-    for request in plan["requests"].as_array().unwrap() {
-        let method = request["method"].as_str().unwrap().parse().unwrap();
-        let path = request["path"].as_str().unwrap().replace("{id}", &id);
-        let mut send = http().request(method, format!("{root}{path}"));
-        if let Some(body) = request.get("body") {
-            send = send.json(body);
-        }
-        let response = send.send().await.unwrap();
-        assert!(response.status().is_success(), "{request}");
-        if path == "/api/v1/items" {
-            id = response.json::<Value>().await.unwrap()["id"].to_string();
-        }
-    }
 }
 
 /// The first item with its tags, without the times that tell two servers apart.
