@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use axum::http::{Method, StatusCode, Uri};
 use axum::response::IntoResponse;
+use axum::routing::get;
 use axum::{Json, Router};
 use cli::{Pinv, json_of};
 use common::serve;
@@ -242,4 +243,176 @@ async fn the_planned_upload_path_is_the_one_sent() {
 
     let planned: Value = plan["requests"][0]["path"].clone();
     assert_eq!(json!(*sent.lock().unwrap()), json!([planned]));
+}
+
+/// Every byte value, several times over.
+fn binary() -> Vec<u8> {
+    (0..=255).cycle().take(10_000).collect()
+}
+
+#[tokio::test]
+async fn a_file_comes_back_byte_for_byte() {
+    let (pinv, service, _dir) = inventory().await;
+    let item = AttachmentTarget::Item(ItemId(1));
+    service
+        .attach(item, "a\u{202e}b", "image/png", binary())
+        .await
+        .unwrap();
+    let folder = folder(&[]);
+    let (first, second) = (path(&folder, "first"), path(&folder, "second"));
+
+    let get = ["attach", "get", "1", "--output"];
+    let saved = pinv.run(&[&get[..], &[&first]].concat()).await;
+    let record = json_of(&pinv, &[&get[..], &[&second]].concat()).await;
+    let piped = pinv.command(&[&get[..], &["-"]].concat()).output().await;
+
+    let piped = piped.unwrap();
+    assert_eq!(piped.status.code(), Some(0));
+    for content in [
+        piped.stdout,
+        fs::read(&first).unwrap(),
+        fs::read(&second).unwrap(),
+    ] {
+        assert_eq!(content, binary());
+    }
+    assert_eq!(
+        saved.stdout,
+        format!("saved #1 a\\u{{202e}}b (image/png, 10000 bytes) to {first}\n")
+    );
+    assert_eq!(
+        (&record["id"], &record["size_bytes"]),
+        (&json!(1), &json!(10000))
+    );
+    assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 2);
+}
+
+#[tokio::test]
+async fn an_existing_file_is_kept() {
+    let (pinv, _service, _dir) = inventory().await;
+    let folder = folder(&[("kept", b"mine")]);
+    let kept = path(&folder, "kept");
+
+    // There is no attachment 9, so a request would have answered with exit code 3.
+    let run = pinv
+        .run(&["attach", "get", "9", "--output", &kept, "--json"])
+        .await;
+
+    assert_eq!(run.code, Some(1), "{}", run.stderr);
+    let error: Value = serde_json::from_str(&run.stderr).unwrap();
+    assert_eq!(error["code"], "io");
+    assert_eq!(fs::read(&kept).unwrap(), b"mine");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_dangling_link_is_not_written_through() {
+    let (pinv, service, _dir) = inventory().await;
+    attach(&service, AttachmentTarget::Item(ItemId(1)), "a.txt").await;
+    let folder = folder(&[]);
+    let (link, target) = (path(&folder, "link"), path(&folder, "target"));
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+
+    let run = pinv.run(&["attach", "get", "1", "--output", &link]).await;
+
+    assert_eq!(run.code, Some(1), "{}", run.stderr);
+    assert!(!fs::exists(&target).unwrap());
+}
+
+#[tokio::test]
+async fn nothing_is_saved_of_an_unknown_attachment() {
+    let (pinv, _service, _dir) = inventory().await;
+    let folder = folder(&[]);
+    let file = path(&folder, "a");
+
+    let run = pinv.run(&["attach", "get", "9", "--output", &file]).await;
+
+    assert_eq!(run.code, Some(3), "{}", run.stderr);
+    assert!(!fs::exists(&file).unwrap());
+}
+
+/// The shell limits how large a file `pinv` can write, so that writing fails half way.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_file_that_cannot_be_written_whole_is_removed() {
+    let (pinv, service, _dir) = inventory().await;
+    let item = AttachmentTarget::Item(ItemId(1));
+    service
+        .attach(item, "big", "text/plain", vec![b'x'; 100_000])
+        .await
+        .unwrap();
+    let folder = folder(&[]);
+    let file = path(&folder, "big");
+    let command = pinv.command(&["attach", "get", "1", "--output", &file]);
+    let command = command.as_std();
+    let mut limited = tokio::process::Command::new("sh");
+    limited
+        .args(["-c", "trap '' XFSZ; ulimit -f 8; exec \"$@\"", "sh"])
+        .arg(command.get_program())
+        .args(command.get_args());
+    for (name, value) in command.get_envs() {
+        limited.env(name, value.unwrap());
+    }
+
+    let run = limited.output().await.unwrap();
+
+    let stderr = String::from_utf8(run.stderr).unwrap();
+    assert_eq!(run.status.code(), Some(1), "{stderr}");
+    assert!(stderr.starts_with("error: cannot save to "), "{stderr}");
+    assert!(!fs::exists(&file).unwrap());
+}
+
+/// A server whose attachment 1 has the record of a file with the text `four`, and that sends what
+/// `content` returns.
+async fn sending(content: impl Fn() -> &'static str + Clone + Send + Sync + 'static) -> String {
+    let router = Router::new()
+        .route(
+            "/api/v1/attachments/1",
+            get(async || {
+                Json(json!({"id": 1, "entity_type": "item", "entity_id": 1,
+                    "filename": "a.txt", "mime_type": "text/plain", "size_bytes": 4,
+                    "sha256": "04efaf080f5a3e74e1c29d1ca6a48569382cbbcd324e8d59d2b83ef21c039f00",
+                    "created_at": ""}))
+            }),
+        )
+        .route(
+            "/api/v1/attachments/1/content",
+            get(async move || content()),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await });
+    url
+}
+
+#[tokio::test]
+async fn a_file_made_during_the_download_is_kept() {
+    let folder = folder(&[]);
+    let file = path(&folder, "a.txt");
+    let taken = file.clone();
+    let url = sending(move || {
+        fs::write(&taken, "mine").unwrap();
+        "four"
+    });
+
+    let run = Pinv::new(&url.await)
+        .run(&["attach", "get", "1", "--output", &file])
+        .await;
+
+    assert_eq!(run.code, Some(1), "{}", run.stderr);
+    assert_eq!(fs::read(&file).unwrap(), b"mine");
+}
+
+#[tokio::test]
+async fn standard_output_does_not_take_a_file_and_json() {
+    // Nothing listens here, so a request would end with exit code 4.
+    let pinv = Pinv::new("http://127.0.0.1:1");
+
+    for options in [&["--json"][..], &["--dry-run"]] {
+        let command = [&["attach", "get", "1", "--output", "-"], options].concat();
+        let run = pinv.run(&command).await;
+
+        assert_eq!(run.code, Some(2), "{options:?}: {}", run.stderr);
+        assert!(run.stderr.starts_with("error: "), "{}", run.stderr);
+        assert_eq!(run.stdout, "");
+    }
 }

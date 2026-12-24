@@ -1,15 +1,19 @@
 use std::ffi::OsStr;
-use std::fs;
+use std::fmt;
+use std::fs::{self, File};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use clap::{Args, Subcommand};
-use prince_inventory_core::{Attachment, AttachmentTarget, Filename, ItemId, LocationId, MimeType};
+use prince_inventory_core::{
+    Attachment, AttachmentId, AttachmentTarget, Filename, ItemId, LocationId, MimeType,
+};
 use serde::Serialize;
 use url::form_urlencoded;
 
 use crate::context::{Context, PlannedWrite};
 use crate::error::CliError;
-use crate::output::escape_line;
+use crate::output::{self, escape_line};
 use crate::paging::{PageArgs, listing};
 
 #[derive(Debug, Subcommand)]
@@ -23,6 +27,13 @@ pub enum AttachmentCommand {
     },
     /// Attach a file to an item or a location
     Add(AddArgs),
+    /// Save the file of an attachment, never over one that exists
+    Get {
+        id: i64,
+        /// Where to save it, or - for standard output
+        #[arg(long, value_name = "PATH|-")]
+        output: PathBuf,
+    },
 }
 
 #[derive(Debug, Args)]
@@ -76,6 +87,7 @@ pub async fn run(context: &Context, command: AttachmentCommand) -> Result<(), Cl
             context.answer(&attachments, &listing(&attachments, line))
         }
         AttachmentCommand::Add(args) => add(context, args).await,
+        AttachmentCommand::Get { id, output } => get(context, AttachmentId(id), &output).await,
     }
 }
 
@@ -108,6 +120,50 @@ async fn add(context: &Context, args: AddArgs) -> Result<(), CliError> {
         .upload_attachment(target, &filename, &media_type, content)
         .await?;
     context.answer(&attachment, &details(&attachment))
+}
+
+/// Whether `--output` asks for standard output.
+pub fn is_standard_output(output: &Path) -> bool {
+    output == Path::new("-")
+}
+
+async fn get(context: &Context, id: AttachmentId, output: &Path) -> Result<(), CliError> {
+    if is_standard_output(output) {
+        let content = context.client.download_attachment(id).await?;
+        return output::write_bytes(&content);
+    }
+    // A dangling link counts as taken too.
+    if output.symlink_metadata().is_ok() {
+        return Err(cannot_save(output, "there is something there already"));
+    }
+    let attachment = context.client.get_attachment(id).await?;
+    let content = context.client.download_attachment(id).await?;
+    save(output, &content)?;
+    let text = format!(
+        "saved {} to {}",
+        line(&attachment),
+        escape_line(&output.display().to_string())
+    );
+    context.answer(&attachment, &text)
+}
+
+/// Writes `content` to a new file at `path`, never to an existing one, and leaves no file behind
+/// when that fails.
+fn save(path: &Path, content: &[u8]) -> Result<(), CliError> {
+    let mut file = File::create_new(path).map_err(|error| cannot_save(path, error))?;
+    if let Err(error) = file.write_all(content) {
+        drop(file);
+        let left = match fs::remove_file(path) {
+            Ok(()) => String::new(),
+            Err(removal) => format!(", and the unfinished file stays: {removal}"),
+        };
+        return Err(cannot_save(path, format_args!("{error}{left}")));
+    }
+    Ok(())
+}
+
+fn cannot_save(path: &Path, why: impl fmt::Display) -> CliError {
+    CliError::io(format!("cannot save to '{}': {why}", path.display()))
 }
 
 /// The name given, or else the file's own.

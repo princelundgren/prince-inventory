@@ -10,12 +10,13 @@ mod output;
 mod paging;
 mod tags;
 
+use std::io::IsTerminal as _;
 use std::process::ExitCode;
 
 use clap::error::ErrorKind;
 use clap::{CommandFactory, Parser, Subcommand};
 
-use crate::attachments::AttachmentCommand;
+use crate::attachments::{AttachmentCommand, is_standard_output};
 use crate::connection::ConnectionOptions;
 use crate::context::Context;
 use crate::error::CliError;
@@ -82,7 +83,7 @@ impl Command {
             )
             | Self::Field(FieldCommand::List { .. })
             | Self::Tag(TagCommand::List { .. })
-            | Self::Attach(AttachmentCommand::List { .. }) => false,
+            | Self::Attach(AttachmentCommand::List { .. } | AttachmentCommand::Get { .. }) => false,
             Self::Item(
                 ItemCommand::Add(_)
                 | ItemCommand::Edit(_)
@@ -108,11 +109,29 @@ impl Command {
     }
 }
 
+/// Why the arguments cannot go together, for the mistakes clap does not see.
+fn refusal(cli: &Cli, stdout_is_terminal: bool) -> Option<&'static str> {
+    if cli.dry_run && !cli.command.writes() {
+        return Some("--dry-run is only for commands that write");
+    }
+    match &cli.command {
+        Command::Attach(AttachmentCommand::Get { output, .. }) if is_standard_output(output) => {
+            if cli.json {
+                Some("--json and --output - would both write to standard output")
+            } else if stdout_is_terminal {
+                Some("--output - does not write a file to a terminal: redirect it or give a path")
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
     let cli = Cli::parse();
-    if cli.dry_run && !cli.command.writes() {
-        let refusal = "--dry-run is only for commands that write";
+    if let Some(refusal) = refusal(&cli, std::io::stdout().is_terminal()) {
         Cli::command()
             .error(ErrorKind::ArgumentConflict, refusal)
             .exit();
@@ -187,6 +206,18 @@ mod tests {
         assert!(cli.json);
         assert_eq!(cli.connection.url.as_deref(), Some("http://localhost:9000"));
         assert!(matches!(cli.command, Command::Status));
+    }
+
+    #[test]
+    fn a_file_does_not_go_to_a_terminal() {
+        let refused = |output: &str, terminal| {
+            let args = ["pinv", "attach", "get", "1", "--output", output];
+            refusal(&Cli::try_parse_from(args).unwrap(), terminal).is_some()
+        };
+
+        assert!(refused("-", true));
+        assert!(!refused("-", false));
+        assert!(!refused("a.pdf", true));
     }
 
     #[test]
