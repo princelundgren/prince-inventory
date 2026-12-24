@@ -2,6 +2,7 @@ use prince_inventory_core::{
     Item, ItemDraft, ItemFilter, ItemId, ItemPatch, Page, PageRequest, QuantityAdjustment, Tag,
     TagDraft, TagId,
 };
+use serde_json::{Value, json};
 
 use crate::{ClientError, InventoryClient};
 
@@ -11,9 +12,7 @@ impl InventoryClient {
         filter: &ItemFilter,
         page: PageRequest,
     ) -> Result<Page<Item>, ClientError> {
-        let request = self
-            .page("items", page)
-            .query(&[("archived", filter.archived)]);
+        let request = self.page("items", page).query(&filter_query(filter));
         self.json(request).await
     }
 
@@ -27,7 +26,7 @@ impl InventoryClient {
         let request = self
             .page("search", page)
             .query(&[("q", query)])
-            .query(&[("archived", filter.archived)]);
+            .query(&filter_query(filter));
         self.json(request).await
     }
 
@@ -100,4 +99,18 @@ impl InventoryClient {
         self.send(self.http.delete(url)).await?;
         Ok(())
     }
+}
+
+fn filter_query(filter: &ItemFilter) -> Vec<(&'static str, Value)> {
+    let mut query = vec![("archived", json!(filter.archived))];
+    if let Some(location) = filter.location {
+        query.push(("location", json!(location.id)));
+        query.push(("nested", json!(location.nested)));
+    }
+    query.extend(filter.tags.iter().map(|tag| ("tag", json!(tag))));
+    query.extend(filter.fields.iter().map(|field| {
+        let text = format!("{}={}", field.key.as_str(), field.value);
+        ("field", json!(text))
+    }));
+    query
 }
