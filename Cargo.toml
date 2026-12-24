@@ -28,6 +28,7 @@ http-body = "1.1.0"
 http-body-util = "0.1.5"
 hyper = { version = "1.13.1", features = ["http1", "server"] }
 hyper-util = { version = "0.1.22", features = ["http1", "server-graceful", "service", "tokio"] }
+icu_properties = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
 jiff = { version = "1.1.1", default-features = false }
 mime_guess = "2.0.5"
 password-auth = "2.0.0"

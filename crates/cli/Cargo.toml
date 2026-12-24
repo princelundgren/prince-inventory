@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 clap.workspace = true
+icu_properties.workspace = true
 mime_guess.workspace = true
 prince-inventory-client.workspace = true
 prince-inventory-core.workspace = true
