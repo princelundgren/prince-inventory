@@ -4,6 +4,7 @@ mod context;
 mod error;
 mod extra;
 mod fields;
+mod hidden;
 mod items;
 mod locations;
 mod output;

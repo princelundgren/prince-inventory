@@ -1420,6 +1420,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "clap",
+ "icu_properties",
  "mime_guess",
  "prince-inventory-client",
  "prince-inventory-core",

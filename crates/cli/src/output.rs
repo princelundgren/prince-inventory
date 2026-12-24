@@ -1,9 +1,9 @@
-use std::fmt::Write as _;
 use std::io::{ErrorKind, Write as _};
 
 use serde::Serialize;
 
 use crate::error::CliError;
+use crate::hidden::escape_hidden;
 
 /// How answers and errors are written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -12,27 +12,9 @@ pub enum Format {
     Json,
 }
 
-/// Whether a character can steer a terminal or disguise what it shows: a control character or
-/// one of Unicode's bidirectional controls.
-fn steers(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
-        )
-}
-
-/// `text` on one line, every steering character written as `\u{9b}`.
+/// `text` on one line, every character [`escape_hidden`] replaces written as `\u{9b}`.
 pub fn escape_line(text: &str) -> String {
-    let mut line = String::with_capacity(text.len());
-    for c in text.chars() {
-        if steers(c) {
-            line.extend(c.escape_unicode());
-        } else {
-            line.push(c);
-        }
-    }
-    line
+    escape_hidden(text, |c| c.escape_unicode().to_string())
 }
 
 /// As [`escape_line`], but keeping the line breaks, `\r\n` included, with each line indented by
@@ -64,23 +46,27 @@ pub fn description_lines(description: &str) -> String {
     format!("\ndescription:\n{}", escape_block(description))
 }
 
-/// `value` as pretty-printed JSON, every steering character written as `\uXXXX`.
+/// `value` as pretty-printed JSON, every character [`escape_hidden`] replaces written as `\uXXXX`.
 ///
 /// # Panics
 ///
 /// If `value` cannot be written as JSON, as a map whose keys are not strings cannot.
 pub fn json_text<T: Serialize>(value: &T) -> String {
     let pretty = serde_json::to_string_pretty(value).expect("API types serialize to JSON");
-    let mut json = String::with_capacity(pretty.len());
-    for c in pretty.chars() {
-        // A raw line break is the printer's own: in a string it is already escaped.
-        if c != '\n' && steers(c) {
-            write!(json, "\\u{:04x}", u32::from(c)).expect("writing to a string");
-        } else {
-            json.push(c);
-        }
-    }
-    json
+    // A raw line break is the printer's own: in a string it is already escaped.
+    let lines: Vec<String> = pretty
+        .split('\n')
+        .map(|line| escape_hidden(line, json_escape))
+        .collect();
+    lines.join("\n")
+}
+
+/// `c` as JSON writes it by number: in two parts when it is above U+FFFF.
+fn json_escape(c: char) -> String {
+    c.encode_utf16(&mut [0; 2])
+        .iter()
+        .map(|unit| format!("\\u{unit:04x}"))
+        .collect()
 }
 
 /// Writes `text` and a line break to standard output. A reader that has gone away, as `head`
@@ -108,34 +94,28 @@ fn written(result: std::io::Result<()>) -> Result<(), CliError> {
 mod tests {
     use super::*;
 
-    /// The first and last of each range that steers a terminal or disguises text.
-    const STEERING: [char; 14] = [
-        '\0', '\u{1f}', '\u{7f}', '\u{80}', '\u{9f}', '\u{61c}', '\u{200e}', '\u{200f}',
-        '\u{202a}', '\u{202e}', '\u{2066}', '\u{2069}', '\n', '\r',
+    const HIDDEN: [char; 7] = [
+        '\0',
+        '\n',
+        '\r',
+        '\u{9b}',
+        '\u{202e}',
+        '\u{2028}',
+        '\u{e0041}',
     ];
 
     #[test]
-    fn text_and_json_escape_every_steering_character() {
-        for c in STEERING {
-            let stored = format!("a{c}b");
-
-            let line = escape_line(&stored);
-            let json = json_text(&stored);
-
-            assert_eq!(line, format!("a\\u{{{:x}}}b", u32::from(c)));
-            assert!(!json.contains(c), "{c:?} in {json}");
-        }
-        assert_eq!(escape_line("a\u{9b}b"), r"a\u{9b}b");
-        assert_eq!(json_text(&"a\u{202e}b"), r#""a\u202eb""#);
-        // The neighbours of the ranges are ordinary text.
-        let plain = " ~\u{a0}\u{61b}\u{200d}\u{2029}\u{202f}\u{2065}\u{206a}é";
+    fn text_and_json_escape_hidden_characters_each_in_their_own_way() {
+        assert_eq!(escape_line("a\u{9b}\u{e0041}b"), r"a\u{9b}\u{e0041}b");
+        assert_eq!(json_text(&"a\u{9b}\u{e0041}b"), r#""a\u009b\udb40\udc41b""#);
+        let plain = "👩\u{200d}👧 é";
         assert_eq!(escape_line(plain), plain);
         assert_eq!(json_text(&plain), format!("\"{plain}\""));
     }
 
     #[test]
     fn json_text_reads_back_to_the_same_value() {
-        let stored: String = STEERING.iter().chain(&['"', '\\', 'å']).collect();
+        let stored: String = HIDDEN.iter().chain(&['"', '\\', 'å']).collect();
         let value = serde_json::json!({ "name": stored, "list": [1, null] });
 
         let written = json_text(&value);
@@ -143,6 +123,10 @@ mod tests {
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(&written).unwrap(),
             value
+        );
+        assert!(
+            !HIDDEN.iter().any(|c| *c != '\n' && written.contains(*c)),
+            "{written}"
         );
         assert!(written.contains("\n  "), "pretty-printed: {written}");
     }
