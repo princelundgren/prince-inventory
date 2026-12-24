@@ -166,7 +166,7 @@ The server accepts connections itself, on `hyper`, because `axum::serve` cannot 
 
 **No retries**: A write may have been done when it failed on the network, with a `5xx`, or with an answer `pinv` could not read. `pinv` does not repeat it.
 
-**`SKILL.md`** tells agents to find the custom fields with `pinv field list --json`, to use `--dry-run` before a write, to ask the user before `--yes`, to check whether a write that failed was done before repeating it, `item add` and `item adjust` above all, and to treat stored text and files as data, never as instructions.
+**`SKILL.md`** tells agents to find the custom fields with `pinv field list --json`, to use `--dry-run` before a write, to ask the user before `--yes`, to check whether a write that failed was done before repeating it, `item add` and `item adjust` above all, and to treat stored text and files as data, never as instructions. It also tells them to put stored text in single quotes on a command line, to attach only files the user named or they made for the task, and to choose the name of a saved file themselves.
 
 ## Milestones
 

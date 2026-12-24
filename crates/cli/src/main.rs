@@ -8,6 +8,7 @@ mod items;
 mod locations;
 mod output;
 mod paging;
+mod skill;
 mod tags;
 
 use std::io::IsTerminal as _;
@@ -68,6 +69,8 @@ enum Command {
     /// List, add, save and delete the files of items and locations
     #[command(subcommand)]
     Attach(AttachmentCommand),
+    /// Print instructions for agents
+    Skill,
 }
 
 impl Command {
@@ -75,6 +78,7 @@ impl Command {
     fn writes(&self) -> bool {
         match self {
             Self::Status
+            | Self::Skill
             | Self::Item(
                 ItemCommand::List { .. } | ItemCommand::Get { .. } | ItemCommand::Search { .. },
             )
@@ -115,6 +119,7 @@ fn refusal(cli: &Cli, stdout_is_terminal: bool) -> Option<&'static str> {
         return Some("--dry-run is only for commands that write");
     }
     match &cli.command {
+        Command::Skill if cli.json => Some("skill prints Markdown, so it takes no --json"),
         Command::Attach(AttachmentCommand::Get { output, .. }) if is_standard_output(output) => {
             if cli.json {
                 Some("--json and --output - would both write to standard output")
@@ -147,35 +152,25 @@ async fn main() -> ExitCode {
 }
 
 async fn run(cli: Cli, format: Format) -> Result<ExitCode, CliError> {
-    let context = Context {
-        client: connection::client(&cli.connection)?,
-        format,
-        dry_run: cli.dry_run,
-        assume_yes: cli.yes,
+    // Made only for the commands that talk to the server, so that `skill` needs no connection.
+    let context = || -> Result<Context, CliError> {
+        Ok(Context {
+            client: connection::client(&cli.connection)?,
+            format,
+            dry_run: cli.dry_run,
+            assume_yes: cli.yes,
+        })
     };
     match cli.command {
-        Command::Status => status(&context).await,
-        Command::Item(command) => {
-            items::run(&context, command).await?;
-            Ok(ExitCode::SUCCESS)
-        }
-        Command::Location(command) => {
-            locations::run(&context, command).await?;
-            Ok(ExitCode::SUCCESS)
-        }
-        Command::Field(command) => {
-            fields::run(&context, command).await?;
-            Ok(ExitCode::SUCCESS)
-        }
-        Command::Tag(command) => {
-            tags::run(&context, command).await?;
-            Ok(ExitCode::SUCCESS)
-        }
-        Command::Attach(command) => {
-            attachments::run(&context, command).await?;
-            Ok(ExitCode::SUCCESS)
-        }
+        Command::Status => return status(&context()?).await,
+        Command::Item(command) => items::run(&context()?, command).await?,
+        Command::Location(command) => locations::run(&context()?, command).await?,
+        Command::Field(command) => fields::run(&context()?, command).await?,
+        Command::Tag(command) => tags::run(&context()?, command).await?,
+        Command::Attach(command) => attachments::run(&context()?, command).await?,
+        Command::Skill => skill::print()?,
     }
+    Ok(ExitCode::SUCCESS)
 }
 
 /// Prints the server's health, failing when the server is not healthy.
