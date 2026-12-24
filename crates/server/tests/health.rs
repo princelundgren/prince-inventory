@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use prince_inventory_client::{ClientError, InventoryClient};
+use prince_inventory_client::InventoryClient;
 use prince_inventory_server::service::Service;
 use prince_inventory_server::{ServerOptions, build_router, db};
 use sqlx::SqlitePool;
@@ -81,10 +81,9 @@ async fn health_returns_503_when_pool_is_closed() {
     });
 
     let client = InventoryClient::new(format!("http://{addr}"), None).unwrap();
-    assert!(matches!(
-        client.health().await,
-        Err(ClientError::UnexpectedStatus { status: 503, .. })
-    ));
+    assert_eq!(client.health().await.unwrap().status, "unavailable");
+    let answer = reqwest::get(format!("http://{addr}/api/v1/health")).await;
+    assert_eq!(answer.unwrap().status(), 503);
 
     server.abort();
 }

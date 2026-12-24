@@ -9,7 +9,7 @@ A self-hosted, single-household inventory server, CLI (`pinv`), and optional emb
 
 - **Minimal core schema + typed custom fields**: Store items, nested locations, tags, and content-addressed attachments while defining domain-specific attributes (tools, hardware, SBCs, consumables, purchases) as typed custom fields instead of hard-coded columns.
 - **Single binary**: One Rust server binary (`prince-inventory`) serves the REST API, SQLite database, and optionally embeds the compiled SPA via `--features embed-web`.
-- **CLI-first for humans and AI agents**: `pinv` shares domain types and the async HTTP client with the server, supports `--json` (with `--dry-run` and `--yes` planned for mutating commands), and avoids passing raw tokens on argv (`PINV_TOKEN` or `--token-file`).
+- **CLI-first for humans and AI agents**: `pinv` shares domain types and the async HTTP client with the server, supports `--json` (with `--dry-run` and `--yes` planned for mutating commands), and avoids passing raw tokens on argv (`PINV_TOKEN`, `--token-file` or the config file).
 - **Portable backups**: Planned lossless `.tar.gz` export/import preserving items, hierarchy, tags, custom-field definitions, and attachments.
 
 See [docs/design.md](docs/design.md) for the alternatives comparison and architecture decisions.
@@ -44,13 +44,24 @@ curl -b cookies.txt --json '{"name": "laptop", "scope": "write"}' http://127.0.0
 curl -b cookies.txt -X POST http://127.0.0.1:8080/api/v1/auth/logout
 ```
 
-The answer holds the token, which is not shown again. Send it as `Authorization: Bearer <token>`; `pinv` takes it from `PINV_TOKEN` or `--token-file`. `GET /api/v1/api-keys` lists the keys and `DELETE /api/v1/api-keys/{id}` revokes one, with a session only.
+The answer holds the token, which is not shown again. Send it as `Authorization: Bearer <token>`. `GET /api/v1/api-keys` lists the keys and `DELETE /api/v1/api-keys/{id}` revokes one, with a session only.
 
 ### Check status with `pinv`
 
 ```bash
 cargo run -p prince-inventory-cli -- --json status
 ```
+
+`pinv` takes the server URL from `--url`, `PINV_URL` or `url` in its config file, else it uses `http://127.0.0.1:8080`. It takes the token from `--token-file`, `PINV_TOKEN` or `token_file` in the config file, in that order.
+
+The config file is `$XDG_CONFIG_HOME/pinv/config.toml`, by default `~/.config/pinv/config.toml`:
+
+```toml
+url = "https://inventory.example.com"
+token_file = "token" # relative to this file's folder
+```
+
+`token_file` needs a `url` beside it, and its token is sent to that URL only. Keep the token file readable by you alone (`chmod 600`).
 
 ### Run the web UI in development
 

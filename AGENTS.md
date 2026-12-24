@@ -35,7 +35,7 @@ Single-crate or single-test checks: `cargo test -p prince-inventory-core`, `carg
 - See `docs/design.md` for the alternatives comparison, data model, API/auth/CLI contract, and milestones.
 - `crates/core` stays pure domain models and validation with zero DB or HTTP dependencies.
 - `crates/server`'s `embed-web` feature stays optional so `cargo test --workspace` passes without building `web/`.
-- `pinv` reads bearer tokens from `PINV_TOKEN` or `--token-file`; never add a raw `--token` argv flag.
+- `pinv` reads bearer tokens from `--token-file`, `PINV_TOKEN` or the config file's `token_file`; never add a raw `--token` argv flag.
 - In `web/`, follow `web/AGENTS.md` for Astryx usage and CLI commands.
 - Keep all `@astryxdesign/*` packages pinned to the exact same version (no `^`).
 - Never hand-edit `web/src/astryx-themes.ts`; manage it with `astryx theme add|use|remove`.

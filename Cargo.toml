@@ -16,6 +16,7 @@ repository = "https://github.com/princelundgren/prince-inventory"
 [workspace.dependencies]
 prince-inventory-core = { path = "crates/core" }
 prince-inventory-client = { path = "crates/client" }
+prince-inventory-server = { path = "crates/server" }
 
 axum = "0.8.9"
 axum-extra = { version = "0.12.7", features = ["cookie"] }
@@ -43,6 +44,7 @@ thiserror = "2.0.21"
 tokio = { version = "1.55.0", features = ["macros", "net", "rt-multi-thread", "signal"] }
 tokio-io-timeout = "1.2.1"
 tokio-util = { version = "0.7.20", features = ["io"] }
+toml = "1.2.3"
 tower = "0.5.3"
 tower-http = { version = "0.7.1", features = ["set-header", "trace"] }
 tracing = "0.1.45"

@@ -1,0 +1,268 @@
+use std::io::Write as _;
+
+use prince_inventory_client::ClientError;
+use prince_inventory_core::ValidationError;
+use serde::Serialize;
+
+use crate::output::{Format, escape_line, json_text};
+
+const EXIT_ERROR: u8 = 1;
+const EXIT_USAGE: u8 = 2;
+const EXIT_NOT_FOUND: u8 = 3;
+const EXIT_AUTH_OR_NETWORK: u8 = 4;
+
+/// A failed command: what it says on standard error and what it exits with.
+#[derive(Debug)]
+pub struct CliError {
+    pub exit: u8,
+    /// The server's error code, or one of the command line's own.
+    pub code: String,
+    pub detail: String,
+    /// The HTTP status of the answer, when the server's answer is what failed.
+    pub status: Option<u16>,
+}
+
+impl CliError {
+    fn new(exit: u8, code: &str, detail: impl Into<String>) -> Self {
+        Self {
+            exit,
+            code: code.to_owned(),
+            detail: detail.into(),
+            status: None,
+        }
+    }
+
+    /// An argument or a value that is not acceptable.
+    pub fn validation(detail: impl Into<String>) -> Self {
+        Self::new(EXIT_USAGE, "validation", detail)
+    }
+
+    /// A config or token file, or a token, that cannot be used.
+    pub fn config(detail: impl Into<String>) -> Self {
+        Self::new(EXIT_USAGE, "config", detail)
+    }
+
+    /// A server that could not be reached or did not answer in full.
+    pub fn network(detail: impl Into<String>) -> Self {
+        Self::new(EXIT_AUTH_OR_NETWORK, "network", detail)
+    }
+
+    /// An answer that is not what the API gives.
+    pub fn unexpected_answer(detail: impl Into<String>) -> Self {
+        Self::new(EXIT_ERROR, "unexpected_answer", detail)
+    }
+
+    /// Output or a file that could not be read or written.
+    pub fn io(detail: impl Into<String>) -> Self {
+        Self::new(EXIT_ERROR, "io", detail)
+    }
+
+    /// Writes the error to standard error.
+    pub fn report(&self, format: Format) {
+        // Nowhere is left to report that standard error is gone.
+        let _ = writeln!(std::io::stderr().lock(), "{}", self.rendered(format));
+    }
+
+    fn rendered(&self, format: Format) -> String {
+        #[derive(Serialize)]
+        struct Report<'a> {
+            code: &'a str,
+            detail: &'a str,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            status: Option<u16>,
+        }
+
+        match format {
+            Format::Json => json_text(&Report {
+                code: &self.code,
+                detail: &self.detail,
+                status: self.status,
+            }),
+            Format::Text => {
+                let status = self
+                    .status
+                    .map(|status| format!(" (HTTP {status})"))
+                    .unwrap_or_default();
+                format!("error: {}{status}", escape_line(&self.detail))
+            }
+        }
+    }
+}
+
+fn exit_for_status(status: u16) -> u8 {
+    match status {
+        401 | 403 => EXIT_AUTH_OR_NETWORK,
+        404 => EXIT_NOT_FOUND,
+        _ => EXIT_ERROR,
+    }
+}
+
+/// Whether an answer arrived in full but is not the JSON it should be. `is_decode` is also true
+/// for a connection lost while the answer was being read.
+fn is_bad_json(error: &(dyn std::error::Error + 'static)) -> bool {
+    error
+        .source()
+        .is_some_and(|source| source.is::<serde_json::Error>())
+}
+
+impl From<ClientError> for CliError {
+    fn from(error: ClientError) -> Self {
+        match error {
+            ClientError::InvalidBaseUrl(_) => Self::validation(error.to_string()),
+            ClientError::Http(ref cause) if is_bad_json(cause) => {
+                Self::unexpected_answer(error.to_string())
+            }
+            ClientError::Http(_) => Self::network(error.to_string()),
+            ClientError::Problem { status, problem } => Self {
+                exit: match status {
+                    400 | 422 => EXIT_USAGE,
+                    _ => exit_for_status(status),
+                },
+                code: problem.code,
+                detail: problem.detail,
+                status: Some(status),
+            },
+            ClientError::UnexpectedStatus { status, body } => {
+                let detail = match body.trim() {
+                    "" => "the server answered without saying why".to_owned(),
+                    said => format!("unexpected answer from the server: {said}"),
+                };
+                Self {
+                    exit: exit_for_status(status),
+                    status: Some(status),
+                    ..Self::unexpected_answer(detail)
+                }
+            }
+        }
+    }
+}
+
+impl From<ValidationError> for CliError {
+    fn from(error: ValidationError) -> Self {
+        Self::validation(error.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use prince_inventory_client::InventoryClient;
+
+    use super::*;
+
+    fn exit_of(error: ClientError) -> u8 {
+        CliError::from(error).exit
+    }
+
+    #[test]
+    fn an_error_is_reported_with_its_status_and_nothing_raw() {
+        let error = CliError {
+            status: Some(409),
+            ..CliError::validation("no\u{1b}[2J\u{202e}")
+        };
+
+        assert_eq!(
+            error.rendered(Format::Text),
+            r"error: no\u{1b}[2J\u{202e} (HTTP 409)"
+        );
+        let json = error.rendered(Format::Json);
+        assert!(!json.contains('\u{202e}'), "{json}");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&json).unwrap(),
+            serde_json::json!({"code": "validation", "detail": "no\u{1b}[2J\u{202e}", "status": 409})
+        );
+    }
+
+    #[test]
+    fn maps_client_errors_to_exit_codes() {
+        assert_eq!(
+            exit_of(ClientError::InvalidBaseUrl("bad".to_owned())),
+            EXIT_USAGE
+        );
+        assert_eq!(
+            exit_of(ClientError::UnexpectedStatus {
+                status: 401,
+                body: String::new(),
+            }),
+            EXIT_AUTH_OR_NETWORK
+        );
+        assert_eq!(
+            exit_of(ClientError::UnexpectedStatus {
+                status: 403,
+                body: String::new(),
+            }),
+            EXIT_AUTH_OR_NETWORK
+        );
+        assert_eq!(
+            exit_of(ClientError::UnexpectedStatus {
+                status: 404,
+                body: String::new(),
+            }),
+            EXIT_NOT_FOUND
+        );
+        assert_eq!(
+            exit_of(ClientError::UnexpectedStatus {
+                status: 503,
+                body: String::new(),
+            }),
+            EXIT_ERROR
+        );
+    }
+
+    #[test]
+    fn maps_problem_answers_to_exit_codes() {
+        for (status, exit) in [
+            (401, EXIT_AUTH_OR_NETWORK),
+            (403, EXIT_AUTH_OR_NETWORK),
+            (404, EXIT_NOT_FOUND),
+            (400, EXIT_USAGE),
+            (422, EXIT_USAGE),
+            (409, EXIT_ERROR),
+            (500, EXIT_ERROR),
+        ] {
+            let problem = serde_json::from_value(serde_json::json!({
+                "type": "about:blank", "title": "t", "status": status, "detail": "d", "code": "c"
+            }))
+            .unwrap();
+            let error = ClientError::Problem { status, problem };
+            let error = CliError::from(error);
+            assert_eq!(
+                (error.exit, error.code.as_str(), error.status),
+                (exit, "c", Some(status))
+            );
+        }
+    }
+
+    /// How a health check fails when the server sends `answer` and hangs up.
+    async fn failure_after(answer: &'static str) -> (u8, String) {
+        use std::io::{Read, Write};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for connection in listener.incoming() {
+                let mut connection = connection.unwrap();
+                let _ = connection.read(&mut [0; 4096]);
+                let _ = connection.write_all(answer.as_bytes());
+            }
+        });
+        let client = InventoryClient::new(url, None).unwrap();
+        let error = CliError::from(client.health().await.unwrap_err());
+        (error.exit, error.code)
+    }
+
+    #[tokio::test]
+    async fn only_a_whole_answer_can_be_an_unexpected_one() {
+        let network = (EXIT_AUTH_OR_NETWORK, "network".to_owned());
+        let unexpected = (EXIT_ERROR, "unexpected_answer".to_owned());
+
+        assert_eq!(failure_after("").await, network);
+        assert_eq!(
+            failure_after("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n{\"status\":").await,
+            network
+        );
+        assert_eq!(
+            failure_after("HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nnot").await,
+            unexpected
+        );
+    }
+}
