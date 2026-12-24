@@ -15,6 +15,7 @@ pub struct Pinv {
 pub struct Run {
     pub code: Option<i32>,
     pub stdout: String,
+    #[allow(dead_code)]
     pub stderr: String,
 }
 
@@ -27,6 +28,7 @@ impl Pinv {
     }
 
     /// The folder `XDG_CONFIG_HOME` names.
+    #[allow(dead_code)]
     pub fn config_home(&self) -> &Path {
         self.config_home.path()
     }

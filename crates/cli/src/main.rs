@@ -1,14 +1,19 @@
 mod connection;
+mod context;
 mod error;
 mod output;
+mod paging;
+mod tags;
 
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
 use crate::connection::ConnectionOptions;
+use crate::context::Context;
 use crate::error::CliError;
 use crate::output::Format;
+use crate::tags::TagCommand;
 
 #[derive(Debug, Parser)]
 #[command(name = "pinv", version, about = "CLI client for Prince Inventory")]
@@ -27,6 +32,9 @@ struct Cli {
 enum Command {
     /// Check server health and version
     Status,
+    /// List tags
+    #[command(subcommand)]
+    Tag(TagCommand),
 }
 
 #[tokio::main]
@@ -43,26 +51,33 @@ async fn main() -> ExitCode {
 }
 
 async fn run(cli: Cli, format: Format) -> Result<ExitCode, CliError> {
+    let context = Context {
+        client: connection::client(&cli.connection)?,
+        format,
+    };
     match cli.command {
-        Command::Status => {
-            let client = connection::client(&cli.connection)?;
-            let health = client.health().await?;
-            let text = match format {
-                Format::Json => output::json_text(&health),
-                Format::Text => format!(
-                    "{} (v{})",
-                    output::escape_line(&health.status),
-                    output::escape_line(&health.version)
-                ),
-            };
-            output::print(&text)?;
-            Ok(if health.status == "ok" {
-                ExitCode::SUCCESS
-            } else {
-                ExitCode::FAILURE
-            })
+        Command::Status => status(&context).await,
+        Command::Tag(command) => {
+            tags::run(&context, command).await?;
+            Ok(ExitCode::SUCCESS)
         }
     }
+}
+
+/// Prints the server's health, failing when the server is not healthy.
+async fn status(context: &Context) -> Result<ExitCode, CliError> {
+    let health = context.client.health().await?;
+    let text = format!(
+        "{} (v{})",
+        output::escape_line(&health.status),
+        output::escape_line(&health.version)
+    );
+    context.answer(&health, &text)?;
+    Ok(if health.status == "ok" {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
 }
 
 #[cfg(test)]
