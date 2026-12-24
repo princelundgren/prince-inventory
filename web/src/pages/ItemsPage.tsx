@@ -16,6 +16,7 @@ import { useNavigate, useSearchParams } from 'react-router';
 import type { PageItem, PageItemItemsItem } from '../api/generated/model';
 import { isRefused } from '../api/query-client';
 import { FilterError, listAddress, tryReadFilter, type ItemFilter } from '../items/item-filter';
+import { ItemFilterBar } from '../items/ItemFilterBar';
 import { itemsQuery, PAGE_SIZE } from '../items/items-query';
 import { locationNames, locationsQuery } from '../locations/locations-query';
 
@@ -71,7 +72,7 @@ export function ItemsPage() {
         <FilterProblem message={filter.message} />
       ) : (
         <>
-          <SearchForm filter={filter} />
+          <FilterControls filter={filter} />
           <ItemList
             key={listAddress(filter)}
             filter={filter}
@@ -84,8 +85,26 @@ export function ItemsPage() {
   );
 }
 
-function SearchForm({ filter }: { filter: ItemFilter }) {
+function FilterControls({ filter }: { filter: ItemFilter }) {
   const navigate = useNavigate();
+  const show = (changed: ItemFilter) => {
+    const address = listAddress(changed);
+    void navigate(address, { replace: address === listAddress(filter) });
+  };
+  return (
+    <VStack gap={2}>
+      <SearchForm filter={filter} onChange={show} />
+      <ItemFilterBar filter={filter} onChange={show} />
+    </VStack>
+  );
+}
+
+interface SearchFormProps {
+  filter: ItemFilter;
+  onChange: (filter: ItemFilter) => void;
+}
+
+function SearchForm({ filter, onChange }: SearchFormProps) {
   const searched = filter.q ?? '';
   const [text, setText] = useState(searched);
   const [lastSearched, setLastSearched] = useState(searched);
@@ -93,10 +112,7 @@ function SearchForm({ filter }: { filter: ItemFilter }) {
     setLastSearched(searched);
     setText(searched);
   }
-  const search = (q: string) => {
-    const address = listAddress({ ...filter, q, offset: undefined });
-    void navigate(address, { replace: address === listAddress(filter) });
-  };
+  const search = (q: string) => onChange({ ...filter, q, offset: undefined });
 
   return (
     <form
