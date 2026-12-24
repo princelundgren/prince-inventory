@@ -1,5 +1,7 @@
-use clap::{Subcommand, ValueEnum};
-use prince_inventory_core::{EntityType, FieldDefinition, FieldPreset, PresetRequest};
+use clap::{ArgAction, Args, Subcommand, ValueEnum};
+use prince_inventory_core::{
+    EntityType, FieldDefinition, FieldDraft, FieldKey, FieldPreset, FieldType, PresetRequest,
+};
 
 use crate::context::{Context, PlannedWrite};
 use crate::error::CliError;
@@ -13,8 +15,75 @@ pub enum FieldCommand {
         /// Only the fields of items, or of locations
         entity: Option<Entity>,
     },
+    /// Add a custom field under a new key
+    Add(AddArgs),
     /// Add a ready-made set of item fields
     Preset { preset: Preset },
+}
+
+#[derive(Debug, Args)]
+pub struct AddArgs {
+    entity: Entity,
+
+    /// Lowercase letters, digits and underscores
+    key: String,
+
+    #[arg(long)]
+    name: String,
+
+    /// text, integer, float, boolean, date, url or choice
+    #[arg(long, value_name = "TYPE", value_parser = FieldType::parse)]
+    field_type: FieldType,
+
+    #[command(flatten)]
+    options: FieldOptions,
+}
+
+/// The optional parts of a field.
+#[derive(Debug, Args)]
+pub struct FieldOptions {
+    /// What a number counts
+    #[arg(long)]
+    unit: Option<String>,
+
+    /// A choice the field offers, once for each; on `edit` they replace the stored ones
+    #[arg(long = "choice", value_name = "CHOICE")]
+    choices: Vec<String>,
+
+    /// Whether a record can have several of the choices
+    #[arg(long, value_name = "BOOL", action = ArgAction::Set)]
+    multi_choice: Option<bool>,
+
+    /// What a new record gets; once for each choice of a field that takes several
+    #[arg(long, value_name = "VALUE", allow_negative_numbers = true)]
+    default_value: Vec<String>,
+
+    /// Where the field stands among the others, smallest first
+    #[arg(long, allow_negative_numbers = true)]
+    sort_order: Option<i64>,
+}
+
+impl FieldOptions {
+    /// Changes in `draft` what the options give.
+    fn apply(self, draft: &mut FieldDraft) -> Result<(), CliError> {
+        if let Some(unit) = self.unit {
+            draft.unit = Some(unit);
+        }
+        if !self.choices.is_empty() {
+            draft.choices = self.choices;
+        }
+        if let Some(multi_choice) = self.multi_choice {
+            draft.multi_choice = multi_choice;
+        }
+        if let Some(sort_order) = self.sort_order {
+            draft.sort_order = sort_order;
+        }
+        // Last, as how a default is read depends on whether the field takes several choices.
+        if let Some(default) = extra::default_value(draft, &self.default_value)? {
+            draft.default_value = Some(default);
+        }
+        Ok(())
+    }
 }
 
 /// What has a custom field.
@@ -53,6 +122,7 @@ impl From<Preset> for FieldPreset {
 pub async fn run(context: &Context, command: FieldCommand) -> Result<(), CliError> {
     match command {
         FieldCommand::List { entity } => list(context, entity.map(EntityType::from)).await,
+        FieldCommand::Add(args) => add(context, args).await,
         FieldCommand::Preset { preset } => apply_preset(context, preset.into()).await,
     }
 }
@@ -67,6 +137,25 @@ async fn list(context: &Context, entity: Option<EntityType>) -> Result<(), CliEr
         fields.extend(context.client.list_fields(entity).await?);
     }
     context.answer(&fields, &lines(&fields))
+}
+
+async fn add(context: &Context, args: AddArgs) -> Result<(), CliError> {
+    let entity = EntityType::from(args.entity);
+    let key = FieldKey::parse(&args.key)?;
+    let mut draft = FieldDraft::new(args.name, args.field_type);
+    args.options.apply(&mut draft)?;
+    draft.validate()?;
+    if context.dry_run {
+        let write = PlannedWrite::new("POST", field_path(entity, &key)).with_body(&draft);
+        return context.print_plan(&[write]);
+    }
+    let field = context.client.create_field(entity, &key, &draft).await?;
+    context.answer(&field, &line(&field))
+}
+
+/// The field's path below `/api/v1/`.
+fn field_path(entity: EntityType, key: &FieldKey) -> String {
+    format!("fields/{}/{}", entity.as_str(), key.as_str())
 }
 
 async fn apply_preset(context: &Context, preset: FieldPreset) -> Result<(), CliError> {

@@ -92,3 +92,125 @@ async fn stored_escape_sequences_are_not_printed_raw() {
         assert!(!run.stdout.contains(RAW), "{:?}", run.stdout);
     }
 }
+
+/// The field `key` of items, as stored.
+async fn item_field(service: &Service, key: &str) -> FieldDraft {
+    let key = FieldKey::parse(key).unwrap();
+    let definition = service.get_field(EntityType::Item, &key).await.unwrap();
+    definition.field
+}
+
+const ADD_WEIGHT: &[&str] = &[
+    "field",
+    "add",
+    "item",
+    "weight",
+    "--name",
+    "Weight",
+    "--field-type",
+    "integer",
+    "--unit",
+    "g",
+    "--default-value",
+    "-5",
+    "--sort-order",
+    "-1",
+];
+
+#[tokio::test]
+async fn a_default_is_read_as_the_fields_type() {
+    let (pinv, service, _dir) = inventory().await;
+
+    json_of(&pinv, ADD_WEIGHT).await;
+    json_of(
+        &pinv,
+        &[
+            "field",
+            "add",
+            "item",
+            "ports",
+            "--name",
+            "Ports",
+            "--field-type",
+            "choice",
+            "--choice",
+            "usb",
+            "--choice",
+            "hdmi",
+            "--multi-choice",
+            "true",
+            "--default-value",
+            "hdmi",
+            "--default-value",
+            "usb",
+        ],
+    )
+    .await;
+
+    let weight = item_field(&service, "weight").await;
+    assert_eq!(
+        (weight.default_value, weight.sort_order),
+        (Some(json!(-5)), -1)
+    );
+    let ports = item_field(&service, "ports").await;
+    assert_eq!(ports.default_value, Some(json!(["hdmi", "usb"])));
+}
+
+#[tokio::test]
+async fn a_field_that_cannot_be_written_is_refused() {
+    let (pinv, service, _dir) = inventory().await;
+    define(&service, EntityType::Item, "note", FieldType::Text).await;
+
+    for (command, exit) in [
+        (&["list", "--dry-run"][..], 2),
+        (
+            &["add", "item", "No", "--name", "x", "--field-type", "text"],
+            2,
+        ),
+        (
+            &["add", "item", "n", "--name", "x", "--field-type", "word"],
+            2,
+        ),
+        (
+            &[
+                "add",
+                "item",
+                "n",
+                "--name",
+                "x",
+                "--field-type",
+                "choice",
+                "--dry-run",
+            ],
+            2,
+        ),
+        (
+            &[
+                "add",
+                "item",
+                "n",
+                "--name",
+                "x",
+                "--field-type",
+                "text",
+                "--default-value",
+                "a",
+                "--default-value",
+                "b",
+            ],
+            2,
+        ),
+    ] {
+        let run = pinv.run(&[&["field"], command].concat()).await;
+
+        assert_eq!(run.code, Some(exit), "{command:?}: {}", run.stderr);
+    }
+    assert_eq!(
+        json_of(&pinv, &["field", "list"])
+            .await
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
