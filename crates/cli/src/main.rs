@@ -51,7 +51,7 @@ enum Command {
     /// List, find, show and change items
     #[command(subcommand)]
     Item(ItemCommand),
-    /// List, show and add locations
+    /// List, show and change locations
     #[command(subcommand)]
     Location(LocationCommand),
     /// List, add and delete tags
@@ -78,7 +78,9 @@ impl Command {
                 | ItemCommand::Adjust { .. }
                 | ItemCommand::Delete { .. },
             )
-            | Self::Location(LocationCommand::Add(_))
+            | Self::Location(
+                LocationCommand::Add(_) | LocationCommand::Edit(_) | LocationCommand::Move { .. },
+            )
             | Self::Tag(TagCommand::Add { .. } | TagCommand::Delete { .. }) => true,
         }
     }

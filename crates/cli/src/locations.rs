@@ -1,6 +1,6 @@
 use clap::{Args, Subcommand};
 use prince_inventory_core::{
-    EntityType, Location, LocationDraft, LocationId, LocationNode, check_extra_size,
+    EntityType, Location, LocationDraft, LocationId, LocationNode, LocationPatch, check_extra_size,
     validate_description, validate_name,
 };
 
@@ -23,6 +23,26 @@ pub enum LocationCommand {
     Get { id: i64 },
     /// Add a location
     Add(AddArgs),
+    /// Change a location
+    Edit(EditArgs),
+    /// Move a location into another, or to the top level
+    Move {
+        id: i64,
+        #[command(flatten)]
+        destination: Destination,
+    },
+}
+
+#[derive(Debug, Args)]
+#[group(required = true, multiple = false)]
+pub struct Destination {
+    /// The location to move it into
+    #[arg(long)]
+    to: Option<i64>,
+
+    /// Move it out of the location it is in
+    #[arg(long)]
+    top_level: bool,
 }
 
 #[derive(Debug, Args)]
@@ -42,6 +62,25 @@ pub struct AddArgs {
     set: Vec<String>,
 }
 
+#[derive(Debug, Args)]
+pub struct EditArgs {
+    id: i64,
+
+    #[arg(long)]
+    name: Option<String>,
+
+    #[arg(long)]
+    description: Option<String>,
+
+    /// A custom field's new value; once for each choice of a field that takes several
+    #[arg(long, value_name = "KEY=VALUE")]
+    set: Vec<String>,
+
+    /// A custom field to remove the value of
+    #[arg(long, value_name = "KEY")]
+    unset: Vec<String>,
+}
+
 pub async fn run(context: &Context, command: LocationCommand) -> Result<(), CliError> {
     match command {
         LocationCommand::List { page } => {
@@ -57,6 +96,11 @@ pub async fn run(context: &Context, command: LocationCommand) -> Result<(), CliE
             context.answer(&location, &details(&location))
         }
         LocationCommand::Add(args) => add(context, args).await,
+        LocationCommand::Edit(args) => edit(context, args).await,
+        // Without `--to`, the group leaves only `--top-level`.
+        LocationCommand::Move { id, destination } => {
+            move_to(context, LocationId(id), destination.to.map(LocationId)).await
+        }
     }
 }
 
@@ -80,6 +124,61 @@ async fn add(context: &Context, args: AddArgs) -> Result<(), CliError> {
     }
     let location = context.client.create_location(&draft).await?;
     context.answer(&location, &details(&location))
+}
+
+async fn edit(context: &Context, args: EditArgs) -> Result<(), CliError> {
+    if let Some(name) = &args.name {
+        validate_name(name)?;
+    }
+    if let Some(description) = &args.description {
+        validate_description(description)?;
+    }
+    let entity = EntityType::Location;
+    let extra = extra::patch(&context.client, entity, &args.set, &args.unset).await?;
+    let patch = LocationPatch {
+        name: args.name,
+        parent_id: None,
+        description: args.description,
+        extra: (!extra.is_empty()).then_some(extra),
+    };
+    if patch.is_empty() {
+        return Err(CliError::validation("nothing to change"));
+    }
+
+    let id = LocationId(args.id);
+    if context.dry_run {
+        let location = context.client.get_location(id).await?;
+        if patch.extra.is_some() {
+            check_extra_size(&patch.apply(&location).extra)?;
+        }
+        return context.print_plan(&[planned_patch(id, &patch)]);
+    }
+    let location = context.client.patch_location(id, &patch).await?;
+    context.answer(&location, &details(&location))
+}
+
+async fn move_to(
+    context: &Context,
+    id: LocationId,
+    parent: Option<LocationId>,
+) -> Result<(), CliError> {
+    let patch = LocationPatch {
+        parent_id: Some(parent),
+        ..LocationPatch::default()
+    };
+    if context.dry_run {
+        context.client.get_location(id).await?;
+        if let Some(parent) = parent {
+            context.client.get_location(parent).await?;
+        }
+        return context.print_plan(&[planned_patch(id, &patch)]);
+    }
+    let location = context.client.patch_location(id, &patch).await?;
+    context.answer(&location, &details(&location))
+}
+
+fn planned_patch(id: LocationId, patch: &LocationPatch) -> PlannedWrite {
+    PlannedWrite::new("PATCH", format_args!("locations/{}", id.0)).with_body(patch)
 }
 
 /// The location on one line, for lists.

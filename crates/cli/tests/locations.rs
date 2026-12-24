@@ -4,7 +4,7 @@ mod common;
 
 use cli::{Pinv, json_of};
 use common::{define, serve};
-use prince_inventory_core::{EntityType, FieldType, LocationDraft, LocationId};
+use prince_inventory_core::{EntityType, FieldType, LocationDraft, LocationId, MAX_EXTRA_BYTES};
 use prince_inventory_server::service::Service;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -133,4 +133,87 @@ async fn stored_escape_sequences_are_not_printed_raw() {
             assert!(!run.stdout.contains(RAW), "{command:?}: {:?}", run.stdout);
         }
     }
+}
+
+#[tokio::test]
+async fn an_edit_changes_only_what_it_names() {
+    let (pinv, _service, _dir) = inventory().await;
+    let added = json_of(
+        &pinv,
+        &["location", "add", "--name", "Box", "--set", "room=G1"],
+    )
+    .await;
+
+    let renamed = json_of(&pinv, &["location", "edit", "1", "--name", "Crate"]).await;
+    let cleared = json_of(&pinv, &["location", "edit", "1", "--unset", "room"]).await;
+
+    assert_eq!(
+        (&renamed["name"], &renamed["extra"]),
+        (&json!("Crate"), &added["extra"])
+    );
+    assert_eq!(
+        (&cleared["name"], &cleared["extra"]),
+        (&json!("Crate"), &json!({}))
+    );
+}
+
+#[tokio::test]
+async fn an_edit_or_move_that_cannot_be_made_is_refused() {
+    let (pinv, service, _dir) = inventory().await;
+    place(&service, "Box", None).await;
+
+    for (command, exit) in [
+        (&["edit", "1"][..], 2),
+        (&["edit", "1", "--name", " "], 2),
+        (&["edit", "2", "--name", "Crate", "--dry-run"], 3),
+        (&["move", "1"], 2),
+        (&["move", "1", "--to", "1", "--top-level"], 2),
+        (&["move", "2", "--top-level", "--dry-run"], 3),
+        (&["move", "1", "--to", "9", "--dry-run"], 3),
+    ] {
+        let run = pinv.run(&[&["location"], command].concat()).await;
+
+        assert_eq!(run.code, Some(exit), "{command:?}: {}", run.stderr);
+    }
+}
+
+#[tokio::test]
+async fn fields_that_are_too_large_together_are_refused() {
+    let (pinv, service, _dir) = inventory().await;
+    place(&service, "Box", None).await;
+    let value = "x".repeat(4000);
+    let mut set = Vec::new();
+    for number in 0..=MAX_EXTRA_BYTES / value.len() {
+        let key = format!("text{number}");
+        define(&service, EntityType::Location, &key, FieldType::Text).await;
+        set.extend(["--set".to_owned(), format!("{key}={value}")]);
+    }
+    let set: Vec<&str> = set.iter().map(String::as_str).collect();
+
+    for command in [
+        &["location", "add", "--name", "Crate"][..],
+        &["location", "edit", "1"],
+    ] {
+        let run = pinv.run(&[command, &set, &["--dry-run"]].concat()).await;
+
+        assert_eq!(run.code, Some(2), "{command:?}");
+        assert!(
+            run.stderr.contains("exceeds maximum size"),
+            "{}",
+            run.stderr
+        );
+    }
+}
+
+#[tokio::test]
+async fn moving_to_the_top_level_clears_the_parent() {
+    let (pinv, service, _dir) = inventory().await;
+    let house = place(&service, "House", None).await;
+    place(&service, "Box", Some(house)).await;
+
+    let out = json_of(&pinv, &["location", "move", "2", "--top-level"]).await;
+    let back = json_of(&pinv, &["location", "move", "2", "--to", "1"]).await;
+
+    assert_eq!(out["parent_id"], Value::Null);
+    assert_eq!(back["parent_id"], 1);
 }
