@@ -1,14 +1,54 @@
-use prince_inventory_core::{FieldDefinition, FieldType, ValidationError, check_extra_patch};
+use prince_inventory_client::InventoryClient;
+use prince_inventory_core::{
+    EntityType, FieldDefinition, FieldType, ValidationError, check_extra_patch,
+};
 use serde_json::{Map, Value};
 
 use crate::error::CliError;
+use crate::output::escape_line;
+
+/// The merge patch of `extra` that `set` and `unset` ask for on a record of this type, as
+/// [`values`] reads it. The fields are only asked for when one is named.
+pub async fn patch(
+    client: &InventoryClient,
+    entity: EntityType,
+    set: &[String],
+    unset: &[String],
+) -> Result<Map<String, Value>, CliError> {
+    if set.is_empty() && unset.is_empty() {
+        return Ok(Map::new());
+    }
+    let definitions = client.list_fields(entity).await?;
+    values(&definitions, set, unset)
+}
+
+/// A record's custom field values under a line that says so, starting with a break; nothing without
+/// any.
+pub fn lines(extra: &Map<String, Value>) -> String {
+    let mut text = String::new();
+    if !extra.is_empty() {
+        text.push_str("\nfields:");
+    }
+    for (key, value) in extra {
+        let value = match value {
+            Value::String(string) => string.clone(),
+            other => other.to_string(),
+        };
+        text.push_str(&format!(
+            "\n  {}: {}",
+            escape_line(key),
+            escape_line(&value)
+        ));
+    }
+    text
+}
 
 /// The merge patch of `extra` that `--set key=value` and `--unset key` ask for, each value read as
 /// its field's type and `null` for a removed one.
 ///
 /// Fails with `validation` for a field not among `definitions`, a value the field does not take,
 /// and a key given twice. Only a field that takes several choices has `--set` once for each.
-pub fn values(
+fn values(
     definitions: &[FieldDefinition],
     set: &[String],
     unset: &[String],
@@ -73,7 +113,7 @@ fn typed(field_type: FieldType, text: &str) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use prince_inventory_core::{EntityType, FieldDraft, FieldKey};
+    use prince_inventory_core::{FieldDraft, FieldKey};
     use serde_json::json;
 
     use super::*;

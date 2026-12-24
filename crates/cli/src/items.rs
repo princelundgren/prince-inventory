@@ -7,12 +7,12 @@ use prince_inventory_core::{
     QuantityAdjustment, Tag, TagId, check_extra_size, validate_description, validate_name,
 };
 use serde::Serialize;
-use serde_json::{Map, Value, json};
+use serde_json::json;
 
 use crate::context::{Context, PlannedWrite};
 use crate::error::CliError;
 use crate::extra;
-use crate::output::{escape_block, escape_line};
+use crate::output::{description_lines, escape_line, timestamp_lines};
 use crate::paging::{PageArgs, listing};
 use crate::tags::find_tags;
 
@@ -195,7 +195,7 @@ async fn add(context: &Context, args: AddArgs) -> Result<(), CliError> {
         .into_iter()
         .map(|tag| TagChange::Add(tag.id))
         .collect();
-    draft.extra = custom_values(context, &args.set, &[]).await?;
+    draft.extra = extra::patch(&context.client, EntityType::Item, &args.set, &[]).await?;
     check_extra_size(&draft.extra)?;
 
     let write = PlannedWrite::new("POST", "items").with_body(&draft);
@@ -232,7 +232,7 @@ async fn edit(context: &Context, args: EditArgs) -> Result<(), CliError> {
         .map(|tag| TagChange::Add(tag.id))
         .chain(removed.into_iter().map(|tag| TagChange::Remove(tag.id)))
         .collect();
-    let extra = custom_values(context, &args.set, &args.unset).await?;
+    let extra = extra::patch(&context.client, EntityType::Item, &args.set, &args.unset).await?;
     let patch = ItemPatch {
         name: args.name,
         description: args.description,
@@ -319,19 +319,6 @@ async fn delete(context: &Context, id: ItemId) -> Result<(), CliError> {
 
 fn planned_patch(id: ItemId, patch: &ItemPatch) -> PlannedWrite {
     PlannedWrite::new("PATCH", format_args!("items/{}", id.0)).with_body(patch)
-}
-
-/// The values of the item fields that `set` and `unset` name, as a merge patch of `extra`.
-async fn custom_values(
-    context: &Context,
-    set: &[String],
-    unset: &[String],
-) -> Result<Map<String, Value>, CliError> {
-    if set.is_empty() && unset.is_empty() {
-        return Ok(Map::new());
-    }
-    let definitions = context.client.list_fields(EntityType::Item).await?;
-    extra::values(&definitions, set, unset)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -434,34 +421,12 @@ fn placed(item: &Item) -> String {
 /// The item with everything stored about it and these tags, the description last.
 fn details(item: &Item, tags: &[Tag]) -> String {
     let mut text = placed(item);
-    text.push_str(&format!(
-        "\ncreated: {}\nupdated: {}",
-        escape_line(&item.created_at),
-        escape_line(&item.updated_at)
-    ));
-    if !item.extra.is_empty() {
-        text.push_str("\nfields:");
-    }
-    for (key, value) in &item.extra {
-        let value = match value {
-            Value::String(string) => string.clone(),
-            other => other.to_string(),
-        };
-        text.push_str(&format!(
-            "\n  {}: {}",
-            escape_line(key),
-            escape_line(&value)
-        ));
-    }
+    text.push_str(&timestamp_lines(&item.created_at, &item.updated_at));
+    text.push_str(&extra::lines(&item.extra));
     if !tags.is_empty() {
         let names: Vec<String> = tags.iter().map(|tag| escape_line(&tag.name)).collect();
         text.push_str(&format!("\ntags: {}", names.join(", ")));
     }
-    if !item.description.is_empty() {
-        text.push_str(&format!(
-            "\ndescription:\n{}",
-            escape_block(&item.description)
-        ));
-    }
+    text.push_str(&description_lines(&item.description));
     text
 }

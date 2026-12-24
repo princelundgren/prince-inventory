@@ -3,6 +3,7 @@ mod context;
 mod error;
 mod extra;
 mod items;
+mod locations;
 mod output;
 mod paging;
 mod tags;
@@ -16,6 +17,7 @@ use crate::connection::ConnectionOptions;
 use crate::context::Context;
 use crate::error::CliError;
 use crate::items::ItemCommand;
+use crate::locations::LocationCommand;
 use crate::output::Format;
 use crate::tags::TagCommand;
 
@@ -49,6 +51,9 @@ enum Command {
     /// List, find, show and change items
     #[command(subcommand)]
     Item(ItemCommand),
+    /// List, show and change locations
+    #[command(subcommand)]
+    Location(LocationCommand),
     /// List, add and delete tags
     #[command(subcommand)]
     Tag(TagCommand),
@@ -62,6 +67,9 @@ impl Command {
             | Self::Item(
                 ItemCommand::List { .. } | ItemCommand::Get { .. } | ItemCommand::Search { .. },
             )
+            | Self::Location(
+                LocationCommand::List { .. } | LocationCommand::Tree | LocationCommand::Get { .. },
+            )
             | Self::Tag(TagCommand::List { .. }) => false,
             Self::Item(
                 ItemCommand::Add(_)
@@ -69,6 +77,12 @@ impl Command {
                 | ItemCommand::Move { .. }
                 | ItemCommand::Adjust { .. }
                 | ItemCommand::Delete { .. },
+            )
+            | Self::Location(
+                LocationCommand::Add(_)
+                | LocationCommand::Edit(_)
+                | LocationCommand::Move { .. }
+                | LocationCommand::Delete { .. },
             )
             | Self::Tag(TagCommand::Add { .. } | TagCommand::Delete { .. }) => true,
         }
@@ -105,6 +119,10 @@ async fn run(cli: Cli, format: Format) -> Result<ExitCode, CliError> {
         Command::Status => status(&context).await,
         Command::Item(command) => {
             items::run(&context, command).await?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Location(command) => {
+            locations::run(&context, command).await?;
             Ok(ExitCode::SUCCESS)
         }
         Command::Tag(command) => {

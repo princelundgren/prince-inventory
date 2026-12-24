@@ -46,6 +46,24 @@ pub fn escape_block(text: &str) -> String {
     lines.join("\n")
 }
 
+/// When a record was created and last changed, each on a line that starts with a break.
+pub fn timestamp_lines(created_at: &str, updated_at: &str) -> String {
+    format!(
+        "\ncreated: {}\nupdated: {}",
+        escape_line(created_at),
+        escape_line(updated_at)
+    )
+}
+
+/// A record's description under a line that says so, starting with a break; nothing for an empty
+/// one.
+pub fn description_lines(description: &str) -> String {
+    if description.is_empty() {
+        return String::new();
+    }
+    format!("\ndescription:\n{}", escape_block(description))
+}
+
 /// `value` as pretty-printed JSON, every steering character written as `\uXXXX`.
 ///
 /// # Panics
