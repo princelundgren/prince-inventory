@@ -69,12 +69,19 @@ impl FieldType {
     pub fn read_value(self, text: &str) -> Value {
         let read = match self {
             Self::Integer => text.parse::<i64>().ok().map(Value::from),
-            // `from_f64` is `None` for infinity and NaN.
+            // A whole number first, as an `f64` rounds a large one. `from_f64` is `None` for
+            // infinity and NaN.
             Self::Float => text
-                .parse()
+                .parse::<i64>()
+                .map(Value::from)
+                .or_else(|_| text.parse::<u64>().map(Value::from))
                 .ok()
-                .and_then(serde_json::Number::from_f64)
-                .map(Value::Number),
+                .or_else(|| {
+                    text.parse()
+                        .ok()
+                        .and_then(serde_json::Number::from_f64)
+                        .map(Value::Number)
+                }),
             Self::Boolean => text.parse::<bool>().ok().map(Value::Bool),
             Self::Text | Self::Date | Self::Url | Self::Choice => None,
         };
@@ -436,6 +443,19 @@ mod tests {
                 ),
                 "{value}"
             );
+        }
+    }
+
+    #[test]
+    fn a_float_field_reads_a_large_whole_number_exactly() {
+        for (text, value) in [
+            ("9007199254740993", json!(9_007_199_254_740_993_i64)),
+            ("-9007199254740993", json!(-9_007_199_254_740_993_i64)),
+            ("18446744073709551615", json!(u64::MAX)),
+            ("2.5", json!(2.5)),
+            ("1e3", json!(1000.0)),
+        ] {
+            assert_eq!(FieldType::Float.read_value(text), value, "{text}");
         }
     }
 
