@@ -385,6 +385,29 @@ async fn sending(content: impl Fn() -> &'static str + Clone + Send + Sync + 'sta
 }
 
 #[tokio::test]
+async fn a_file_that_differs_from_its_record_is_not_saved() {
+    let folder = folder(&[]);
+    let file = path(&folder, "a.txt");
+
+    let whole = Pinv::new(&sending(|| "four").await);
+    let run = whole.run(&["attach", "get", "1", "--output", "-"]).await;
+    assert_eq!((run.code, run.stdout.as_str()), (Some(0), "four"));
+
+    let cut = Pinv::new(&sending(|| "fou").await);
+    for output in ["-", &file] {
+        let run = cut.run(&["attach", "get", "1", "--output", output]).await;
+
+        assert_eq!((run.code, run.stdout.as_str()), (Some(1), ""), "{output}");
+        assert!(
+            run.stderr.contains("damaged or incomplete"),
+            "{}",
+            run.stderr
+        );
+    }
+    assert!(!fs::exists(&file).unwrap());
+}
+
+#[tokio::test]
 async fn a_file_made_during_the_download_is_kept() {
     let folder = folder(&[]);
     let file = path(&folder, "a.txt");

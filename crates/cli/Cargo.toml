@@ -16,6 +16,7 @@ prince-inventory-client.workspace = true
 prince-inventory-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 tokio.workspace = true
 toml.workspace = true
 url.workspace = true
@@ -24,7 +25,6 @@ url.workspace = true
 axum.workspace = true
 prince-inventory-server.workspace = true
 reqwest.workspace = true
-sha2.workspace = true
 sqlx.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["io-util", "process"] }

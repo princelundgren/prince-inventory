@@ -10,6 +10,7 @@ use prince_inventory_core::{
 };
 use serde::Serialize;
 use serde_json::json;
+use sha2::{Digest as _, Sha256};
 use url::form_urlencoded;
 
 use crate::context::{Context, PlannedWrite};
@@ -132,16 +133,22 @@ pub fn is_standard_output(output: &Path) -> bool {
 }
 
 async fn get(context: &Context, id: AttachmentId, output: &Path) -> Result<(), CliError> {
-    if is_standard_output(output) {
-        let content = context.client.download_attachment(id).await?;
-        return output::write_bytes(&content);
-    }
+    let to_standard_output = is_standard_output(output);
     // A dangling link counts as taken too.
-    if output.symlink_metadata().is_ok() {
+    if !to_standard_output && output.symlink_metadata().is_ok() {
         return Err(cannot_save(output, "there is something there already"));
     }
     let attachment = context.client.get_attachment(id).await?;
     let content = context.client.download_attachment(id).await?;
+    if sha256(&content) != attachment.sha256.as_str() {
+        return Err(CliError::unexpected_answer(format!(
+            "the file of attachment #{} arrived damaged or incomplete: its SHA-256 differs from the record",
+            id.0
+        )));
+    }
+    if to_standard_output {
+        return output::write_bytes(&content);
+    }
     save(output, &content)?;
     let text = format!(
         "saved {} to {}",
@@ -149,6 +156,11 @@ async fn get(context: &Context, id: AttachmentId, output: &Path) -> Result<(), C
         escape_line(&output.display().to_string())
     );
     context.answer(&attachment, &text)
+}
+
+fn sha256(content: &[u8]) -> String {
+    let digest = Sha256::digest(content);
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// Writes `content` to a new file at `path`, never to an existing one, and leaves no file behind
