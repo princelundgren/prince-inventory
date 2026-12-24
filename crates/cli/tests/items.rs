@@ -2,12 +2,15 @@ mod cli;
 #[path = "../../server/tests/common/mod.rs"]
 mod common;
 
+#[cfg(target_os = "linux")]
+use std::process::Stdio;
+
 use axum::http::StatusCode;
 use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
 use cli::Pinv;
 use common::{define, http, serve};
-use prince_inventory_core::{EntityType, FieldType, ItemDraft, MAX_EXTRA_BYTES};
+use prince_inventory_core::{EntityType, FieldType, ItemDraft, LocationDraft, MAX_EXTRA_BYTES};
 use prince_inventory_server::service::Service;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -248,9 +251,13 @@ async fn the_planned_requests_are_the_ones_sent() {
     service.create_tag("tools").await.unwrap();
     let root = base.strip_suffix("/api/v1").unwrap();
     let planned = Pinv::new(root);
-    let (real, _service, _real_dir) = inventory().await;
+    let (real, real_service, _real_dir) = inventory().await;
+    for service in [&service, &real_service] {
+        let shelf = LocationDraft::new("Shelf");
+        service.create_location(&shelf).await.unwrap();
+    }
 
-    let edits: [&[&str]; 3] = [
+    let writes: [&[&str]; 5] = [
         ADD,
         &[
             "item",
@@ -278,13 +285,24 @@ async fn the_planned_requests_are_the_ones_sent() {
             "tools",
             "--unarchive",
         ],
+        &["item", "move", "1", "--to", "1"],
+        &["item", "adjust", "1", "-2"],
     ];
-    for command in edits {
+    for command in writes {
         let plan = json_of(&planned, &[command, &["--dry-run"]].concat()).await;
         send_plan(root, &plan).await;
         json_of(&real, command).await;
 
         assert_eq!(stored(&planned).await, stored(&real).await, "{command:?}");
+    }
+    let delete = ["item", "delete", "1"];
+    let plan = json_of(&planned, &[&delete[..], &["--dry-run"]].concat()).await;
+    send_plan(root, &plan).await;
+    let deleted = json_of(&real, &[&delete[..], &["--yes"]].concat()).await;
+
+    assert_eq!(deleted, json!({"deleted": 1}));
+    for pinv in [&planned, &real] {
+        assert_eq!(json_of(pinv, &["item", "list"]).await["total"], 0);
     }
 }
 
@@ -381,4 +399,93 @@ async fn fields_that_are_too_large_together_are_refused() {
             run.stderr
         );
     }
+}
+
+#[tokio::test]
+async fn a_negative_adjustment_is_read_as_a_number() {
+    let (pinv, _service, _dir) = inventory().await;
+    json_of(
+        &pinv,
+        &["item", "add", "--name", "Screw", "--quantity", "5"],
+    )
+    .await;
+
+    let adjusted = json_of(&pinv, &["item", "adjust", "1", "-2"]).await;
+
+    assert_eq!(adjusted["quantity"], 3);
+    for out_of_range in ["-4", "9223372036854775807"] {
+        let run = pinv
+            .run(&["item", "adjust", "1", out_of_range, "--dry-run"])
+            .await;
+        assert_eq!(run.code, Some(2), "{out_of_range}: {}", run.stderr);
+    }
+}
+
+/// Linux only, as `/dev/full`, which refuses what is written to it, is.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_write_is_reported_when_its_answer_cannot_be_printed() {
+    let (pinv, _service, _dir) = inventory().await;
+    json_of(&pinv, &["item", "add", "--name", "Drill"]).await;
+
+    for (command, method) in [
+        (&["item", "adjust", "1", "2"][..], "POST"),
+        (&["item", "move", "1", "--nowhere"], "PATCH"),
+        (&["item", "delete", "1", "--yes"], "DELETE"),
+    ] {
+        let full = std::fs::File::options()
+            .write(true)
+            .open("/dev/full")
+            .unwrap();
+        let mut run = pinv.command(&[command, &["--json"]].concat());
+        // `output` would replace the standard output set here with a pipe.
+        let child = run.stdout(full).stderr(Stdio::piped()).spawn().unwrap();
+        let output = child.wait_with_output().await.unwrap();
+
+        assert_eq!(output.status.code(), Some(1), "{command:?}");
+        let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert_eq!((&error["code"], &error["id"]), (&json!("io"), &json!(1)));
+        assert_eq!(error["done"][0]["method"], method);
+    }
+}
+
+#[tokio::test]
+async fn moving_an_item_out_clears_its_location() {
+    let (pinv, service, _dir) = inventory().await;
+    let shelf = LocationDraft::new("Shelf");
+    service.create_location(&shelf).await.unwrap();
+    json_of(
+        &pinv,
+        &["item", "add", "--name", "Drill", "--location-id", "1"],
+    )
+    .await;
+
+    let neither = pinv.run(&["item", "move", "1"]).await;
+    let nowhere_to_go = pinv
+        .run(&["item", "move", "1", "--to", "9", "--dry-run"])
+        .await;
+    let there = pinv.run(&["item", "move", "1", "--to", "1"]).await;
+    let moved = json_of(&pinv, &["item", "move", "1", "--nowhere"]).await;
+
+    assert_eq!((neither.code, nowhere_to_go.code), (Some(2), Some(3)));
+    assert_eq!(there.stdout, "#1 Drill (quantity 1)\nlocation: #1\n");
+    assert_eq!(moved["location_id"], Value::Null);
+}
+
+#[tokio::test]
+async fn an_item_is_only_deleted_when_agreed_to() {
+    let (pinv, _service, _dir) = inventory().await;
+    json_of(&pinv, &["item", "add", "--name", "Drill"]).await;
+
+    let refused = pinv.run(&["item", "delete", "1"]).await;
+    let planned = pinv.run(&["item", "delete", "1", "--dry-run"]).await;
+    let unknown = pinv.run(&["item", "delete", "2", "--dry-run"]).await;
+
+    assert_eq!(refused.code, Some(2));
+    assert_eq!(
+        planned.stdout,
+        "dry run, nothing is sent:\nDELETE /api/v1/items/1\n"
+    );
+    assert_eq!(unknown.code, Some(3));
+    assert_eq!(json_of(&pinv, &["item", "list"]).await["total"], 1);
 }

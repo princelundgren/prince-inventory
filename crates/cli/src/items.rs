@@ -3,11 +3,11 @@ use std::fmt;
 use clap::{Args, Subcommand, ValueEnum};
 use prince_inventory_client::{ClientError, InventoryClient};
 use prince_inventory_core::{
-    ArchivedFilter, EntityType, Item, ItemDraft, ItemId, ItemPatch, LocationId, Quantity, Tag,
-    TagId, check_extra_size, validate_description, validate_name,
+    ArchivedFilter, EntityType, Item, ItemDraft, ItemId, ItemPatch, LocationId, Quantity,
+    QuantityAdjustment, Tag, TagId, check_extra_size, validate_description, validate_name,
 };
 use serde::Serialize;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::context::{Context, PlannedWrite};
 use crate::error::CliError;
@@ -41,6 +41,32 @@ pub enum ItemCommand {
     Add(AddArgs),
     /// Change an item and its tags
     Edit(EditArgs),
+    /// Move an item to a location, or out of one
+    Move {
+        id: i64,
+        #[command(flatten)]
+        destination: Destination,
+    },
+    /// Add to the quantity, or with a negative number take from it
+    Adjust {
+        id: i64,
+        #[arg(allow_negative_numbers = true)]
+        delta: i64,
+    },
+    /// Delete an item and its attachments
+    Delete { id: i64 },
+}
+
+#[derive(Debug, Args)]
+#[group(required = true, multiple = false)]
+pub struct Destination {
+    /// The location to move the item to
+    #[arg(long)]
+    to: Option<i64>,
+
+    /// Take the item out of its location
+    #[arg(long)]
+    nowhere: bool,
 }
 
 #[derive(Debug, Args)]
@@ -144,6 +170,12 @@ pub async fn run(context: &Context, command: ItemCommand) -> Result<(), CliError
         }
         ItemCommand::Add(args) => add(context, args).await,
         ItemCommand::Edit(args) => edit(context, args).await,
+        // Without `--to`, the group leaves only `--nowhere`.
+        ItemCommand::Move { id, destination } => {
+            move_to(context, ItemId(id), destination.to.map(LocationId)).await
+        }
+        ItemCommand::Adjust { id, delta } => adjust(context, ItemId(id), delta).await,
+        ItemCommand::Delete { id } => delete(context, ItemId(id)).await,
     }
 }
 
@@ -229,6 +261,60 @@ async fn edit(context: &Context, args: EditArgs) -> Result<(), CliError> {
         None => None,
     };
     finish(context, id, patched, write.into_iter().collect(), &changes).await
+}
+
+async fn move_to(
+    context: &Context,
+    id: ItemId,
+    location: Option<LocationId>,
+) -> Result<(), CliError> {
+    let patch = ItemPatch {
+        location_id: Some(location),
+        ..ItemPatch::default()
+    };
+    let write = planned_patch(id, &patch);
+    if context.dry_run {
+        context.client.get_item(id).await?;
+        if let Some(location) = location {
+            context.client.get_location(location).await?;
+        }
+        return context.print_plan(&[write]);
+    }
+    let item = context.client.patch_item(id, &patch).await?;
+    let shown = context.answer(&item, &placed(&item));
+    shown.map_err(|error| error.after(id.0, vec![write]))
+}
+
+async fn adjust(context: &Context, id: ItemId, delta: i64) -> Result<(), CliError> {
+    let write = PlannedWrite::new("POST", format_args!("items/{}/adjust", id.0))
+        .with_body(&QuantityAdjustment { delta });
+    if context.dry_run {
+        let item = context.client.get_item(id).await?;
+        let quantity = item.quantity.get().checked_add(delta);
+        Quantity::new(quantity.ok_or_else(|| CliError::validation("the result is too large"))?)?;
+        return context.print_plan(&[write]);
+    }
+    let item = context.client.adjust_quantity(id, delta).await?;
+    let shown = context.answer(&item, &placed(&item));
+    shown.map_err(|error| error.after(id.0, vec![write]))
+}
+
+async fn delete(context: &Context, id: ItemId) -> Result<(), CliError> {
+    let item = context.client.get_item(id).await?;
+    let write = PlannedWrite::new("DELETE", format_args!("items/{}", id.0));
+    if context.dry_run {
+        return context.print_plan(&[write]);
+    }
+    context.confirm(&format!(
+        "Delete item #{} '{}' and its attachments?",
+        id.0, item.name
+    ))?;
+    context.client.delete_item(id).await?;
+    let shown = context.answer(
+        &json!({ "deleted": id }),
+        &format!("deleted item #{}", id.0),
+    );
+    shown.map_err(|error| error.after(id.0, vec![write]))
 }
 
 fn planned_patch(id: ItemId, patch: &ItemPatch) -> PlannedWrite {
@@ -336,12 +422,18 @@ fn line(item: &Item) -> String {
     )
 }
 
-/// The item with everything stored about it and these tags, the description last.
-fn details(item: &Item, tags: &[Tag]) -> String {
+/// The item on one line, and its location on a second if it has one.
+fn placed(item: &Item) -> String {
     let mut text = line(item);
     if let Some(location) = item.location_id {
         text.push_str(&format!("\nlocation: #{}", location.0));
     }
+    text
+}
+
+/// The item with everything stored about it and these tags, the description last.
+fn details(item: &Item, tags: &[Tag]) -> String {
+    let mut text = placed(item);
     text.push_str(&format!(
         "\ncreated: {}\nupdated: {}",
         escape_line(&item.created_at),
