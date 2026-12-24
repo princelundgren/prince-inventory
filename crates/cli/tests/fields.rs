@@ -157,6 +157,77 @@ async fn a_default_is_read_as_the_fields_type() {
 }
 
 #[tokio::test]
+async fn editing_keeps_what_was_not_given() {
+    let (pinv, service, _dir) = inventory().await;
+    json_of(&pinv, ADD_WEIGHT).await;
+    let before = item_field(&service, "weight").await;
+
+    let shown = pinv
+        .run(&["field", "edit", "item", "weight", "--name", "Mass"])
+        .await;
+
+    assert_eq!(
+        shown.stdout,
+        "item weight: Mass (integer, unit g, default -5)\n"
+    );
+    let mut renamed = before;
+    renamed.name = "Mass".to_owned();
+    assert_eq!(item_field(&service, "weight").await, renamed);
+}
+
+#[tokio::test]
+async fn new_choices_replace_the_stored_ones() {
+    let (pinv, service, _dir) = inventory().await;
+    let edit = |name, choice| {
+        [
+            "field",
+            name,
+            "item",
+            "size",
+            "--choice",
+            choice,
+            "--multi-choice",
+            "true",
+        ]
+    };
+    let add = [
+        &edit("add", "small")[..],
+        &["--name", "Size", "--field-type", "choice"],
+    ]
+    .concat();
+    json_of(&pinv, &add).await;
+
+    let edited = [&edit("edit", "large")[..], &["--default-value", "large"]].concat();
+    json_of(&pinv, &edited).await;
+
+    let size = item_field(&service, "size").await;
+    assert_eq!(size.choices, ["large"]);
+    assert_eq!(size.default_value, Some(json!(["large"])));
+}
+
+#[tokio::test]
+async fn a_unit_and_a_default_can_be_cleared() {
+    let (pinv, service, _dir) = inventory().await;
+    json_of(&pinv, ADD_WEIGHT).await;
+
+    json_of(
+        &pinv,
+        &[
+            "field",
+            "edit",
+            "item",
+            "weight",
+            "--no-unit",
+            "--no-default",
+        ],
+    )
+    .await;
+
+    let cleared = item_field(&service, "weight").await;
+    assert_eq!((cleared.unit, cleared.default_value), (None, None));
+}
+
+#[tokio::test]
 async fn a_field_that_cannot_be_written_is_refused() {
     let (pinv, service, _dir) = inventory().await;
     define(&service, EntityType::Item, "note", FieldType::Text).await;
@@ -200,6 +271,10 @@ async fn a_field_that_cannot_be_written_is_refused() {
             ],
             2,
         ),
+        (&["edit", "item", "note"], 2),
+        (&["edit", "item", "note", "--unit", "g", "--no-unit"], 2),
+        (&["edit", "item", "note", "--unit", "g", "--dry-run"], 2),
+        (&["edit", "item", "missing", "--name", "x", "--dry-run"], 3),
     ] {
         let run = pinv.run(&[&["field"], command].concat()).await;
 

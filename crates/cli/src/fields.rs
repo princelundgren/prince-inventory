@@ -17,6 +17,8 @@ pub enum FieldCommand {
     },
     /// Add a custom field under a new key
     Add(AddArgs),
+    /// Change a custom field, but never its key or type
+    Edit(EditArgs),
     /// Add a ready-made set of item fields
     Preset { preset: Preset },
 }
@@ -39,7 +41,29 @@ pub struct AddArgs {
     options: FieldOptions,
 }
 
-/// The optional parts of a field.
+#[derive(Debug, Args)]
+pub struct EditArgs {
+    entity: Entity,
+
+    /// The key it was added under
+    key: String,
+
+    #[arg(long)]
+    name: Option<String>,
+
+    /// Remove the unit
+    #[arg(long, conflicts_with = "unit")]
+    no_unit: bool,
+
+    /// Remove the default value
+    #[arg(long, conflicts_with = "default_value")]
+    no_default: bool,
+
+    #[command(flatten)]
+    options: FieldOptions,
+}
+
+/// The parts of a field that `add` and `edit` both set.
 #[derive(Debug, Args)]
 pub struct FieldOptions {
     /// What a number counts
@@ -64,6 +88,19 @@ pub struct FieldOptions {
 }
 
 impl FieldOptions {
+    fn is_empty(&self) -> bool {
+        matches!(
+            self,
+            Self {
+                unit: None,
+                choices,
+                multi_choice: None,
+                default_value,
+                sort_order: None,
+            } if choices.is_empty() && default_value.is_empty()
+        )
+    }
+
     /// Changes in `draft` what the options give.
     fn apply(self, draft: &mut FieldDraft) -> Result<(), CliError> {
         if let Some(unit) = self.unit {
@@ -123,6 +160,7 @@ pub async fn run(context: &Context, command: FieldCommand) -> Result<(), CliErro
     match command {
         FieldCommand::List { entity } => list(context, entity.map(EntityType::from)).await,
         FieldCommand::Add(args) => add(context, args).await,
+        FieldCommand::Edit(args) => edit(context, args).await,
         FieldCommand::Preset { preset } => apply_preset(context, preset.into()).await,
     }
 }
@@ -150,6 +188,32 @@ async fn add(context: &Context, args: AddArgs) -> Result<(), CliError> {
         return context.print_plan(&[write]);
     }
     let field = context.client.create_field(entity, &key, &draft).await?;
+    context.answer(&field, &line(&field))
+}
+
+async fn edit(context: &Context, args: EditArgs) -> Result<(), CliError> {
+    if args.name.is_none() && !args.no_unit && !args.no_default && args.options.is_empty() {
+        return Err(CliError::validation("nothing to change"));
+    }
+    let entity = EntityType::from(args.entity);
+    let key = FieldKey::parse(&args.key)?;
+    let mut draft = context.client.get_field(entity, &key).await?.field;
+    if let Some(name) = args.name {
+        draft.name = name;
+    }
+    if args.no_unit {
+        draft.unit = None;
+    }
+    if args.no_default {
+        draft.default_value = None;
+    }
+    args.options.apply(&mut draft)?;
+    draft.validate()?;
+    if context.dry_run {
+        let write = PlannedWrite::new("PUT", field_path(entity, &key)).with_body(&draft);
+        return context.print_plan(&[write]);
+    }
+    let field = context.client.update_field(entity, &key, &draft).await?;
     context.answer(&field, &line(&field))
 }
 
