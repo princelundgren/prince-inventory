@@ -10,7 +10,9 @@ use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
 use cli::{Pinv, json_of, send_plan};
 use common::{define, serve};
-use prince_inventory_core::{EntityType, FieldType, ItemDraft, LocationDraft, MAX_EXTRA_BYTES};
+use prince_inventory_core::{
+    EntityType, FieldType, ItemDraft, LocationDraft, MAX_EXTRA_BYTES, PageRequest,
+};
 use prince_inventory_server::service::Service;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -56,6 +58,68 @@ async fn archived_items_are_listed_and_searched_only_when_asked() {
     }
     let page = json_of(&pinv, &["item", "list", "--limit", "1"]).await;
     assert_eq!((&page["total"], &page["limit"]), (&json!(1), &json!(1)));
+}
+
+#[tokio::test]
+async fn items_are_narrowed_by_location_tag_and_field() {
+    let (pinv, service, _dir) = inventory().await;
+    let room = service.create_location(&LocationDraft::new("Room")).await;
+    let mut drawer = LocationDraft::new("Drawer");
+    drawer.parent_id = Some(room.unwrap().id);
+    let drawer = service.create_location(&drawer).await.unwrap().id;
+    let mut key = ItemDraft::new("Hex key");
+    key.location_id = Some(drawer);
+    key.extra.insert("serial".to_owned(), json!("A=1"));
+    let key = service.create_item(&key).await.unwrap().id;
+    let tools = service.list_tags(PageRequest::default()).await.unwrap();
+    service.add_item_tag(key, tools.items[0].id).await.unwrap();
+    let spares = service.create_tag("spares").await.unwrap().id;
+    define(&service, EntityType::Item, "part", FieldType::Text).await;
+    let mut bolt = ItemDraft::new("Hex bolt");
+    bolt.extra.insert("part".to_owned(), json!("P1"));
+    let bolt = service.create_item(&bolt).await.unwrap().id;
+    service.add_item_tag(bolt, spares).await.unwrap();
+
+    for (filter, matches) in [
+        (&["--location", "1"][..], false),
+        (&["--location", "1", "--nested"], true),
+        (&["--location", "2", "--tag", "TOOLS"], true),
+        (&["--tag", "tools"], true),
+        (&["--tag", "tools", "--tag", "spares"], false),
+        (&["--tag", "spares", "--tag", "tools"], false),
+        (&["--field", "serial=A=1"], true),
+        (&["--field", "serial=A"], false),
+        (&["--field", "serial=A=1", "--field", "part=P1"], false),
+        (&["--field", "part=P1", "--field", "serial=A=1"], false),
+        (&["--tag", "tools", "--field", "serial=A"], false),
+    ] {
+        for command in [&["item", "list"][..], &["item", "search", "hex"]] {
+            let run = pinv.run(&[command, filter].concat()).await;
+
+            let expected = if matches {
+                "#1 Hex key (quantity 1)\n"
+            } else {
+                ""
+            };
+            assert_eq!(
+                (run.code, run.stdout.as_str()),
+                (Some(0), expected),
+                "{command:?} {filter:?}: {}",
+                run.stderr
+            );
+        }
+    }
+    for (filter, exit) in [
+        (&["--nested"][..], 2),
+        (&["--field", "serial"], 2),
+        (&["--field", "colour=red"], 2),
+        (&["--tag", "unknown"], 3),
+        (&["--location", "9"], 3),
+    ] {
+        let run = pinv.run(&[&["item", "list"], filter].concat()).await;
+
+        assert_eq!(run.code, Some(exit), "{filter:?}: {}", run.stderr);
+    }
 }
 
 #[tokio::test]
