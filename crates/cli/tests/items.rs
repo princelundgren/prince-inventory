@@ -3,11 +3,11 @@ mod cli;
 mod common;
 
 use axum::http::StatusCode;
-use axum::routing::{get, post, put};
+use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
 use cli::Pinv;
 use common::{define, http, serve};
-use prince_inventory_core::{EntityType, FieldType, ItemDraft};
+use prince_inventory_core::{EntityType, FieldType, ItemDraft, MAX_EXTRA_BYTES};
 use prince_inventory_server::service::Service;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -147,14 +147,16 @@ async fn an_item_that_cannot_be_added_whole_is_not_added() {
     assert_eq!(json_of(&pinv, &["item", "list"]).await["total"], 0);
 }
 
-/// A server that creates item 7, answers the tag write with `tag_write`, and then fails.
+/// A server that creates or changes item 7, answers the tag write with `tag_write`, and then fails.
 async fn failing_after_the_item(tag_write: StatusCode) -> String {
     let tags =
         json!({"items": [{"id": 3, "name": "tools"}], "total": 1, "limit": 200, "offset": 0});
     let item = json!({"id": 7, "name": "Drill", "description": "", "quantity": 1,
         "location_id": null, "extra": {}, "archived": false, "created_at": "", "updated_at": ""});
+    let changed = item.clone();
     let router = Router::new()
         .route("/api/v1/tags", get(async move || Json(tags)))
+        .route("/api/v1/items/7", patch(async move || Json(changed)))
         .route(
             "/api/v1/items",
             post(async move || (StatusCode::CREATED, Json(item))),
@@ -197,6 +199,21 @@ async fn a_failed_tag_reports_the_item_and_what_was_done() {
     }
 }
 
+#[tokio::test]
+async fn a_failed_tag_reports_the_edit_that_was_done() {
+    let pinv = Pinv::new(&failing_after_the_item(StatusCode::INTERNAL_SERVER_ERROR).await);
+    let edit = ["item", "edit", "7", "--name", "Saw", "--add-tag", "tools"];
+
+    let run = pinv.run(&[&edit[..], &["--json"]].concat()).await;
+
+    let error: Value = serde_json::from_str(&run.stderr).unwrap();
+    assert_eq!(error["id"], 7);
+    assert_eq!(
+        error["done"],
+        json!([{"method": "PATCH", "path": "/api/v1/items/7", "body": {"name": "Saw"}}])
+    );
+}
+
 /// Sends each planned request as it stands, `{id}` being the item the first of them creates.
 async fn send_plan(root: &str, plan: &Value) {
     let mut id = String::new();
@@ -233,11 +250,135 @@ async fn the_planned_requests_are_the_ones_sent() {
     let planned = Pinv::new(root);
     let (real, _service, _real_dir) = inventory().await;
 
-    for command in [ADD] {
+    let edits: [&[&str]; 3] = [
+        ADD,
+        &[
+            "item",
+            "edit",
+            "1",
+            "--name",
+            "Driver",
+            "--quantity",
+            "3",
+            "--unset",
+            "serial",
+            "--remove-tag",
+            "tools",
+            "--archive",
+        ],
+        &[
+            "item",
+            "edit",
+            "1",
+            "--description",
+            "",
+            "--set",
+            "serial=x",
+            "--add-tag",
+            "tools",
+            "--unarchive",
+        ],
+    ];
+    for command in edits {
         let plan = json_of(&planned, &[command, &["--dry-run"]].concat()).await;
         send_plan(root, &plan).await;
         json_of(&real, command).await;
 
         assert_eq!(stored(&planned).await, stored(&real).await, "{command:?}");
+    }
+}
+
+#[tokio::test]
+async fn editing_only_tags_leaves_updated_at_alone() {
+    let (pinv, _service, _dir) = inventory().await;
+    let added = json_of(&pinv, &["item", "add", "--name", "Drill"]).await;
+    let edit = ["item", "edit", "1", "--add-tag", "tools"];
+
+    let plan = json_of(&pinv, &[&edit[..], &["--dry-run"]].concat()).await;
+    let tagged = json_of(&pinv, &edit).await;
+
+    assert_eq!(
+        plan["requests"],
+        json!([{"method": "PUT", "path": "/api/v1/items/1/tags/1"}])
+    );
+    assert_eq!(tagged["updated_at"], added["updated_at"]);
+    assert_eq!(tagged["tags"], json!([{"id": 1, "name": "tools"}]));
+}
+
+#[tokio::test]
+async fn an_item_is_archived_and_found_again() {
+    let (pinv, _service, _dir) = inventory().await;
+    json_of(&pinv, &["item", "add", "--name", "Drill"]).await;
+
+    let archived = json_of(&pinv, &["item", "edit", "1", "--archive"]).await;
+    let listed = json_of(&pinv, &["item", "list"]).await;
+    let back = json_of(&pinv, &["item", "edit", "1", "--unarchive"]).await;
+
+    assert_eq!(
+        (&archived["archived"], &listed["total"]),
+        (&json!(true), &json!(0))
+    );
+    assert_eq!(back["archived"], false);
+}
+
+#[tokio::test]
+async fn an_empty_description_clears_it() {
+    let (pinv, _service, _dir) = inventory().await;
+    json_of(&pinv, ADD).await;
+
+    let cleared = json_of(&pinv, &["item", "edit", "1", "--description", ""]).await;
+
+    assert_eq!(
+        (&cleared["name"], &cleared["description"]),
+        (&json!("Drill"), &json!(""))
+    );
+}
+
+#[tokio::test]
+async fn an_edit_that_cannot_be_made_is_refused() {
+    let (pinv, _service, _dir) = inventory().await;
+    let added = json_of(&pinv, &["item", "add", "--name", "Drill"]).await;
+
+    for (options, exit) in [
+        (&["1"][..], 2),
+        (&["1", "--archive", "--unarchive"], 2),
+        (&["1", "--name", " "], 2),
+        (&["2", "--name", "Saw", "--dry-run"], 3),
+        (&["2", "--add-tag", "tools"], 3),
+        (&["1", "--name", "Saw", "--remove-tag", "spares"], 3),
+        (&["1", "--add-tag", "tools", "--remove-tag", "TOOLS"], 2),
+    ] {
+        let run = pinv.run(&[&["item", "edit"], options].concat()).await;
+
+        assert_eq!(run.code, Some(exit), "{options:?}: {}", run.stderr);
+    }
+    assert_eq!(json_of(&pinv, &["item", "get", "1"]).await, added);
+}
+
+#[tokio::test]
+async fn fields_that_are_too_large_together_are_refused() {
+    let (pinv, service, _dir) = inventory().await;
+    json_of(&pinv, &["item", "add", "--name", "Drill"]).await;
+    let value = "x".repeat(4000);
+    let mut set = Vec::new();
+    for number in 0..=MAX_EXTRA_BYTES / value.len() {
+        let key = format!("text{number}");
+        define(&service, EntityType::Item, &key, FieldType::Text).await;
+        set.extend(["--set".to_owned(), format!("{key}={value}")]);
+    }
+    let set: Vec<&str> = set.iter().map(String::as_str).collect();
+
+    for command in [
+        &["item", "add", "--name", "Saw"][..],
+        &["item", "edit", "1"],
+    ] {
+        let run = pinv.run(&[command, &set, &["--dry-run"]].concat()).await;
+
+        assert_eq!(run.code, Some(2), "{command:?}");
+        assert!(
+            run.stderr.contains("exceeds maximum size"),
+            "{}",
+            run.stderr
+        );
     }
 }

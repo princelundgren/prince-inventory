@@ -3,8 +3,8 @@ use std::fmt;
 use clap::{Args, Subcommand, ValueEnum};
 use prince_inventory_client::{ClientError, InventoryClient};
 use prince_inventory_core::{
-    ArchivedFilter, EntityType, Item, ItemDraft, ItemId, LocationId, Quantity, Tag, TagId,
-    check_extra_size, validate_description, validate_name,
+    ArchivedFilter, EntityType, Item, ItemDraft, ItemId, ItemPatch, LocationId, Quantity, Tag,
+    TagId, check_extra_size, validate_description, validate_name,
 };
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -39,6 +39,8 @@ pub enum ItemCommand {
     },
     /// Add an item
     Add(AddArgs),
+    /// Change an item and its tags
+    Edit(EditArgs),
 }
 
 #[derive(Debug, Args)]
@@ -64,6 +66,44 @@ pub struct AddArgs {
     /// The name of an existing tag to put on the item
     #[arg(long, value_name = "NAME")]
     tag: Vec<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct EditArgs {
+    id: i64,
+
+    #[arg(long)]
+    name: Option<String>,
+
+    #[arg(long)]
+    description: Option<String>,
+
+    #[arg(long)]
+    quantity: Option<i64>,
+
+    /// A custom field's new value; once for each choice of a field that takes several
+    #[arg(long, value_name = "KEY=VALUE")]
+    set: Vec<String>,
+
+    /// A custom field to remove the value of
+    #[arg(long, value_name = "KEY")]
+    unset: Vec<String>,
+
+    /// The name of an existing tag to put on the item
+    #[arg(long, value_name = "NAME")]
+    add_tag: Vec<String>,
+
+    /// The name of a tag to take off the item
+    #[arg(long, value_name = "NAME")]
+    remove_tag: Vec<String>,
+
+    /// Leave the item out of lists and searches
+    #[arg(long, conflicts_with = "unarchive")]
+    archive: bool,
+
+    /// Bring an archived item back
+    #[arg(long)]
+    unarchive: bool,
 }
 
 /// What `--archived` takes; without it archived items are left out.
@@ -103,6 +143,7 @@ pub async fn run(context: &Context, command: ItemCommand) -> Result<(), CliError
             context.answer(&items, &listing(&items, line))
         }
         ItemCommand::Add(args) => add(context, args).await,
+        ItemCommand::Edit(args) => edit(context, args).await,
     }
 }
 
@@ -135,7 +176,63 @@ async fn add(context: &Context, args: AddArgs) -> Result<(), CliError> {
         return context.print_plan(&plan);
     }
     let item = context.client.create_item(&draft).await?;
-    finish(context, item, vec![write], &changes).await
+    finish(context, item.id, Some(item), vec![write], &changes).await
+}
+
+async fn edit(context: &Context, args: EditArgs) -> Result<(), CliError> {
+    if let Some(name) = &args.name {
+        validate_name(name)?;
+    }
+    if let Some(description) = &args.description {
+        validate_description(description)?;
+    }
+    let quantity = args.quantity.map(Quantity::new).transpose()?;
+    let added = find_tags(&context.client, &args.add_tag).await?;
+    let removed = find_tags(&context.client, &args.remove_tag).await?;
+    if let Some(tag) = added.iter().find(|tag| removed.contains(tag)) {
+        return Err(CliError::validation(format!(
+            "the tag '{}' is given to both --add-tag and --remove-tag",
+            tag.name
+        )));
+    }
+    let changes: Vec<TagChange> = added
+        .into_iter()
+        .map(|tag| TagChange::Add(tag.id))
+        .chain(removed.into_iter().map(|tag| TagChange::Remove(tag.id)))
+        .collect();
+    let extra = custom_values(context, &args.set, &args.unset).await?;
+    let patch = ItemPatch {
+        name: args.name,
+        description: args.description,
+        quantity,
+        location_id: None,
+        extra: (!extra.is_empty()).then_some(extra),
+        archived: (args.archive || args.unarchive).then_some(args.archive),
+    };
+    if patch.is_empty() && changes.is_empty() {
+        return Err(CliError::validation("nothing to change"));
+    }
+
+    let id = ItemId(args.id);
+    let write = (!patch.is_empty()).then(|| planned_patch(id, &patch));
+    if context.dry_run {
+        let item = context.client.get_item(id).await?;
+        if patch.extra.is_some() {
+            check_extra_size(&patch.apply(&item).extra)?;
+        }
+        let mut plan: Vec<PlannedWrite> = write.into_iter().collect();
+        plan.extend(changes.iter().map(|change| change.planned(id.0)));
+        return context.print_plan(&plan);
+    }
+    let patched = match write {
+        Some(_) => Some(context.client.patch_item(id, &patch).await?),
+        None => None,
+    };
+    finish(context, id, patched, write.into_iter().collect(), &changes).await
+}
+
+fn planned_patch(id: ItemId, patch: &ItemPatch) -> PlannedWrite {
+    PlannedWrite::new("PATCH", format_args!("items/{}", id.0)).with_body(patch)
 }
 
 /// The values of the item fields that `set` and `unset` name, as a merge patch of `extra`.
@@ -154,40 +251,44 @@ async fn custom_values(
 #[derive(Debug, Clone, Copy)]
 enum TagChange {
     Add(TagId),
+    Remove(TagId),
 }
 
 impl TagChange {
     /// The write that makes the change to `item`.
     fn planned(self, item: impl fmt::Display) -> PlannedWrite {
-        match self {
-            Self::Add(tag) => PlannedWrite::new("PUT", format_args!("items/{item}/tags/{}", tag.0)),
-        }
+        let (method, tag) = match self {
+            Self::Add(tag) => ("PUT", tag),
+            Self::Remove(tag) => ("DELETE", tag),
+        };
+        PlannedWrite::new(method, format_args!("items/{item}/tags/{}", tag.0))
     }
 
     async fn send(self, client: &InventoryClient, item: ItemId) -> Result<(), ClientError> {
         match self {
             Self::Add(tag) => client.add_item_tag(item, tag).await,
+            Self::Remove(tag) => client.remove_item_tag(item, tag).await,
         }
     }
 }
 
-/// Makes the tag changes to the item just written, then prints it with its tags. A failure says
-/// what was `done` before it.
+/// Makes the tag changes to the item, then prints it with its tags. `written` is the item as the
+/// write before this answered, if there was one. A failure says what was `done` before it.
 async fn finish(
     context: &Context,
-    item: Item,
+    id: ItemId,
+    written: Option<Item>,
     mut done: Vec<PlannedWrite>,
     changes: &[TagChange],
 ) -> Result<(), CliError> {
-    let id = item.id;
     for &change in changes {
         if let Err(error) = change.send(&context.client, id).await {
             return Err(CliError::from(error).after(id.0, done));
         }
         done.push(change.planned(id.0));
     }
-    let shown = match context.client.item_tags(id).await {
-        Ok(tags) => print_tagged(context, &Tagged { item, tags }),
+    let shown = match tagged(&context.client, id, written).await {
+        Ok(tagged) => print_tagged(context, &tagged),
         Err(error) => Err(error.into()),
     };
     shown.map_err(|error| error.after(id.0, done))
@@ -202,9 +303,22 @@ struct Tagged {
 }
 
 async fn get(context: &Context, id: ItemId) -> Result<(), CliError> {
-    let item = context.client.get_item(id).await?;
-    let tags = context.client.item_tags(id).await?;
-    print_tagged(context, &Tagged { item, tags })
+    let tagged = tagged(&context.client, id, None).await?;
+    print_tagged(context, &tagged)
+}
+
+/// The item with its tags, reading the item unless it is already `known`.
+async fn tagged(
+    client: &InventoryClient,
+    id: ItemId,
+    known: Option<Item>,
+) -> Result<Tagged, ClientError> {
+    let item = match known {
+        Some(item) => item,
+        None => client.get_item(id).await?,
+    };
+    let tags = client.item_tags(id).await?;
+    Ok(Tagged { item, tags })
 }
 
 fn print_tagged(context: &Context, tagged: &Tagged) -> Result<(), CliError> {
