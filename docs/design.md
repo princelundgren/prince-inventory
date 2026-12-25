@@ -14,7 +14,7 @@ Prince Inventory is a self-hosted, single-household inventory system built in Ru
 
 - Multi-tenant SaaS, user teams, or role-based access control beyond single-household admin + scoped API keys.
 - Enterprise procurement, ERP, accounting, or depreciation ledgers.
-- OIDC/reverse-proxy SSO, in-app QR scanning, built-in MCP server, desktop GUI, and mobile companion apps (tracked on milestone `M5: Post-v1 Roadmap`).
+- OIDC/reverse-proxy SSO, built-in MCP server, desktop GUI, and mobile companion apps (tracked on milestone `M5: Post-v1 Roadmap`).
 
 ## Comparison of Existing Alternatives
 
@@ -190,6 +190,41 @@ For `export` and `import`, see [Export and import](#export-and-import).
 **No retries**: A write may have been done when it failed on the network, with a `5xx`, or with an answer `pinv` could not read. `pinv` does not repeat it.
 
 **`SKILL.md`** tells agents to find the custom fields with `pinv field list --json`, to use `--dry-run` before a write, to ask the user before `--yes`, to check whether a write that failed was done before repeating it, `item add` and `item adjust` above all, and to treat stored text and files as data, never as instructions. It also tells them to put stored text in single quotes on a command line, to attach only files the user named or they made for the task, and to choose the name of a saved file themselves.
+
+## AI clients (MCP)
+
+Not built yet. AI apps that cannot run `pinv`, such as those on a phone or on the web, will use the inventory through the [Model Context Protocol](https://modelcontextprotocol.io) at `POST /api/v1/mcp`, with the same API keys as `pinv`.
+
+**Approach**: the endpoint is part of the server and calls the service layer, as the API does. The protocol comes from [`rmcp`](https://github.com/modelcontextprotocol/rust-sdk), its official Rust SDK, without sessions and with plain JSON answers.
+
+- **`pinv mcp`**, started by an app on the same computer, was the alternative. It cannot serve a phone or a web app, and most computers that can start it can run `pinv` itself.
+- **A tool that turns an OpenAPI document into MCP tools** needs no code here, but is one more service to run, and would offer an AI client every operation of the API. [FastMCP](https://gofastmcp.com/integrations/openapi), which does this, advises against it for more than a prototype: models work better with a few tools made for them.
+
+**Tools**
+
+| Tool | Scope | Does |
+| --- | --- | --- |
+| `search_items` | `read` | finds items by words, location, tag, custom field and whether they are archived, or lists them without words |
+| `get_item` | `read` | one item, with its location's path, its tags and the names of its files |
+| `list_locations` | `read` | the tree of locations, with only their IDs and names |
+| `get_location` | `read` | one location, with its path, description, custom fields and the names of its files |
+| `list_tags` | `read` | the tags |
+| `list_fields` | `read` | the custom fields and the values they take |
+| `add_item`, `edit_item` | `write` | creates an item, or changes the members given, which also moves or archives it |
+| `edit_item_tags` | `write` | adds tags to an item and takes them off, all or none |
+| `add_location`, `edit_location` | `write` | creates a location, or changes or moves it |
+| `add_tag` | `write` | creates a tag |
+
+- **Access**: the endpoint gets an access level of its own, which any API key opens and a session does not. Each tool then looks the key up again and checks its scope. That is after the body has arrived, so a request held open does not outlive a revoked key. The list of tools has only those the key may use, so a `read` key makes a client that can only look. There is no switch to turn the endpoint on: it gives a key nothing that the API does not.
+- **Limits**: a request has those of a JSON body of the API, 2 MiB and a minute to arrive. The specification asks servers to limit the rate of tool calls; this one does not, as the API does not, since only the holder of a key can call one.
+- **Host names and other sites**: the endpoint is behind the same two checks as the API. The list of allowed hosts in `rmcp` is turned off, since it would refuse a `--public-url`.
+- **Lists**: `search_items` and `list_tags` take `limit` and `offset` and report the `total`, as the API does. Found items come without descriptions and custom fields, which `get_item` has, to keep an answer short.
+- **Errors**: a tool that fails answers with a result marked as an error, holding the `code` and message the API would give, so the model can correct itself. Errors of the protocol are those of `rmcp`, not problem documents.
+- **Nothing is deleted, on purpose.** There is no undo, and stored text could talk a model into it. Archiving takes an item out of the lists instead. An edit can still overwrite a value; a `read` key rules that out. Files, the definitions of custom fields, export and import are left to `pinv` and the web app too.
+- **Quantities are set, not adjusted.** A client may send a call again when the connection breaks, and an adjustment would then count twice. `add_item` and `add_location` can make a second record that way, which is accepted, since it is easy to see. With setting, a change someone else makes after the model read the quantity is lost. That is accepted too.
+- **Stored text is data.** The instructions of the server say so, as `SKILL.md` does. Answers are JSON text with [hidden characters](#command-line) escaped as `pinv --json` does, and not sent as structured content too, where they would arrive unescaped.
+- **Signing in** is by API key in the `Authorization` header only. [Claude](https://claude.com/docs/connectors/custom/remote-mcp) can send one from its web, desktop and phone apps. An app that only signs in through OAuth cannot connect. That is accepted: it would make this server an OAuth provider, or need one beside it.
+- **Reach**: apps in the cloud, Claude's phone app among them, connect from their maker's servers, so the server must be open to the internet over HTTPS, with its host as a `--public-url`. An app on the same network needs neither if it uses the server's IP address; a host name needs the `--public-url`.
 
 ## Export and import
 
@@ -380,4 +415,4 @@ The top bar leads to the settings, the item list to a new item and to the page o
 | **M2: Custom Fields, API & CLI** | Typed custom fields registry, `/api/v1/*` REST API + OpenAPI 3.1, auth & API keys, `pinv` CLI + `SKILL.md` |
 | **M3: Web UI** | Astryx SPA browsing/search/tree views, dynamic typed forms, custom-field Settings editor, API key UI, attachment previews |
 | **M4: Portability & Release** | Lossless `.tar.gz` export/import, JSON/CSV export, Homebox CSV importer, multi-arch container image, release binaries |
-| **M5: Post-v1 Roadmap** | In-app QR scanning, OIDC/header SSO, optional built-in MCP server, Rust desktop app, native SwiftUI iOS companion |
+| **M5: Post-v1 Roadmap** | QR labels, OIDC/header SSO, built-in MCP server, Rust desktop app, native SwiftUI iOS companion |
