@@ -1,4 +1,5 @@
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
+import { useEffect } from 'react';
 import { useBeforeUnload, useBlocker } from 'react-router';
 
 interface LeaveGuardProps {
@@ -10,6 +11,11 @@ interface LeaveGuardProps {
 /** Asks before the page is left, also when the browser tab is closed or reloaded. */
 export function LeaveGuard({ isNeeded, title, description }: LeaveGuardProps) {
   const blocker = useBlocker(isNeeded);
+  useEffect(() => {
+    if (blocker.state === 'blocked' && !isNeeded()) {
+      blocker.reset();
+    }
+  }, [blocker, isNeeded]);
   useBeforeUnload((event) => {
     if (isNeeded()) {
       event.preventDefault();
