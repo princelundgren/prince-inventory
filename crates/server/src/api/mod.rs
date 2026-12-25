@@ -5,6 +5,7 @@ mod attachments;
 mod auth;
 mod cross_site;
 mod drain;
+mod export;
 mod extract;
 mod fields;
 mod gate;
@@ -85,7 +86,8 @@ fn documented_routes() -> OpenApiRouter<Service> {
         .routes(routes!(search::search_items))
         .routes(routes!(tags::list_tags))
         .routes(routes!(tags::get_tag))
-        .routes(routes!(tags::list_item_tags));
+        .routes(routes!(tags::list_item_tags))
+        .routes(routes!(export::export));
     let write = OpenApiRouter::new()
         .routes(routes!(items::create_item))
         .routes(routes!(items::patch_item, items::delete_item))
@@ -144,6 +146,7 @@ pub(crate) fn router(service: Service, options: ServerOptions) -> Router {
         .layer(Extension(attachments::Uploads::new(
             options.max_upload_bytes,
         )))
+        .layer(Extension(export::Exports::new()))
         .layer(Extension(SignIn::new(service.clone(), options.setup_token)))
         .layer(Extension(service.clone()))
         .with_state(service)
