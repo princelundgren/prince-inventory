@@ -10,13 +10,24 @@ import { Timestamp } from '@astryxdesign/core/Timestamp';
 import { VStack } from '@astryxdesign/core/VStack';
 import { useState } from 'react';
 import { deleteAttachment } from '../api/generated/client';
-import type { Attachment } from '../api/generated/model';
+import type { Attachment, EntityType } from '../api/generated/model';
 import { useWrite } from '../api/use-write';
 import { fileKind, sizeText } from './file-kind';
 import { contentAddress } from './files-query';
+import { FileUpload } from './FileUpload';
 
-/** The files of a record: images to enlarge, PDFs to open in a new tab and others to download. */
-export function FileList({ files }: { files: Attachment[] }) {
+interface FileListProps {
+  entityType: EntityType;
+  /** The ID of the item or location that has the files. */
+  id: number;
+  files: Attachment[];
+}
+
+/**
+ * The files of a record, which can be added and deleted: images to enlarge, PDFs to open in a new
+ * tab and others to download.
+ */
+export function FileList({ entityType, id, files }: FileListProps) {
   const [shownId, setShownId] = useState<number>();
   const images = files.filter(({ mime_type }) => fileKind(mime_type) === 'image');
   const shown = images.findIndex(({ id }) => id === shownId);
@@ -56,6 +67,7 @@ export function FileList({ files }: { files: Attachment[] }) {
           ))}
         </List>
       )}
+      <FileUpload entityType={entityType} id={id} />
       <Lightbox
         isOpen={shown !== -1}
         onOpenChange={() => setShownId(undefined)}

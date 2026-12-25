@@ -79,7 +79,7 @@ function ItemDetails({ item, tags, fields, files }: ItemDetailsProps) {
           </MetadataListItem>
         ))}
       </MetadataList>
-      <FileList files={files} />
+      <FileList entityType="item" id={item.id} files={files} />
     </RecordPage>
   );
 }
