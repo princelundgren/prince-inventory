@@ -150,6 +150,7 @@ impl From<ServiceError> for ApiError {
             E::Validation(_) => (StatusCode::UNPROCESSABLE_ENTITY, "validation"),
             E::DamagedData(_) => (StatusCode::CONFLICT, "damaged_data"),
             E::InvalidArchive(_) => (StatusCode::UNPROCESSABLE_ENTITY, "invalid_archive"),
+            E::InvalidHomeboxFile(_) => (StatusCode::UNPROCESSABLE_ENTITY, "invalid_homebox_file"),
             E::ArchiveTooLarge(_) => (StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large"),
             E::InventoryNotEmpty => (StatusCode::CONFLICT, "inventory_not_empty"),
             E::CallerGone => return Self::unauthenticated(),

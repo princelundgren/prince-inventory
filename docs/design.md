@@ -191,7 +191,7 @@ The server accepts connections itself, on `hyper`, because `axum::serve` cannot 
 
 ## Export and import
 
-This section is the plan for M4. The server exports all three formats and restores an archive; the Homebox import and `pinv` follow.
+This section is the plan for M4. The server does all of it; `pinv` follows.
 
 | Request | Scope | Does |
 | --- | --- | --- |
@@ -244,17 +244,18 @@ The columns were read from the source of Homebox 0.27.1, since its documentation
 | `HB.tags` | tags, split at `;`, made when missing |
 | the ID that ends `HB.url`, or else `HB.import_ref` | the text field `homebox_ref`, made when missing |
 | purchase, warranty, serial number, manufacturer and model | the fields the presets have for them |
-| other columns, `HB.field.*` included | a field of their own |
+| Homebox's other columns, `HB.field.*` included | a field of their own |
+| columns that are not Homebox's | left out, and named in the answer |
 
 - **Older files** have `HB.labels`, `HB.purchase_time` and `HB.sold_time`, which are read as well.
-- **Fields**: a known column fills the item field with its key, and an `HB.field.*` column the first with its name. The value is read as that field's type says. A row with values in two columns for one field does not fit. `create_fields=true` makes the missing fields; without it, the answer names the columns left out. `homebox_ref` is always made, and one that is not a text field refuses the file. Known columns have a fixed type, and `HB.field.*` is text. A key is the name in lower case with `_` for what a key cannot hold, or `field` when nothing is left, and a number at the end when it is taken.
-- **No value**: a column without any value makes no field. A price of 0 and a `false` count as none, since Homebox writes them for items without one.
+- **Fields**: a known column fills the item field with its key, and an `HB.field.*` column the first with its name. The value is read as that field's type says. For a field that takes several choices, it is one of them. A row with values in two columns for one field does not fit. `create_fields=true` makes the missing fields; without it, the answer names the columns left out. `homebox_ref` is made in any case when an item has a reference, and one that is not a text field refuses the file. A field with a default gives it to the items without a value, as when an item is created. Known columns have a fixed type, and `HB.field.*` is text. A key is the name in lower case with `_` for what a key cannot hold, or `field` when nothing is left, and a number at the end when it is taken.
+- **No value**: a column makes no field when none of the added items has a value in it. In Homebox's own columns a price of 0 and a `false` count as none, since Homebox writes them for items without one. They are still stored where the field has a default, which would replace them.
 - **Formula protection**: a `'` that Homebox put before a text is taken off.
-- **Rows that are locations**: Homebox exports its locations as rows as well. They have `/location/` in `HB.url`, are read before the items, outermost first, and become locations with their descriptions. One that exists already in the same place stays as it is. Of several with the same name in the same place, the one with the lowest ID is used.
-- **A second import** skips the rows whose reference an item already has, so changes made here stay. The URL comes first, since Homebox can give an item a new `HB.import_ref` later. Rows with neither are added again.
+- **Rows that are locations**: Homebox exports its locations as rows as well. Their `HB.url` ends in `/location/` and an ID. They are read before the items, outermost first, and become locations with their descriptions. One that exists already in the same place stays as it is. Of several with the same name in the same place, the one with the lowest ID is used.
+- **A second import** skips the rows whose reference an item already has, so changes made here stay. The URL comes first, since Homebox can give an item a new `HB.import_ref` later. Rows with neither are added again. A location that was renamed or moved here is made again.
 - **Refusals**: a row that does not fit, such as one with a quantity of 1.5 or a reference used twice in the file, refuses the file, and nothing is written. The answer names the first 20 such rows by their line, and how many there are.
-- **The request**: the body must be `text/csv` and has at most 16 MiB and 10,000 rows, so that it does not hold up other writes for long. The answer counts what was added and skipped.
-- **What does not come along**: photos and other files, and the values of custom fields that are numbers or booleans, since Homebox leaves them out of the file, and the tags of locations, which have none here. An item inside another gets that one's location; deeper down, Homebox's path has the names of items in it, which become locations. A name with `/` or `;` in it is split.
+- **The request**: the body must be `text/csv` and has at most 16 MiB, 10,000 rows, 200 columns and 100,000 names of tags and locations, and a row at most 1,000 tags. The field values of all new items take at most 32 MiB, and those of all new locations as well, since a default is stored in each. So an import does not hold up other writes for long, and what it adds can be exported. The answer counts what was added and the items that were skipped.
+- **What does not come along**: photos and other files, and the values of custom fields that are numbers or booleans, since Homebox leaves them out of the file, and what a location has besides its name and description. An item inside another gets that one's location; deeper down, Homebox's path has the names of items in it, which become locations. A name with `/` or `;` in it is split.
 
 ### `pinv`
 

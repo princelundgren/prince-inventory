@@ -6,6 +6,7 @@ mod attachments;
 mod export;
 mod export_csv;
 mod fields;
+mod homebox;
 mod item_filter;
 mod items;
 mod locations;
@@ -88,6 +89,9 @@ pub enum ServiceError {
     /// An archive to restore that cannot be read, or has something it should not have.
     #[error(transparent)]
     InvalidArchive(ArchiveError),
+    /// A Homebox file that cannot be read, or has rows that do not fit, which this names.
+    #[error("{0}")]
+    InvalidHomeboxFile(String),
     #[error("an archive can have at most {0} bytes, as sent and as unpacked")]
     ArchiveTooLarge(u64),
     #[error(

@@ -5,11 +5,12 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 
 use csv::{ByteRecord, ReaderBuilder};
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::{
-    FieldPreset, FieldType, MAX_FIELD_VALUE_LEN, MAX_LOCATION_DEPTH, MAX_NAME_LEN, Quantity,
-    tag_name_key, validate_description, validate_name,
+    FieldKey, FieldPreset, FieldType, MAX_FIELD_VALUE_LEN, MAX_LOCATION_DEPTH, MAX_NAME_LEN,
+    Quantity, tag_name_key, validate_description, validate_name,
 };
 
 /// The most rows a file can have, without its header.
@@ -87,6 +88,21 @@ pub struct HomeboxItem {
     /// The index of a column and the text in it, for each one that is not empty. See
     /// [`HomeboxColumn::may_mean_none`].
     pub values: Vec<(usize, String)>,
+}
+
+/// What an import of a Homebox file did.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HomeboxImport {
+    pub items_added: usize,
+    /// Those whose reference an item had already
+    pub items_skipped: usize,
+    pub locations_added: usize,
+    pub tags_added: usize,
+    /// The keys of the item fields that were made
+    pub fields_added: Vec<FieldKey>,
+    /// The columns that are none of Homebox's, and those with values but no field for them
+    pub columns_left_out: Vec<String>,
 }
 
 /// The rows that do not fit, by the line they start at, each with the first reason found.

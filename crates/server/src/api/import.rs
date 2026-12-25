@@ -1,19 +1,26 @@
+use std::io;
 use std::time::Duration;
 
-use axum::Extension;
 use axum::body::Body;
 use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::{Extension, Json};
 use http_body_util::BodyExt;
+use prince_inventory_core::{HomeboxFile, HomeboxImport};
+use serde::Deserialize;
+use utoipa::IntoParams;
 
-use super::attachments::FileContent;
+use super::attachments::{FileContent, receive as receive_whole};
 use super::export::Transfers;
-use super::extract::declared_length;
+use super::extract::{QueryParams, declared_length};
 use super::gate::{credential, require_caller};
 use super::problem::{ApiError, Problems};
 use crate::service::{IncomingArchive, Service, ServiceError};
 
 const BODY_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+
+/// The most bytes a Homebox file can have.
+const MAX_HOMEBOX_BYTES: u64 = 16 * 1024 * 1024;
 
 /// The most bytes an archive can have, as sent and as unpacked.
 #[derive(Clone, Copy)]
@@ -69,4 +76,67 @@ async fn receive(
         }
     }
     Ok(archive)
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub(super) struct HomeboxQuery {
+    /// Make an item field for each column that has values and no field yet
+    #[serde(default)]
+    create_fields: bool,
+}
+
+/// Import a CSV file of Homebox
+///
+/// Adds its items and locations, with the tags they need, or nothing when a row does not fit. An
+/// item is skipped when one here has its reference already, so a file can be imported again. The
+/// file has at most 16 MiB, 10,000 rows and 100,000 names of tags and locations. One export or
+/// import runs at a time.
+#[utoipa::path(
+    post,
+    path = "/import/homebox",
+    params(HomeboxQuery),
+    request_body(content = String, content_type = "text/csv"),
+    responses((status = 200, description = "What was added", body = HomeboxImport), Problems)
+)]
+pub(super) async fn import_homebox(
+    State(service): State<Service>,
+    Extension(transfers): Extension<Transfers>,
+    QueryParams(query): QueryParams<HomeboxQuery>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Json<HomeboxImport>, ApiError> {
+    // A form on another site cannot send this type.
+    if !is_csv(&headers) {
+        return Err(ApiError::rejected(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "the Content-Type must be text/csv".to_owned(),
+        ));
+    }
+    if declared_length(&headers).is_some_and(|length| length > MAX_HOMEBOX_BYTES) {
+        return Err(ApiError::upload_too_large(MAX_HOMEBOX_BYTES));
+    }
+    let permit = transfers.begin()?;
+    let content = tokio::time::timeout(BODY_TIMEOUT, receive_whole(body, MAX_HOMEBOX_BYTES))
+        .await
+        .map_err(|_| ApiError::body_too_slow())??;
+    require_caller(&service, &headers).await?;
+    let read = tokio::task::spawn_blocking(move || (HomeboxFile::read(&content), permit));
+    let (file, permit) = read
+        .await
+        .map_err(io::Error::from)
+        .map_err(ServiceError::from)?;
+    let file = file.map_err(|error| ServiceError::InvalidHomeboxFile(error.to_string()))?;
+    let imported = service
+        .import_homebox_holding(file, query.create_fields, permit)
+        .await?;
+    Ok(Json(imported))
+}
+
+fn is_csv(headers: &HeaderMap) -> bool {
+    let content_type = headers.get(header::CONTENT_TYPE);
+    let content_type = content_type.and_then(|value| value.to_str().ok());
+    let essence = content_type.and_then(|value| value.split(';').next());
+    essence.is_some_and(|essence| essence.trim().eq_ignore_ascii_case("text/csv"))
 }
