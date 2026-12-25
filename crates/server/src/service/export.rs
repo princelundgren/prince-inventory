@@ -27,8 +27,8 @@ use super::{Service, ServiceError, ServiceResult};
 use crate::blob::{BlobStore, digest_of};
 
 /// How many rows of one kind are in memory at a time.
-const PAGE_ROWS: i64 = 500;
-/// How much JSON is gathered before it is written.
+pub(super) const PAGE_ROWS: i64 = 500;
+/// How much of an export is gathered before it is written.
 const BUFFER_BYTES: usize = 64 * 1024;
 
 const SELECT_ARCHIVED_ITEMS: &str = "SELECT id, name, description, quantity, location_id, extra, \
@@ -152,12 +152,29 @@ impl Service {
         &self,
         hold: H,
     ) -> ServiceResult<(Export, H)> {
+        self.export_file_holding(hold, |service, stop| async move {
+            Ok(service.write_inventory(&stop).await?.0)
+        })
+        .await
+    }
+
+    /// The export that `write` makes, which is told to stop once this future is dropped. `hold` is
+    /// as in [`export_archive_holding`](Self::export_archive_holding).
+    pub(super) async fn export_file_holding<H, F>(
+        &self,
+        hold: H,
+        write: impl FnOnce(Self, CancellationToken) -> F + Send + 'static,
+    ) -> ServiceResult<(Export, H)>
+    where
+        H: Send + 'static,
+        F: Future<Output = ServiceResult<NamedTempFile>> + Send,
+    {
         let stop = CancellationToken::new();
         let _stop_when_dropped = stop.clone().drop_guard();
         let service = self.clone();
         run_to_completion(async move {
-            let (inventory, _) = service.write_inventory(&stop).await?;
-            Ok((Export::open(inventory)?, hold))
+            let written = write(service, stop).await?;
+            Ok((Export::open(written)?, hold))
         })
         .await
     }
@@ -170,8 +187,12 @@ impl Service {
         let mut tx = self.pool.begin().await?;
         let last_ids = last_ids(&mut tx).await?;
         let mut checker = ArchiveChecker::new(last_ids)?;
-        let temporary = self.blobs.temp_file()?;
-        let mut inventory = InventoryWriter::new(temporary, last_ids, MAX_ARCHIVE_JSON_BYTES)?;
+        let file = ExportFile::new(
+            "inventory.json",
+            self.blobs.temp_file()?,
+            MAX_ARCHIVE_JSON_BYTES,
+        )?;
+        let mut inventory = InventoryWriter::new(file, last_ids)?;
 
         inventory.section("fields");
         // At most a hundred for each entity type, so they are not paged.
@@ -249,27 +270,75 @@ pub(super) fn inventory_head(last_ids: LastIds) -> io::Result<String> {
     ))
 }
 
-/// `inventory.json` as it is written, some records at a time.
-struct InventoryWriter {
+/// An export as it is written to its temporary file, some of it at a time.
+pub(super) struct ExportFile {
+    name: &'static str,
     file: tokio::fs::File,
     /// After `file`, which some systems need closed before it can be removed.
     temporary: NamedTempFile,
-    page: Vec<u8>,
+    /// What the next flush writes.
+    pub(super) buffer: Vec<u8>,
     written: u64,
     limit: u64,
+}
+
+impl ExportFile {
+    /// `name` is what an error calls the file.
+    pub(super) fn new(
+        name: &'static str,
+        temporary: NamedTempFile,
+        limit: u64,
+    ) -> io::Result<Self> {
+        Ok(Self {
+            name,
+            file: tokio::fs::File::from_std(temporary.reopen()?),
+            temporary,
+            buffer: Vec::new(),
+            written: 0,
+            limit,
+        })
+    }
+
+    pub(super) async fn flush_if_full(&mut self, stop: &CancellationToken) -> ServiceResult<()> {
+        if self.buffer.len() >= BUFFER_BYTES {
+            self.flush(stop).await?;
+        }
+        Ok(())
+    }
+
+    /// Fails once the file would pass its limit, or if the export is to stop.
+    pub(super) async fn flush(&mut self, stop: &CancellationToken) -> ServiceResult<()> {
+        go_on(stop)?;
+        self.written += self.buffer.len() as u64;
+        if self.written > self.limit {
+            let reason = format!("it takes more than {} bytes", self.limit);
+            return Err(damaged(self.name, &reason));
+        }
+        self.file.write_all(&self.buffer).await?;
+        self.buffer.clear();
+        Ok(())
+    }
+
+    pub(super) async fn finish(mut self, stop: &CancellationToken) -> ServiceResult<NamedTempFile> {
+        self.flush(stop).await?;
+        self.file.flush().await?;
+        Ok(self.temporary)
+    }
+}
+
+/// `inventory.json` as it is written, some records at a time.
+struct InventoryWriter {
+    file: ExportFile,
     in_section: bool,
     first_in_section: bool,
 }
 
 impl InventoryWriter {
-    fn new(temporary: NamedTempFile, last_ids: LastIds, limit: u64) -> io::Result<Self> {
-        let page = inventory_head(last_ids)?;
+    fn new(mut file: ExportFile, last_ids: LastIds) -> io::Result<Self> {
+        file.buffer
+            .extend_from_slice(inventory_head(last_ids)?.as_bytes());
         Ok(Self {
-            file: tokio::fs::File::from_std(temporary.reopen()?),
-            temporary,
-            page: page.into_bytes(),
-            written: 0,
-            limit,
+            file,
             in_section: false,
             first_in_section: true,
         })
@@ -277,23 +346,23 @@ impl InventoryWriter {
 
     fn section(&mut self, name: &str) {
         if self.in_section {
-            self.page.push(b']');
+            self.file.buffer.push(b']');
         }
-        self.page.extend_from_slice(b",\"");
-        self.page.extend_from_slice(name.as_bytes());
-        self.page.extend_from_slice(b"\":[");
+        self.file.buffer.extend_from_slice(b",\"");
+        self.file.buffer.extend_from_slice(name.as_bytes());
+        self.file.buffer.extend_from_slice(b"\":[");
         self.in_section = true;
         self.first_in_section = true;
     }
 
     fn record(&mut self, name: &str, record: &impl Serialize) -> ServiceResult<()> {
         if !self.first_in_section {
-            self.page.push(b',');
+            self.file.buffer.push(b',');
         }
         self.first_in_section = false;
-        let start = self.page.len();
-        serde_json::to_writer(&mut self.page, record).map_err(io::Error::from)?;
-        if self.page.len() - start > MAX_ARCHIVE_RECORD_BYTES {
+        let start = self.file.buffer.len();
+        serde_json::to_writer(&mut self.file.buffer, record).map_err(io::Error::from)?;
+        if self.file.buffer.len() - start > MAX_ARCHIVE_RECORD_BYTES {
             return Err(damaged(name, "it takes more than 1 MiB"));
         }
         Ok(())
@@ -324,35 +393,18 @@ impl InventoryWriter {
                 let record = stored(&name, read(row))?;
                 check(&record)?;
                 self.record(&name, &record)?;
-                if self.page.len() >= BUFFER_BYTES {
-                    self.flush(stop).await?;
-                }
+                self.file.flush_if_full(stop).await?;
             }
-            self.flush(stop).await?;
+            self.file.flush(stop).await?;
             if rows.is_empty() {
                 return Ok(());
             }
         }
     }
 
-    /// Fails once the file would pass its limit, or if the export is to stop.
-    async fn flush(&mut self, stop: &CancellationToken) -> ServiceResult<()> {
-        go_on(stop)?;
-        self.written += self.page.len() as u64;
-        if self.written > self.limit {
-            let reason = format!("it takes more than {} bytes", self.limit);
-            return Err(damaged("inventory.json", &reason));
-        }
-        self.file.write_all(&self.page).await?;
-        self.page.clear();
-        Ok(())
-    }
-
     async fn finish(mut self, stop: &CancellationToken) -> ServiceResult<NamedTempFile> {
-        self.page.extend_from_slice(b"]}");
-        self.flush(stop).await?;
-        self.file.flush().await?;
-        Ok(self.temporary)
+        self.file.buffer.extend_from_slice(b"]}");
+        self.file.finish(stop).await
     }
 }
 
@@ -500,7 +552,7 @@ fn archived_item_from_row(row: &SqliteRow) -> Result<ArchivedItem, sqlx::Error> 
 }
 
 /// Reports a row that cannot be read as a record as damaged data, not as a failed database.
-fn stored<T>(name: &str, read: Result<T, sqlx::Error>) -> ServiceResult<T> {
+pub(super) fn stored<T>(name: &str, read: Result<T, sqlx::Error>) -> ServiceResult<T> {
     read.map_err(|error| match error {
         sqlx::Error::ColumnDecode { .. } | sqlx::Error::Decode(_) => {
             damaged(name, &error.to_string())
@@ -509,7 +561,7 @@ fn stored<T>(name: &str, read: Result<T, sqlx::Error>) -> ServiceResult<T> {
     })
 }
 
-fn damaged(record: &str, reason: &str) -> ServiceError {
+pub(super) fn damaged(record: &str, reason: &str) -> ServiceError {
     ServiceError::DamagedData(ArchiveError {
         record: record.to_owned(),
         reason: reason.to_owned(),
@@ -524,18 +576,19 @@ mod tests {
     async fn inventory_json_and_each_of_its_records_have_a_size_limit() {
         let dir = tempfile::tempdir().unwrap();
         let temporary = NamedTempFile::new_in(dir.path()).unwrap();
-        let mut inventory = InventoryWriter::new(temporary, LastIds::default(), 200).unwrap();
+        let file = ExportFile::new("inventory.json", temporary, 200).unwrap();
+        let mut inventory = InventoryWriter::new(file, LastIds::default()).unwrap();
         let stop = CancellationToken::new();
         inventory.section("items");
 
         let large = "a".repeat(MAX_ARCHIVE_RECORD_BYTES);
         let refused = inventory.record("item 1", &large).unwrap_err();
         assert_eq!(refused.to_string(), "item 1: it takes more than 1 MiB");
-        inventory.page.clear();
+        inventory.file.buffer.clear();
         inventory.record("item 2", &"a".repeat(150)).unwrap();
-        inventory.flush(&stop).await.unwrap();
+        inventory.file.flush(&stop).await.unwrap();
         inventory.record("item 3", &"a".repeat(150)).unwrap();
-        let refused = inventory.flush(&stop).await.unwrap_err();
+        let refused = inventory.file.flush(&stop).await.unwrap_err();
 
         assert_eq!(
             refused.to_string(),
