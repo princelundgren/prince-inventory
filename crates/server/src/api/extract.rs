@@ -94,7 +94,8 @@ pub(super) struct QueryParams<T>(pub(super) T);
 #[from_request(via(axum_extra::extract::Query), rejection(ApiError))]
 pub(super) struct FormQuery<T>(pub(super) T);
 
-/// Reads a parameter that is there, so that an empty one is refused and not taken as left out.
+/// Reads a parameter or member that is there, so that an empty or null one is refused and not taken
+/// as left out.
 pub(super) fn given<'de, D, T>(value: D) -> Result<Option<T>, D::Error>
 where
     D: Deserializer<'de>,
