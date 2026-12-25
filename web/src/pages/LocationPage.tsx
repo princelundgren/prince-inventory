@@ -1,5 +1,3 @@
-import { Button } from '@astryxdesign/core/Button';
-import { HStack } from '@astryxdesign/core/HStack';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { Text } from '@astryxdesign/core/Text';
 import { useQuery } from '@tanstack/react-query';
@@ -9,7 +7,8 @@ import { hasCode } from '../api/request';
 import { shownFields } from '../fields/field-values';
 import { FieldValue } from '../fields/FieldValue';
 import { locationFieldsQuery } from '../fields/fields-query';
-import { inLocation, listAddress, readWholeNumber } from '../items/item-filter';
+import { readWholeNumber } from '../items/item-filter';
+import { LocationActions } from '../locations/LocationActions';
 import { locationQuery } from '../locations/locations-query';
 import { LocationTrail } from '../locations/LocationTrail';
 import { LocationNotFound, NotLoaded } from './missing-data';
@@ -44,10 +43,7 @@ function LocationDetails({ location, fields }: LocationDetailsProps) {
 
   return (
     <RecordPage title={location.name}>
-      <HStack gap={2}>
-        <Button label="Edit" href={`/locations/${location.id}/edit`} />
-        <Button label="Show items" href={listAddress(inLocation({}, location.id))} />
-      </HStack>
+      <LocationActions location={location} />
       {location.description !== '' && (
         <Text style={{ whiteSpace: 'pre-line' }}>{location.description}</Text>
       )}

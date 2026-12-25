@@ -47,7 +47,7 @@ export function useWrite<Input = void, Answer = unknown>(
       if (error === null && isShowingOldData(queryClient)) {
         showToast({
           type: 'error',
-          body: 'Done, but this page shows old data: it could not be read again.',
+          body: 'This page shows old data: it could not be read again.',
         });
       }
     },
