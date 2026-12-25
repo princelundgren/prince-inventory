@@ -1001,6 +1001,66 @@
         ]
       }
     },
+    "/api/v1/import/homebox": {
+      "post": {
+        "summary": "Import a CSV file of Homebox",
+        "description": "Adds its items and locations, with the tags they need, or nothing when a row does not fit. An\nitem is skipped when one here has its reference already, so a file can be imported again. The\nfile has at most 16 MiB, 10,000 rows and 100,000 names of tags and locations. One export or\nimport runs at a time.",
+        "operationId": "import_homebox",
+        "parameters": [
+          {
+            "name": "create_fields",
+            "in": "query",
+            "description": "Make an item field for each column that has values and no field yet",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "text/csv": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "What was added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeboxImport"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "manage"
+            ]
+          }
+        ]
+      }
+    },
     "/api/v1/items": {
       "get": {
         "summary": "List items, oldest first",
@@ -2857,6 +2917,51 @@
           },
           "version": {
             "type": "string"
+          }
+        }
+      },
+      "HomeboxImport": {
+        "type": "object",
+        "description": "What an import of a Homebox file did.",
+        "required": [
+          "items_added",
+          "items_skipped",
+          "locations_added",
+          "tags_added",
+          "fields_added",
+          "columns_left_out"
+        ],
+        "properties": {
+          "columns_left_out": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The columns that are none of Homebox's, and those with values but no field for them"
+          },
+          "fields_added": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldKey"
+            },
+            "description": "The keys of the item fields that were made"
+          },
+          "items_added": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "items_skipped": {
+            "type": "integer",
+            "description": "Those whose reference an item had already",
+            "minimum": 0
+          },
+          "locations_added": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "tags_added": {
+            "type": "integer",
+            "minimum": 0
           }
         }
       },

@@ -121,7 +121,7 @@ async fn upload(
 }
 
 /// The whole body, unless it is longer than `limit` bytes.
-async fn receive(mut body: Body, limit: u64) -> Result<Vec<u8>, ApiError> {
+pub(super) async fn receive(mut body: Body, limit: u64) -> Result<Vec<u8>, ApiError> {
     let mut bytes = Vec::new();
     while let Some(frame) = body.frame().await {
         let frame = frame.map_err(|error| ApiError::body_unreadable(&error))?;

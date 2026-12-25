@@ -261,15 +261,22 @@ pub(super) async fn extra_for_new_record(
     extra: &Map<String, Value>,
 ) -> ServiceResult<Map<String, Value>> {
     let definitions = fetch_fields(conn, entity).await?;
-    let mut extra = extra.clone();
-    for definition in &definitions {
+    Ok(complete_extra(&definitions, extra.clone())?)
+}
+
+/// As [`extra_for_new_record`], with the definitions at hand.
+pub(super) fn complete_extra(
+    definitions: &[FieldDefinition],
+    mut extra: Map<String, Value>,
+) -> Result<Map<String, Value>, ValidationError> {
+    for definition in definitions {
         if let Some(default) = &definition.field.default_value {
             extra
                 .entry(definition.key.as_str())
                 .or_insert_with(|| default.clone());
         }
     }
-    check_extra(&definitions, &extra)?;
+    check_extra(definitions, &extra)?;
     check_extra_size(&extra)?;
     Ok(extra)
 }

@@ -112,7 +112,8 @@ fn documented_routes() -> OpenApiRouter<Service> {
             fields::update_field,
             fields::delete_field
         ))
-        .routes(routes!(import::import_archive));
+        .routes(routes!(import::import_archive))
+        .routes(routes!(import::import_homebox));
     let admin = OpenApiRouter::new()
         .routes(routes!(auth::log_out))
         .routes(routes!(api_keys::list_api_keys, api_keys::create_api_key))

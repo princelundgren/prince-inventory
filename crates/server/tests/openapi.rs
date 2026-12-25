@@ -87,6 +87,7 @@ fn openapi_prints_every_route_and_creates_no_files() {
         "delete /api/v1/tags/{id}",
         "post /api/v1/export",
         "put /api/v1/import/archive",
+        "post /api/v1/import/homebox",
     ];
     expected.sort_unstable();
     routes.sort_unstable();
