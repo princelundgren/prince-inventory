@@ -8,9 +8,11 @@ mod fields;
 mod item_filter;
 mod items;
 mod locations;
+mod restore;
 mod search;
 mod sessions;
 mod tags;
+mod unpack;
 
 use std::fmt;
 use std::path::PathBuf;
@@ -24,6 +26,7 @@ use crate::blob::BlobStore;
 
 pub use admin::reset_password;
 pub use export::Export;
+pub use restore::IncomingArchive;
 
 /// The kind of record an error is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,6 +82,16 @@ pub enum ServiceError {
     /// A stored record or file is one that no restore would take.
     #[error(transparent)]
     DamagedData(#[from] ArchiveError),
+    /// An archive to restore that cannot be read, or has something it should not have.
+    #[error(transparent)]
+    InvalidArchive(ArchiveError),
+    #[error("an archive can have at most {0} bytes, as sent and as unpacked")]
+    ArchiveTooLarge(u64),
+    #[error(
+        "the inventory is not empty: an archive is restored only into one without items, \
+         locations, tags, custom fields and attachments"
+    )]
+    InventoryNotEmpty,
     #[error("{0}")]
     Conflict(String),
     #[error("location {} is, or lies inside, location {}: that would create a cycle", parent.0, location.0)]

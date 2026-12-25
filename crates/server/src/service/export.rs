@@ -71,7 +71,7 @@ impl AsyncRead for Export {
 }
 
 /// What an attachment says about its file.
-struct StoredFile {
+pub(super) struct StoredFile {
     attachment: AttachmentId,
     digest: Sha256Digest,
     size_bytes: i64,
@@ -162,7 +162,7 @@ impl Service {
         .await
     }
 
-    async fn write_inventory(
+    pub(super) async fn write_inventory(
         &self,
         stop: &CancellationToken,
     ) -> ServiceResult<(NamedTempFile, Vec<StoredFile>)> {
@@ -241,6 +241,14 @@ impl Service {
     }
 }
 
+/// The `inventory.json` of these last IDs up to its first section.
+pub(super) fn inventory_head(last_ids: LastIds) -> io::Result<String> {
+    let last_ids = serde_json::to_string(&last_ids)?;
+    Ok(format!(
+        r#"{{"format":"{ARCHIVE_FORMAT}","version":{ARCHIVE_VERSION},"last_ids":{last_ids}"#
+    ))
+}
+
 /// `inventory.json` as it is written, some records at a time.
 struct InventoryWriter {
     file: tokio::fs::File,
@@ -255,10 +263,7 @@ struct InventoryWriter {
 
 impl InventoryWriter {
     fn new(temporary: NamedTempFile, last_ids: LastIds, limit: u64) -> io::Result<Self> {
-        let last_ids = serde_json::to_string(&last_ids)?;
-        let page = format!(
-            r#"{{"format":"{ARCHIVE_FORMAT}","version":{ARCHIVE_VERSION},"last_ids":{last_ids}"#
-        );
+        let page = inventory_head(last_ids)?;
         Ok(Self {
             file: tokio::fs::File::from_std(temporary.reopen()?),
             temporary,
@@ -432,9 +437,9 @@ fn append(
 }
 
 /// Hashes what is read through it.
-struct Hashing<R> {
-    content: R,
-    hash: Sha256,
+pub(super) struct Hashing<R> {
+    pub(super) content: R,
+    pub(super) hash: Sha256,
 }
 
 impl<R: Read> Read for Hashing<R> {
@@ -445,10 +450,10 @@ impl<R: Read> Read for Hashing<R> {
     }
 }
 
-/// Can be read until the export is to stop.
-struct UntilStopped<'a, R> {
-    content: R,
-    stop: &'a CancellationToken,
+/// Can be read until the work is to stop.
+pub(super) struct UntilStopped<'a, R> {
+    pub(super) content: R,
+    pub(super) stop: &'a CancellationToken,
 }
 
 impl<R: Read> Read for UntilStopped<'_, R> {
@@ -458,10 +463,10 @@ impl<R: Read> Read for UntilStopped<'_, R> {
     }
 }
 
-/// Fails once the export is to stop.
-fn go_on(stop: &CancellationToken) -> io::Result<()> {
+/// Fails once the work is to stop.
+pub(super) fn go_on(stop: &CancellationToken) -> io::Result<()> {
     if stop.is_cancelled() {
-        return Err(io::Error::other("the export was stopped"));
+        return Err(io::Error::other("the work was stopped"));
     }
     Ok(())
 }

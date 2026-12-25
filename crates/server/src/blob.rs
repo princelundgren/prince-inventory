@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use prince_inventory_core::Sha256Digest;
 use sha2::{Digest, Sha256};
-use tempfile::NamedTempFile;
+use tempfile::{NamedTempFile, TempPath};
 use tokio::sync::{Mutex, OwnedMutexGuard};
 
 const LOCK_FILE: &str = ".lock";
@@ -86,6 +86,37 @@ impl BlobStore {
         blocking(move || write_atomically(&root, &path, &bytes)).await
     }
 
+    /// Those of the digests that have no file here.
+    pub(crate) async fn missing(
+        &self,
+        digests: Vec<Sha256Digest>,
+    ) -> io::Result<Vec<Sha256Digest>> {
+        let store = self.clone();
+        blocking(move || {
+            let mut missing = Vec::new();
+            for digest in digests {
+                if !store.path(&digest).try_exists()? {
+                    missing.push(digest);
+                }
+            }
+            Ok(missing)
+        })
+        .await
+    }
+
+    /// Gives temporary files of this directory, whose content has reached the disk, the name of
+    /// their digest. A file that has the name already is replaced.
+    pub(crate) async fn place(&self, files: Vec<(Sha256Digest, TempPath)>) -> io::Result<()> {
+        let store = self.clone();
+        blocking(move || {
+            for (digest, file) in files {
+                file.persist(store.path(&digest))?;
+            }
+            sync_directory(&store.root)
+        })
+        .await
+    }
+
     pub(crate) async fn open_blob(&self, digest: &Sha256Digest) -> io::Result<tokio::fs::File> {
         tokio::fs::File::open(self.path(digest)).await
     }
@@ -162,9 +193,15 @@ fn write_atomically(root: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
         file.as_file().sync_all()?;
         file.persist(path)?;
     }
-    // The rename must reach disk before a row naming the blob is committed.
+    sync_directory(root)
+}
+
+/// A rename must reach disk before a row naming the blob is committed.
+fn sync_directory(root: &Path) -> io::Result<()> {
     #[cfg(unix)]
-    std::fs::File::open(root)?.sync_all()?;
+    File::open(root)?.sync_all()?;
+    #[cfg(not(unix))]
+    let _ = root;
     Ok(())
 }
 
