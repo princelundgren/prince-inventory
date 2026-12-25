@@ -27,13 +27,14 @@ const CONCURRENT_UPLOADS: usize = 4;
 const BODY_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const DOWNLOAD_CHUNK_BYTES: usize = 64 * 1024;
 
-/// The media types a browser can show without running anything in them.
-const INLINE_TYPES: [&str; 5] = [
+/// The media types a browser can show without giving anything in them the rights of the web app.
+const INLINE_TYPES: [&str; 6] = [
     "image/png",
     "image/jpeg",
     "image/gif",
     "image/webp",
     "image/avif",
+    "application/pdf",
 ];
 
 /// Everything but the `attr-char` of RFC 8187.
