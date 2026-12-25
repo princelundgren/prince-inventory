@@ -5,7 +5,7 @@ import { Selector } from '@astryxdesign/core/Selector';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import type { FieldDefinition } from '../api/generated/model';
-import { valueText } from '../items/field-values';
+import { valueText } from './field-values';
 
 const BOOLEAN_OPTIONS = [
   { value: 'true', label: 'Yes' },
