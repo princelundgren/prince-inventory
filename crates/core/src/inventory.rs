@@ -191,6 +191,11 @@ pub struct QuantityAdjustment {
     pub delta: i64,
 }
 
+/// What no two tags can share: the name, ignoring case.
+pub fn tag_name_key(name: &str) -> String {
+    name.to_lowercase()
+}
+
 /// A label on items; names are unique ignoring case.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
