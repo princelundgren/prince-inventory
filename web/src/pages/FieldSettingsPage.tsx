@@ -10,6 +10,7 @@ import { itemFieldsQuery, locationFieldsQuery } from '../fields/fields-query';
 import { PresetMenu } from '../fields/PresetMenu';
 import { NotLoaded } from './missing-data';
 import { RecordPage } from './RecordPage';
+import { SettingsTabs } from './SettingsTabs';
 
 export function FieldSettingsPage() {
   const items = useQuery(itemFieldsQuery);
@@ -20,6 +21,7 @@ export function FieldSettingsPage() {
   }
   return (
     <RecordPage title="Custom fields">
+      <SettingsTabs page="fields" />
       <FieldSection
         title="Item fields"
         entityType="item"
