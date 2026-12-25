@@ -14,6 +14,7 @@ import { hasCode } from './api/request';
 import { renewSession } from './api/session';
 import { defaultThemeSlug, themes } from './astryx-themes';
 import { LocationNav } from './locations/LocationNav';
+import { EditFieldPage, NewFieldPage } from './pages/FieldFormPage';
 import { FieldSettingsPage } from './pages/FieldSettingsPage';
 import { EditItemPage, NewItemPage } from './pages/ItemFormPage';
 import { ItemPage } from './pages/ItemPage';
@@ -96,6 +97,16 @@ const router = createBrowserRouter([
       { path: '/locations/:id', element: <LocationPage /> },
       { path: '/locations/:id/edit', element: <EditLocationPage /> },
       { path: '/settings/fields', element: <FieldSettingsPage /> },
+      ...(['item', 'location'] as const).flatMap((entityType) => [
+        {
+          path: `/settings/fields/${entityType}/new`,
+          element: <NewFieldPage key={entityType} entityType={entityType} />,
+        },
+        {
+          path: `/settings/fields/${entityType}/:key/edit`,
+          element: <EditFieldPage key={entityType} entityType={entityType} />,
+        },
+      ]),
       { path: '*', element: <PageNotFound /> },
     ],
   },

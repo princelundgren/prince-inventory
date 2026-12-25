@@ -5,34 +5,21 @@ import { HStack } from '@astryxdesign/core/HStack';
 import { Icon } from '@astryxdesign/core/Icon';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { List, ListItem } from '@astryxdesign/core/List';
+import { Link } from '@astryxdesign/core/Link';
 import { Text } from '@astryxdesign/core/Text';
 import { deleteField, reorderFields } from '../api/generated/client';
-import type {
-  DeleteFieldParams,
-  EntityType,
-  FieldDefinition,
-  FieldType,
-} from '../api/generated/model';
+import type { DeleteFieldParams, EntityType, FieldDefinition } from '../api/generated/model';
 import { useGuardedDelete } from '../api/use-guarded-delete';
 import { useWrite } from '../api/use-write';
 import { movedKeys } from './field-order';
-
-const TYPE_NAMES: Record<FieldType, string> = {
-  text: 'Text',
-  integer: 'Whole number',
-  float: 'Number',
-  boolean: 'Yes or no',
-  date: 'Date',
-  url: 'Web address',
-  choice: 'Choice',
-};
+import { TYPE_NAMES } from './type-names';
 
 interface FieldListProps {
   entityType: EntityType;
   fields: FieldDefinition[];
 }
 
-/** The custom fields of one entity type, which can be moved and deleted. */
+/** The custom fields of one entity type, which can be opened, moved and deleted. */
 export function FieldList({ entityType, fields }: FieldListProps) {
   const announce = useAnnounce();
   const move = useWrite(
@@ -59,7 +46,11 @@ export function FieldList({ entityType, fields }: FieldListProps) {
         return (
           <ListItem
             key={field.key}
-            label={<Text style={{ overflowWrap: 'anywhere' }}>{field.name}</Text>}
+            label={
+              <Text style={{ overflowWrap: 'anywhere' }}>
+                <Link href={`/settings/fields/${entityType}/${field.key}/edit`}>{field.name}</Link>
+              </Text>
+            }
             description={
               <Text type="supporting" style={{ overflowWrap: 'anywhere' }}>
                 {description(field)}
