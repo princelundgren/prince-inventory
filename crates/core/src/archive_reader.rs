@@ -1,0 +1,431 @@
+use std::cell::Cell;
+use std::fmt;
+use std::io::{self, BufRead, Read};
+
+use serde::Deserialize;
+use serde::de::{DeserializeOwned, DeserializeSeed, Error as _, MapAccess, SeqAccess, Visitor};
+
+use crate::{
+    ARCHIVE_FORMAT, ARCHIVE_VERSION, ArchiveError, ArchivedItem, Attachment, FieldDefinition,
+    LastIds, Location, MAX_ARCHIVE_RECORD_BYTES, Tag,
+};
+
+/// One record of an `inventory.json`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ArchiveRecord {
+    Field(FieldDefinition),
+    Location(Location),
+    Tag(Tag),
+    Item(ArchivedItem),
+    Attachment(Attachment),
+}
+
+/// Reads an `inventory.json`, with no more than one record of it in memory. `begin` gets the last
+/// IDs and returns what `take` is then given with each record in turn.
+///
+/// Fails at the first refusal by `begin` or `take`, and unless the document has the members of an
+/// export in their order. In a record, an unknown member is skipped and an optional one can be left
+/// out. It does not hold the records to the rules of an [`ArchiveChecker`](crate::ArchiveChecker).
+pub fn read_inventory<S>(
+    content: impl BufRead,
+    begin: impl FnOnce(LastIds) -> Result<S, ArchiveError>,
+    take: impl FnMut(&mut S, ArchiveRecord) -> Result<(), ArchiveError>,
+) -> Result<S, ArchiveError> {
+    let budget = Cell::new(MAX_ARCHIVE_RECORD_BYTES);
+    let mut refusal = None;
+    let mut json = serde_json::Deserializer::from_reader(Budgeted {
+        content,
+        budget: &budget,
+    });
+    let document = Document {
+        begin,
+        take,
+        budget: &budget,
+        refusal: &mut refusal,
+    };
+    let read = serde::Deserializer::deserialize_map(&mut json, document)
+        .and_then(|state| json.end().map(|()| state));
+    read.map_err(|error| {
+        refusal.unwrap_or_else(|| ArchiveError {
+            record: "inventory.json".to_owned(),
+            reason: error.to_string(),
+        })
+    })
+}
+
+/// Can be read until the budget is used up, which is renewed for each record.
+struct Budgeted<'a, R> {
+    content: R,
+    budget: &'a Cell<usize>,
+}
+
+impl<R: Read> Read for Budgeted<'_, R> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let left = self.budget.get();
+        if left == 0 {
+            return Err(io::Error::other("a record takes more than 1 MiB"));
+        }
+        let length = buffer.len().min(left);
+        let count = self.content.read(&mut buffer[..length])?;
+        self.budget.set(left - count);
+        Ok(count)
+    }
+}
+
+/// The whole of `inventory.json`.
+struct Document<'a, B, T> {
+    begin: B,
+    take: T,
+    budget: &'a Cell<usize>,
+    refusal: &'a mut Option<ArchiveError>,
+}
+
+impl<'de, S, B, T> Visitor<'de> for Document<'_, B, T>
+where
+    B: FnOnce(LastIds) -> Result<S, ArchiveError>,
+    T: FnMut(&mut S, ArchiveRecord) -> Result<(), ArchiveError>,
+{
+    type Value = S;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the object of an inventory.json")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<S, A::Error> {
+        let format: String = member(&mut map, "format")?;
+        if format != ARCHIVE_FORMAT {
+            return Err(A::Error::custom("it is not one of this program"));
+        }
+        let version: u32 = member(&mut map, "version")?;
+        if version != ARCHIVE_VERSION {
+            return Err(A::Error::custom(format_args!(
+                "its version is {version}, and this server reads version {ARCHIVE_VERSION}"
+            )));
+        }
+        let last_ids = member(&mut map, "last_ids")?;
+        let mut state = refusing(self.refusal, (self.begin)(last_ids))?;
+
+        let mut sections = Sections {
+            state: &mut state,
+            take: self.take,
+            budget: self.budget,
+            refusal: self.refusal,
+        };
+        sections.read(&mut map, "fields", ArchiveRecord::Field)?;
+        sections.read(&mut map, "locations", ArchiveRecord::Location)?;
+        sections.read(&mut map, "tags", ArchiveRecord::Tag)?;
+        sections.read(&mut map, "items", ArchiveRecord::Item)?;
+        sections.read(&mut map, "attachments", ArchiveRecord::Attachment)?;
+        if let Some(unknown) = map.next_key::<String>()? {
+            return Err(A::Error::custom(format_args!("unknown member '{unknown}'")));
+        }
+        Ok(state)
+    }
+}
+
+struct Sections<'a, S, T> {
+    state: &'a mut S,
+    take: T,
+    budget: &'a Cell<usize>,
+    refusal: &'a mut Option<ArchiveError>,
+}
+
+impl<S, T> Sections<'_, S, T>
+where
+    T: FnMut(&mut S, ArchiveRecord) -> Result<(), ArchiveError>,
+{
+    fn read<'de, A: MapAccess<'de>, R: DeserializeOwned>(
+        &mut self,
+        map: &mut A,
+        name: &str,
+        wrap: fn(R) -> ArchiveRecord,
+    ) -> Result<(), A::Error> {
+        expect_key(map, name)?;
+        map.next_value_seed(Section {
+            sections: self,
+            wrap,
+        })
+    }
+}
+
+struct Section<'a, 'b, S, T, R> {
+    sections: &'a mut Sections<'b, S, T>,
+    wrap: fn(R) -> ArchiveRecord,
+}
+
+impl<'de, S, T, R> DeserializeSeed<'de> for Section<'_, '_, S, T, R>
+where
+    T: FnMut(&mut S, ArchiveRecord) -> Result<(), ArchiveError>,
+    R: DeserializeOwned,
+{
+    type Value = ();
+
+    fn deserialize<D: serde::Deserializer<'de>>(self, json: D) -> Result<(), D::Error> {
+        json.deserialize_seq(self)
+    }
+}
+
+impl<'de, S, T, R> Visitor<'de> for Section<'_, '_, S, T, R>
+where
+    T: FnMut(&mut S, ArchiveRecord) -> Result<(), ArchiveError>,
+    R: DeserializeOwned,
+{
+    type Value = ();
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a list of records")
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut records: A) -> Result<(), A::Error> {
+        let sections = self.sections;
+        sections.budget.set(MAX_ARCHIVE_RECORD_BYTES);
+        loop {
+            let Some(record) = records.next_element::<R>()? else {
+                return Ok(());
+            };
+            let taken = (sections.take)(sections.state, (self.wrap)(record));
+            refusing(sections.refusal, taken)?;
+            // The comma before the next record is read with it.
+            sections.budget.set(MAX_ARCHIVE_RECORD_BYTES + 1);
+        }
+    }
+}
+
+fn expect_key<'de, A: MapAccess<'de>>(map: &mut A, name: &str) -> Result<(), A::Error> {
+    match map.next_key::<String>()? {
+        Some(key) if key == name => Ok(()),
+        Some(key) => Err(A::Error::custom(format_args!(
+            "'{key}' is where '{name}' should be"
+        ))),
+        None => Err(A::Error::custom(format_args!("it has no '{name}'"))),
+    }
+}
+
+fn member<'de, A: MapAccess<'de>, V: Deserialize<'de>>(
+    map: &mut A,
+    name: &str,
+) -> Result<V, A::Error> {
+    expect_key(map, name)?;
+    map.next_value()
+}
+
+/// Keeps a refusal as it is, since an error of the JSON reader has only a text.
+fn refusing<V, E: serde::de::Error>(
+    refusal: &mut Option<ArchiveError>,
+    result: Result<V, ArchiveError>,
+) -> Result<V, E> {
+    result.map_err(|error| {
+        let text = E::custom(&error);
+        *refusal = Some(error);
+        text
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    const TIME: &str = "2026-01-31T13:45:00.000Z";
+
+    fn document() -> Vec<(&'static str, Value)> {
+        vec![
+            ("format", json!("prince-inventory")),
+            ("version", json!(1)),
+            (
+                "last_ids",
+                json!({"item": 4, "location": 3, "tag": 2, "attachment": 1}),
+            ),
+            (
+                "fields",
+                json!([{
+                    "entity_type": "item", "key": "bought", "name": "Bought",
+                    "field_type": "date", "unit": null, "default_value": null, "choices": [],
+                    "multi_choice": false, "sort_order": 0,
+                }]),
+            ),
+            (
+                "locations",
+                json!([{
+                    "id": 3, "name": "Shelf", "parent_id": null, "description": "", "extra": {},
+                    "created_at": TIME, "updated_at": TIME,
+                }]),
+            ),
+            (
+                "tags",
+                json!([{"id": 1, "name": "wood"}, {"id": 2, "name": "metal"}]),
+            ),
+            (
+                "items",
+                json!([{
+                    "id": 4, "name": "Saw", "description": "", "quantity": 1, "location_id": 3,
+                    "extra": {"bought": "2026-01-31"}, "archived": false, "created_at": TIME,
+                    "updated_at": TIME, "tag_ids": [1, 2],
+                }]),
+            ),
+            (
+                "attachments",
+                json!([{
+                    "id": 1, "entity_type": "item", "entity_id": 4, "filename": "a.txt",
+                    "mime_type": "text/plain", "sha256": "0a".repeat(32), "size_bytes": 3,
+                    "created_at": TIME,
+                }]),
+            ),
+        ]
+    }
+
+    /// The members in their order, which a JSON object of `serde_json` would not keep.
+    fn text(members: &[(&str, Value)]) -> String {
+        let members: Vec<String> = members
+            .iter()
+            .map(|(name, value)| format!("\"{name}\":{value}"))
+            .collect();
+        format!("{{{}}}", members.join(","))
+    }
+
+    fn read(text: &str) -> Result<(LastIds, Vec<ArchiveRecord>), ArchiveError> {
+        read_inventory(
+            text.as_bytes(),
+            |last_ids| Ok((last_ids, Vec::new())),
+            |(_, records), record| {
+                records.push(record);
+                Ok(())
+            },
+        )
+    }
+
+    fn record_json(record: &ArchiveRecord) -> Value {
+        match record {
+            ArchiveRecord::Field(record) => json!(record),
+            ArchiveRecord::Location(record) => json!(record),
+            ArchiveRecord::Tag(record) => json!(record),
+            ArchiveRecord::Item(record) => json!(record),
+            ArchiveRecord::Attachment(record) => json!(record),
+        }
+    }
+
+    #[test]
+    fn every_record_is_handed_on_in_its_order() {
+        let (last_ids, records) = read(&text(&document())).unwrap();
+
+        assert_eq!(
+            json!(last_ids),
+            json!({"item": 4, "location": 3, "tag": 2, "attachment": 1})
+        );
+        let expected: Vec<Value> = document()[3..]
+            .iter()
+            .flat_map(|(_, section)| section.as_array().unwrap().clone())
+            .collect();
+        let read: Vec<Value> = records.iter().map(record_json).collect();
+        assert_eq!(read, expected);
+    }
+
+    #[test]
+    fn what_an_export_would_not_write_is_refused() {
+        let changed = |name: &str, value: Value| {
+            let mut members = document();
+            let member = members.iter_mut().find(|(known, _)| *known == name);
+            member.unwrap().1 = value;
+            text(&members)
+        };
+        let mut swapped = document();
+        swapped.swap(3, 4);
+        let mut short = document();
+        short.pop();
+        let mut long = document();
+        long.push(("more", json!([])));
+        let whole = text(&document());
+        for (text, reason) in [
+            (changed("format", json!("other")), "not one of this program"),
+            (changed("version", json!(2)), "its version is 2"),
+            (changed("last_ids", json!({"item": 4})), "missing field"),
+            (changed("tags", json!({"id": 1})), "a list of records"),
+            (changed("tags", json!([{"id": 1}])), "missing field `name`"),
+            (text(&swapped), "'locations' is where 'fields' should be"),
+            (text(&short), "no 'attachments'"),
+            (text(&long), "unknown member 'more'"),
+            (format!("{whole}{whole}"), "trailing"),
+            (whole[..whole.len() - 1].to_owned(), "EOF"),
+            ("[]".to_owned(), "the object of an inventory.json"),
+        ] {
+            let error = read(&text).expect_err(reason);
+
+            assert_eq!(error.record, "inventory.json");
+            assert!(error.reason.contains(reason), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_refusal_ends_the_reading_and_comes_back_as_it_is() {
+        let refusal = || ArchiveError {
+            record: "tag 1".to_owned(),
+            reason: "no".to_owned(),
+        };
+        let mut seen = 0;
+
+        let at_a_record = read_inventory(
+            text(&document()).as_bytes(),
+            |_| Ok(()),
+            |(), record| {
+                seen += 1;
+                match record {
+                    ArchiveRecord::Tag(_) => Err(refusal()),
+                    _ => Ok(()),
+                }
+            },
+        );
+        let at_the_start = read_inventory(
+            text(&document()).as_bytes(),
+            |_| Err::<(), _>(refusal()),
+            |(), _| Ok(()),
+        );
+
+        assert_eq!(at_a_record, Err(refusal()));
+        assert_eq!(seen, 3);
+        assert_eq!(at_the_start, Err(refusal()));
+    }
+
+    #[test]
+    fn a_record_can_take_one_mebibyte_and_no_more() {
+        let tag = |length: usize| {
+            let tag = |name: String| json!({"id": 1, "name": name});
+            let frame = tag(String::new()).to_string().len();
+            tag("a".repeat(length - frame))
+        };
+        let read_tags = |tags: Value| {
+            let mut members = document();
+            members[5].1 = tags;
+            read(&text(&members))
+        };
+        let largest = tag(MAX_ARCHIVE_RECORD_BYTES);
+        let too_large = tag(MAX_ARCHIVE_RECORD_BYTES + 1);
+
+        let (_, records) = read_tags(json!([largest, largest])).unwrap();
+
+        assert_eq!(records.len(), 6);
+        for tags in [json!([too_large]), json!([largest, too_large])] {
+            let refused = read_tags(tags).unwrap_err();
+            assert!(refused.reason.contains("more than 1 MiB"), "{refused}");
+        }
+    }
+
+    #[test]
+    fn in_a_record_an_unknown_member_is_skipped_and_an_optional_one_can_be_left_out() {
+        let expected = read(&text(&document())).unwrap();
+        let mut members = document();
+        let mut left_out = 0;
+        for (_, section) in &mut members[3..] {
+            for record in section.as_array_mut().unwrap() {
+                let record = record.as_object_mut().unwrap();
+                let before = record.len();
+                record.retain(|_, value| !value.is_null());
+                left_out += before - record.len();
+                record.insert("later".to_owned(), json!({"nested": [1, 2]}));
+            }
+        }
+        assert!(left_out > 0);
+
+        assert_eq!(read(&text(&members)).unwrap(), expected);
+    }
+}
