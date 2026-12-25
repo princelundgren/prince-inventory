@@ -1,12 +1,16 @@
+import { useAppShellMobile } from '@astryxdesign/core/AppShell';
 import { Button } from '@astryxdesign/core/Button';
 import { Center } from '@astryxdesign/core/Center';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
+import { Icon } from '@astryxdesign/core/Icon';
+import { IconButton } from '@astryxdesign/core/IconButton';
 import { SideNav, SideNavItem, SideNavSection } from '@astryxdesign/core/SideNav';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { Text } from '@astryxdesign/core/Text';
 import { useQuery } from '@tanstack/react-query';
 import { useLocation } from 'react-router';
 import type { LocationNode } from '../api/generated/model';
+import { PlusIcon } from '../icons';
 import {
   FilterError,
   inLocation,
@@ -25,6 +29,7 @@ export function LocationNav() {
   const address = pathname === '/' ? tryReadFilter(new URLSearchParams(search)) : undefined;
   const listed = address instanceof FilterError ? undefined : address;
   const filter = listed ?? {};
+  const { closeMobileNav } = useAppShellMobile();
 
   return (
     <SideNav>
@@ -35,7 +40,19 @@ export function LocationNav() {
           isSelected={listed !== undefined && listed.location === undefined}
         />
       </SideNavSection>
-      <SideNavSection title="Locations">
+      <SideNavSection
+        title="Locations"
+        endContent={
+          <IconButton
+            label="New location"
+            icon={<Icon icon={PlusIcon} />}
+            size="sm"
+            variant="ghost"
+            href="/locations/new"
+            onClick={closeMobileNav}
+          />
+        }
+      >
         <LocationItems filter={filter} />
       </SideNavSection>
     </SideNav>
