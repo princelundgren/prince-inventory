@@ -1,12 +1,16 @@
-use std::io;
+use std::fs::File;
+use std::io::{self, Read, Write};
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
+use flate2::Compression;
+use flate2::write::GzEncoder;
 use prince_inventory_core::{
-    ARCHIVE_FORMAT, ARCHIVE_VERSION, ArchiveChecker, ArchiveError, ArchivedItem, LastIds,
-    MAX_ARCHIVE_JSON_BYTES, MAX_ARCHIVE_RECORD_BYTES,
+    ARCHIVE_FORMAT, ARCHIVE_VERSION, ArchiveChecker, ArchiveError, ArchivedItem, AttachmentId,
+    LastIds, MAX_ARCHIVE_JSON_BYTES, MAX_ARCHIVE_RECORD_BYTES, Sha256Digest,
 };
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
 use sqlx::types::Json;
@@ -20,6 +24,7 @@ use super::items::item_from_row;
 use super::locations::{location_from_row, select_locations};
 use super::tags::tag_from_row;
 use super::{Service, ServiceError, ServiceResult};
+use crate::blob::{BlobStore, digest_of};
 
 /// How many rows of one kind are in memory at a time.
 const PAGE_ROWS: i64 = 500;
@@ -65,7 +70,59 @@ impl AsyncRead for Export {
     }
 }
 
+/// What an attachment says about its file.
+struct StoredFile {
+    attachment: AttachmentId,
+    digest: Sha256Digest,
+    size_bytes: i64,
+}
+
 impl Service {
+    /// The whole inventory of one snapshot as a `.tar.gz`: `inventory.json`, then each file once
+    /// as `attachments/<sha256>`. It is written to a temporary file in the attachments directory.
+    /// Uploads and deletions go on meanwhile, and no file is removed until it is done. The work
+    /// ends soon after this future is dropped.
+    ///
+    /// Fails with [`ServiceError::DamagedData`] if a record or file is one a restore would refuse.
+    pub async fn export_archive(&self) -> ServiceResult<Export> {
+        let stop = CancellationToken::new();
+        let _stop_when_dropped = stop.clone().drop_guard();
+        let service = self.clone();
+        run_to_completion(async move {
+            // Before the snapshot, so that no file it names can be removed.
+            service.keep_files().await;
+            let writer = service.clone();
+            // On a task of its own, so that a panic in it cannot leave the files kept for good.
+            let archive = run_to_completion(async move { writer.write_archive(stop).await }).await;
+            service.stop_keeping_files().await;
+            Ok(Export::open(archive?)?)
+        })
+        .await
+    }
+
+    async fn keep_files(&self) {
+        let _guard = self.blobs.lock().await;
+        self.blobs.keep_files();
+    }
+
+    async fn stop_keeping_files(&self) {
+        let _guard = self.blobs.lock().await;
+        if self.blobs.stop_keeping()
+            && let Err(error) = self.release_pending().await
+        {
+            tracing::warn!(%error, "failed to remove unused files after an export");
+        }
+    }
+
+    async fn write_archive(&self, stop: CancellationToken) -> ServiceResult<NamedTempFile> {
+        let (inventory, files) = self.write_inventory(&stop).await?;
+        let archive = self.blobs.temp_file()?;
+        let blobs = self.blobs.clone();
+        tokio::task::spawn_blocking(move || pack(archive, inventory, files, &blobs, &stop))
+            .await
+            .map_err(io::Error::from)?
+    }
+
     /// The archive's `inventory.json` of one snapshot, written to a temporary file in the
     /// attachments directory. The work ends early if this future is dropped.
     ///
@@ -75,13 +132,16 @@ impl Service {
         let _stop_when_dropped = stop.clone().drop_guard();
         let service = self.clone();
         run_to_completion(async move {
-            let inventory = service.write_inventory(&stop).await?;
+            let (inventory, _) = service.write_inventory(&stop).await?;
             Ok(Export::open(inventory)?)
         })
         .await
     }
 
-    async fn write_inventory(&self, stop: &CancellationToken) -> ServiceResult<NamedTempFile> {
+    async fn write_inventory(
+        &self,
+        stop: &CancellationToken,
+    ) -> ServiceResult<(NamedTempFile, Vec<StoredFile>)> {
         // One snapshot for every read, so that what a record refers to is there.
         let mut tx = self.pool.begin().await?;
         let last_ids = last_ids(&mut tx).await?;
@@ -103,6 +163,7 @@ impl Service {
             inventory.record(&name, &field)?;
         }
 
+        let mut files = Vec::new();
         inventory
             .copy_section(
                 &mut tx,
@@ -140,12 +201,19 @@ impl Service {
                 "attachment",
                 select_attachments!("WHERE id > ? ORDER BY id LIMIT ?"),
                 attachment_from_row,
-                |attachment| checker.attachment(attachment),
+                |attachment| {
+                    files.push(StoredFile {
+                        attachment: attachment.id,
+                        digest: attachment.sha256.clone(),
+                        size_bytes: attachment.size_bytes,
+                    });
+                    checker.attachment(attachment)
+                },
             )
             .await?;
 
         checker.finish()?;
-        inventory.finish(stop).await
+        Ok((inventory.finish(stop).await?, files))
     }
 }
 
@@ -240,9 +308,7 @@ impl InventoryWriter {
 
     /// Fails once the file would pass its limit, or if the export is to stop.
     async fn flush(&mut self, stop: &CancellationToken) -> ServiceResult<()> {
-        if stop.is_cancelled() {
-            return Err(io::Error::from(io::ErrorKind::Interrupted).into());
-        }
+        go_on(stop)?;
         self.written += self.page.len() as u64;
         if self.written > self.limit {
             let reason = format!("it takes more than {} bytes", self.limit);
@@ -259,6 +325,121 @@ impl InventoryWriter {
         self.file.flush().await?;
         Ok(self.temporary)
     }
+}
+
+/// Writes the `.tar.gz` of `inventory` and `files` into `archive`.
+fn pack(
+    archive: NamedTempFile,
+    inventory: NamedTempFile,
+    mut files: Vec<StoredFile>,
+    blobs: &BlobStore,
+    stop: &CancellationToken,
+) -> ServiceResult<NamedTempFile> {
+    let mut tar = tar::Builder::new(GzEncoder::new(archive.as_file(), Compression::default()));
+    let json = inventory.reopen()?;
+    let size = json.metadata()?.len();
+    let json = UntilStopped {
+        content: json,
+        stop,
+    };
+    append(&mut tar, "inventory.json", size, json)?;
+    drop(inventory);
+    files.sort_by(|a, b| {
+        (a.digest.as_str(), a.attachment.0).cmp(&(b.digest.as_str(), b.attachment.0))
+    });
+    for same_content in files.chunk_by(|a, b| a.digest == b.digest) {
+        go_on(stop)?;
+        append_file(&mut tar, blobs, same_content, stop)?;
+    }
+    tar.into_inner()?.finish()?;
+    Ok(archive)
+}
+
+/// Adds the one file of these attachments, which share a digest, if it is what each of them says.
+fn append_file(
+    tar: &mut tar::Builder<impl Write>,
+    blobs: &BlobStore,
+    attachments: &[StoredFile],
+    stop: &CancellationToken,
+) -> ServiceResult<()> {
+    let first = &attachments[0];
+    let refuse = |file: &StoredFile, reason: &str| {
+        damaged(&format!("attachment {}", file.attachment.0), reason)
+    };
+    let content = match File::open(blobs.path(&first.digest)) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Err(refuse(first, "its file is missing"));
+        }
+        content => content?,
+    };
+    let length = content.metadata()?.len();
+    let wrong_size = |file: &&StoredFile| u64::try_from(file.size_bytes) != Ok(length);
+    if let Some(wrong) = attachments.iter().find(wrong_size) {
+        let reason = format!("its file has {length} bytes, not {}", wrong.size_bytes);
+        return Err(refuse(wrong, &reason));
+    }
+    let mut content = Hashing {
+        content: UntilStopped { content, stop },
+        hash: Sha256::new(),
+    };
+    let name = format!("attachments/{}", first.digest.as_str());
+    append(tar, &name, length, &mut content)?;
+    if digest_of(content.hash) != first.digest {
+        return Err(refuse(first, "its file does not match its digest"));
+    }
+    Ok(())
+}
+
+/// A regular file that only its owner can read, with nothing about who or when.
+fn append(
+    tar: &mut tar::Builder<impl Write>,
+    name: &str,
+    size: u64,
+    content: impl Read,
+) -> io::Result<()> {
+    let mut header = tar::Header::new_gnu();
+    header.set_entry_type(tar::EntryType::Regular);
+    header.set_mode(0o600);
+    header.set_uid(0);
+    header.set_gid(0);
+    header.set_mtime(0);
+    header.set_size(size);
+    tar.append_data(&mut header, name, content)
+}
+
+/// Hashes what is read through it.
+struct Hashing<R> {
+    content: R,
+    hash: Sha256,
+}
+
+impl<R: Read> Read for Hashing<R> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let count = self.content.read(buffer)?;
+        self.hash.update(&buffer[..count]);
+        Ok(count)
+    }
+}
+
+/// Can be read until the export is to stop.
+struct UntilStopped<'a, R> {
+    content: R,
+    stop: &'a CancellationToken,
+}
+
+impl<R: Read> Read for UntilStopped<'_, R> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        go_on(self.stop)?;
+        self.content.read(buffer)
+    }
+}
+
+/// Fails once the export is to stop.
+fn go_on(stop: &CancellationToken) -> io::Result<()> {
+    if stop.is_cancelled() {
+        return Err(io::Error::other("the export was stopped"));
+    }
+    Ok(())
 }
 
 async fn last_ids(conn: &mut SqliteConnection) -> ServiceResult<LastIds> {
