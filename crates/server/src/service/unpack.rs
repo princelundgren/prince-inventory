@@ -37,6 +37,8 @@ pub(super) struct Inventory {
     /// The JSON itself
     pub(super) content: NamedTempFile,
     pub(super) last_ids: LastIds,
+    /// The digest of the records as an export writes them, whatever the last IDs
+    pub(super) records: Sha256Digest,
     /// The size of each file the attachments name
     file_sizes: HashMap<Sha256Digest, u64>,
 }
@@ -169,7 +171,7 @@ fn copy_entry<R: Read>(
 
 /// Holds an `inventory.json` to the rules of a restore. Its records can take at most `limit` bytes
 /// in an export, which can be more than they take here.
-fn check_inventory(
+pub(super) fn check_inventory(
     content: NamedTempFile,
     limit: u64,
     stop: &CancellationToken,
@@ -190,6 +192,7 @@ fn check_inventory(
             section: None,
             last_ids,
             checker: ArchiveChecker::for_restore(last_ids)?,
+            records: Sha256::new(),
             file_sizes: HashMap::new(),
         })
     };
@@ -205,6 +208,7 @@ fn check_inventory(
     Ok(Inventory {
         content,
         last_ids: check.last_ids,
+        records: digest_of(check.records),
         file_sizes: check.file_sizes,
     })
 }
@@ -217,6 +221,7 @@ struct Check {
     section: Option<Discriminant<ArchiveRecord>>,
     last_ids: LastIds,
     checker: ArchiveChecker,
+    records: Sha256,
     file_sizes: HashMap<Sha256Digest, u64>,
 }
 
@@ -260,6 +265,7 @@ impl Check {
                 "an export of it takes more than {limit} bytes"
             )));
         }
+        self.records.update(&json);
         Ok(())
     }
 

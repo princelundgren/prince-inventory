@@ -1,8 +1,8 @@
 use std::io::{self, BufReader};
 
 use prince_inventory_core::{
-    ArchiveError, ArchiveRecord, ArchivedItem, Attachment, LastIds, Location, Sha256Digest, Tag,
-    read_inventory, tag_name_key,
+    ArchiveError, ArchiveRecord, ArchivedItem, Attachment, LastIds, Location,
+    MAX_ARCHIVE_JSON_BYTES, Sha256Digest, Tag, read_inventory, tag_name_key,
 };
 use sqlx::sqlite::SqliteConnection;
 use sqlx::types::Json;
@@ -14,7 +14,7 @@ use tokio_util::sync::CancellationToken;
 use super::attachments::{mark_pending, run_to_completion};
 use super::export::{UntilStopped, go_on};
 use super::fields::insert_field;
-use super::unpack::{Inventory, Unpacked, unpack};
+use super::unpack::{Inventory, Unpacked, check_inventory, unpack};
 use super::{Service, ServiceError, ServiceResult};
 
 /// How many records wait between reading and storing them.
@@ -57,7 +57,8 @@ impl Service {
     /// timestamp: all of it or, on any failure, nothing. The work ends soon after this future is
     /// dropped, unless it is about to be committed.
     ///
-    /// Fails with [`ServiceError::InventoryNotEmpty`] unless the inventory is empty.
+    /// Fails with [`ServiceError::InventoryNotEmpty`] unless the inventory is empty or has the
+    /// records of the archive already. Then no record changes, and its files are put back.
     pub async fn restore_archive(&self, archive: IncomingArchive) -> ServiceResult<()> {
         let stop = CancellationToken::new();
         let _stop_when_dropped = stop.clone().drop_guard();
@@ -91,10 +92,12 @@ impl Service {
         Unpacked { inventory, files }: Unpacked,
         stop: CancellationToken,
     ) -> ServiceResult<()> {
-        if !is_empty(&mut *self.pool.acquire().await?).await? {
-            return Err(ServiceError::InventoryNotEmpty);
-        }
+        // First, so that a restore of the same archive that is under way is seen once it is done.
         let _guard = self.blobs.lock().await;
+        let is_empty = is_empty(&mut *self.pool.acquire().await?).await?;
+        if !is_empty {
+            self.require_same(&inventory, stop.clone()).await?;
+        }
         go_on(&stop)?;
         let digests = files.iter().map(|(digest, _)| digest.clone()).collect();
         // A file that is here already may be of another database, so a failure must not remove it.
@@ -102,12 +105,42 @@ impl Service {
         self.list_as_pending(&added).await?;
         let restored = async {
             self.blobs.place(files).await?;
-            self.store_records(&inventory, stop).await
+            if is_empty {
+                self.store_records(&inventory, stop).await?;
+            }
+            Ok(())
         }
         .await;
-        // Those no attachment names go, which is all of them after a failure.
+        // Those no attachment names go: all of them after a failure, and otherwise one whose
+        // attachment was deleted meanwhile.
         self.release_blobs(added).await;
         restored
+    }
+
+    /// Fails unless this inventory has the records of the archive, and has given out its last IDs.
+    async fn require_same(
+        &self,
+        archived: &Inventory,
+        stop: CancellationToken,
+    ) -> ServiceResult<()> {
+        let own = async {
+            let (own, _) = self.write_inventory(&stop).await?;
+            let stop = stop.clone();
+            blocking(move || check_inventory(own, MAX_ARCHIVE_JSON_BYTES, &stop)).await
+        };
+        match own.await {
+            Ok(own)
+                if own.records == archived.records
+                    && given_out(archived.last_ids, own.last_ids) =>
+            {
+                Ok(())
+            }
+            // One that cannot be exported is no archive's.
+            Ok(_) | Err(ServiceError::DamagedData(_) | ServiceError::InvalidArchive(_)) => {
+                Err(ServiceError::InventoryNotEmpty)
+            }
+            Err(error) => Err(error),
+        }
     }
 
     async fn list_as_pending(&self, digests: &[Sha256Digest]) -> ServiceResult<()> {
@@ -179,6 +212,14 @@ async fn is_empty(conn: &mut SqliteConnection) -> ServiceResult<bool> {
     .fetch_one(conn)
     .await?;
     Ok(!any)
+}
+
+/// Whether none of the `wanted` IDs would be given out again after `own`.
+fn given_out(wanted: LastIds, own: LastIds) -> bool {
+    wanted.item <= own.item
+        && wanted.location <= own.location
+        && wanted.tag <= own.tag
+        && wanted.attachment <= own.attachment
 }
 
 async fn insert_record(conn: &mut SqliteConnection, record: ArchiveRecord) -> ServiceResult<()> {
@@ -304,6 +345,8 @@ async fn blocking<T: Send + 'static>(
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use prince_inventory_core::{AttachmentTarget, ItemDraft, ItemId};
     use tokio::io::AsyncReadExt;
 
@@ -376,6 +419,29 @@ mod tests {
 
         let refused = refused.unwrap_err();
         assert!(matches!(refused, ServiceError::InventoryNotEmpty));
+        assert_eq!(items(&service).await, 1);
+    }
+
+    #[tokio::test]
+    async fn the_same_archive_again_waits_for_the_first_to_be_stored() {
+        let (service, _dir) = service().await;
+        let archive = archive_of_one_item().await;
+        let stop = CancellationToken::new();
+        let first = received(&service, &archive).await;
+        let first = service.unpack_archive(first, stop.clone()).await.unwrap();
+        let again = received(&service, &archive).await;
+        let again = service.unpack_archive(again, stop.clone()).await.unwrap();
+
+        let storing = service.blobs.lock().await;
+        let mut again = std::pin::pin!(service.restore(again, stop.clone()));
+        // Long enough to look at the inventory, if it did so before its turn.
+        let early = tokio::time::timeout(Duration::from_millis(200), &mut again).await;
+        assert!(early.is_err());
+        let first = service.store_records(&first.inventory, stop).await;
+        first.unwrap();
+        drop(storing);
+
+        again.await.unwrap();
         assert_eq!(items(&service).await, 1);
     }
 }

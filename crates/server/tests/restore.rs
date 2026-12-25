@@ -184,6 +184,37 @@ async fn an_inventory_that_gave_out_higher_ids_goes_on_from_them() {
 }
 
 #[tokio::test]
+async fn the_same_archive_again_changes_nothing() {
+    let (service, dir) = inventory().await;
+    let archive = exported(&service).await;
+    let gone = service.create_item(&ItemDraft::new("gone")).await.unwrap();
+    service.delete_item(gone.id).await.unwrap();
+    let before = exported(&service).await;
+
+    restore(&service, &archive).await.unwrap();
+
+    assert_eq!(exported(&service).await, before);
+    assert_eq!(temporary_files(&dir), 0);
+}
+
+#[tokio::test]
+async fn the_same_archive_again_puts_lost_and_damaged_files_back() {
+    let (service, dir) = inventory().await;
+    let target = AttachmentTarget::Item(ItemId(1));
+    let attached = service.attach(target, "b.txt", "text/plain", "warranty".into());
+    attached.await.unwrap();
+    let archive = exported(&service).await;
+    let attachments = dir.path().join("attachments");
+    fs::remove_file(attachments.join(sha256("manual"))).unwrap();
+    fs::write(attachments.join(sha256("warranty")), "damage").unwrap();
+
+    restore(&service, &archive).await.unwrap();
+
+    assert_eq!(pending(&dir).await, [""; 0]);
+    assert_eq!(exported(&service).await, archive);
+}
+
+#[tokio::test]
 async fn an_inventory_with_other_records_is_refused() {
     let (original, _original_dir) = inventory().await;
     let archive = exported(&original).await;
@@ -213,6 +244,21 @@ async fn an_inventory_with_other_records_is_refused() {
         assert_eq!(exported(&service).await, before);
         assert_eq!(temporary_files(&dir), 0);
     }
+}
+
+#[tokio::test]
+async fn the_same_records_with_higher_last_ids_are_refused() {
+    let (service, _dir) = inventory().await;
+    let entries = unpacked(&exported(&service).await);
+    let higher = with_json(
+        &entries,
+        r#""last_ids":{"item":2"#,
+        r#""last_ids":{"item":3"#,
+    );
+
+    let refused = restore(&service, &packed(&higher)).await.unwrap_err();
+
+    assert!(matches!(refused, ServiceError::InventoryNotEmpty));
 }
 
 #[tokio::test]
