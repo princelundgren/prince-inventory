@@ -14,6 +14,7 @@ import { hasCode } from './api/request';
 import { renewSession } from './api/session';
 import { defaultThemeSlug, themes } from './astryx-themes';
 import { LocationNav } from './locations/LocationNav';
+import { FieldSettingsPage } from './pages/FieldSettingsPage';
 import { EditItemPage, NewItemPage } from './pages/ItemFormPage';
 import { ItemPage } from './pages/ItemPage';
 import { ItemsPage } from './pages/ItemsPage';
@@ -56,7 +57,12 @@ function Layout() {
             topNav={
               <TopNav
                 heading={<TopNavHeading heading="Prince Inventory" headingHref="/" />}
-                endContent={<SignOutButton />}
+                endContent={
+                  <>
+                    <Button label="Settings" variant="ghost" href="/settings/fields" />
+                    <SignOutButton />
+                  </>
+                }
               />
             }
           >
@@ -89,6 +95,7 @@ const router = createBrowserRouter([
       { path: '/locations/new', element: <NewLocationPage /> },
       { path: '/locations/:id', element: <LocationPage /> },
       { path: '/locations/:id/edit', element: <EditLocationPage /> },
+      { path: '/settings/fields', element: <FieldSettingsPage /> },
       { path: '*', element: <PageNotFound /> },
     ],
   },
