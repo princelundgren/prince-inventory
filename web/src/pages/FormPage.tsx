@@ -1,4 +1,3 @@
-import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { FormLayout } from '@astryxdesign/core/FormLayout';
@@ -9,9 +8,10 @@ import { VStack } from '@astryxdesign/core/VStack';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRef, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { useBeforeUnload, useBlocker, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
 import { hasCode } from '../api/request';
 import { readAgain, writeFailure } from '../api/use-write';
+import { LeaveGuard } from './LeaveGuard';
 import { useFocusIfLost } from './use-focus-if-lost';
 import { useIsMounted } from './use-is-mounted';
 
@@ -103,37 +103,13 @@ export function FormPage({ title, hasChanges, check, save, cancelHref, children 
       </form>
       <LeaveGuard
         isNeeded={() => hasChanges && !isSaved.current}
-        isSaving={saving.isPending}
+        title={saving.isPending ? 'Leave while saving?' : 'Leave without saving?'}
+        description={
+          saving.isPending
+            ? 'If this form cannot be saved, a message says so, but what you changed is lost.'
+            : 'What you changed in this form will be lost.'
+        }
       />
     </VStack>
-  );
-}
-
-interface LeaveGuardProps {
-  isNeeded: () => boolean;
-  isSaving: boolean;
-}
-
-function LeaveGuard({ isNeeded, isSaving }: LeaveGuardProps) {
-  const blocker = useBlocker(isNeeded);
-  useBeforeUnload((event) => {
-    if (isNeeded()) {
-      event.preventDefault();
-    }
-  });
-  return (
-    <AlertDialog
-      isOpen={blocker.state === 'blocked'}
-      onOpenChange={() => blocker.reset?.()}
-      title={isSaving ? 'Leave while saving?' : 'Leave without saving?'}
-      description={
-        isSaving
-          ? 'If this form cannot be saved, a message says so, but what you changed is lost.'
-          : 'What you changed in this form will be lost.'
-      }
-      actionLabel="Leave"
-      cancelLabel="Stay"
-      onAction={() => blocker.proceed?.()}
-    />
   );
 }
