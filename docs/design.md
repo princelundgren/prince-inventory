@@ -245,7 +245,7 @@ The top bar leads to the settings, the item list to a new item and to the page o
 
 **Forms** are pages, not dialogs: an item form has a control for every custom field, which a dialog on a phone has no room for, and the browser's back button leaves it.
 
-- **Only what was changed is sent**, compared with the record as it was when the form opened, so saving does not undo a change made elsewhere to another value. A form refuses to send a new whole number outside ±(2^53 − 1), which the browser may round.
+- **Only what was changed is sent**, compared with the record as it was when the form opened, so saving does not undo a change made elsewhere to another value. A form refuses to send a new whole number outside ±(2^53 − 1), which the browser may round. Numbers are typed as text for this: Astryx's `NumberInput` changes a number that is out of range to the nearest one allowed.
 - **Custom fields** each have the control of their type, with several lines for text. An empty control means no value, so a boolean is a choice of "Yes", "No" or nothing, not a checkbox. The server fills in the default of a field that a new record leaves out, so the control starts empty and says which default an empty one gets.
 - **Checks** are the server's. The form shows its message and keeps what was typed. A write that got no answer, or a `5xx`, may have been done, and the form says so before it is sent again.
 - **Leaving a form with changes** asks first, also when the browser tab is closed or reloaded. React Router can only do that in a data router (`createBrowserRouter`), so the app uses one. When the session ends, what was typed is lost. That is accepted: a session lasts 30 days, and keeping the form would mean keeping data after signing out.
