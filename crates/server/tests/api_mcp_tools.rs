@@ -103,6 +103,80 @@ async fn the_lists_of_locations_tags_and_fields_are_answered() {
     assert_eq!(fields[0]["field_type"], "integer");
 }
 
+fn names(page: &Value) -> Vec<&str> {
+    let items = page["items"].as_array().unwrap();
+    items
+        .iter()
+        .map(|item| item["name"].as_str().unwrap())
+        .collect()
+}
+
+#[tokio::test]
+async fn a_search_takes_words_and_filters_and_leaves_the_long_parts_out() {
+    let (base, service, _dir) = serve().await;
+    define(&service, EntityType::Item, "color", FieldType::Text).await;
+    let room = service.create_location(&LocationDraft::new("room")).await;
+    let room = room.unwrap().id;
+    let mut box_ = LocationDraft::new("box");
+    box_.parent_id = Some(room);
+    let box_ = service.create_location(&box_).await.unwrap().id;
+    let mut drill = ItemDraft::new("drill");
+    drill.location_id = Some(box_);
+    drill.description = "cordless".to_owned();
+    drill.extra.insert("color".to_owned(), json!("red"));
+    let drill = service.create_item(&drill).await.unwrap().id;
+    let tag = service.create_tag("tools").await.unwrap().id;
+    service.add_item_tag(drill, tag).await.unwrap();
+    service.create_item(&ItemDraft::new("saw")).await.unwrap();
+    let mut old = ItemDraft::new("anvil");
+    old.archived = true;
+    service.create_item(&old).await.unwrap();
+
+    for (arguments, expected) in [
+        (json!({}), vec!["drill", "saw"]),
+        (json!({"query": "  "}), vec!["drill", "saw"]),
+        (json!({"query": "cordl"}), vec!["drill"]),
+        (json!({"query": "--"}), vec![]),
+        (json!({"location_id": room.0}), vec![]),
+        (
+            json!({"location_id": room.0, "nested": true}),
+            vec!["drill"],
+        ),
+        (json!({"tag_ids": [tag.0]}), vec!["drill"]),
+        (json!({"fields": ["color=red"]}), vec!["drill"]),
+        (json!({"archived": "only"}), vec!["anvil"]),
+        (
+            json!({"archived": "include"}),
+            vec!["drill", "saw", "anvil"],
+        ),
+    ] {
+        let page = data(&base, "search_items", arguments.clone()).await;
+        assert_eq!(names(&page), expected, "{arguments}");
+    }
+    let second = data(&base, "search_items", json!({"limit": 1, "offset": 1})).await;
+    assert_eq!((names(&second), &second["total"]), (vec!["saw"], &json!(2)));
+    let found = data(&base, "search_items", json!({"query": "drill"})).await;
+    assert_eq!(
+        found["items"][0],
+        json!({"id": drill.0, "name": "drill", "quantity": 1, "location_id": box_.0,
+            "archived": false})
+    );
+}
+
+#[tokio::test]
+async fn a_filter_the_api_refuses_is_refused_as_a_tool_error() {
+    let (base, _service, _dir) = serve().await;
+
+    for arguments in [
+        json!({"nested": true}),
+        json!({"fields": ["color"]}),
+        json!({"archived": "yes"}),
+    ] {
+        let code = refusal(&base, "search_items", arguments.clone()).await;
+        assert_eq!(code, "validation", "{arguments}");
+    }
+}
+
 #[tokio::test]
 async fn an_item_and_a_location_say_where_they_are_and_what_belongs_to_them() {
     let (base, service, _dir) = serve().await;
