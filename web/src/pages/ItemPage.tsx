@@ -1,16 +1,12 @@
 import { BreadcrumbItem, Breadcrumbs } from '@astryxdesign/core/Breadcrumbs';
-import { Button } from '@astryxdesign/core/Button';
-import { Center } from '@astryxdesign/core/Center';
-import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { HStack } from '@astryxdesign/core/HStack';
 import { Link } from '@astryxdesign/core/Link';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
-import { Spinner } from '@astryxdesign/core/Spinner';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { Token } from '@astryxdesign/core/Token';
 import { VStack } from '@astryxdesign/core/VStack';
 import { useQuery } from '@tanstack/react-query';
-import { useRef, type ReactNode } from 'react';
+import { useRef } from 'react';
 import { useParams } from 'react-router';
 import type { FieldDefinition, Item, Tag } from '../api/generated/model';
 import { hasCode } from '../api/request';
@@ -21,6 +17,7 @@ import { inLocation, listAddress, readWholeNumber } from '../items/item-filter';
 import { itemQuery, itemTagsQuery } from '../items/item-query';
 import { QuantityControl } from '../items/QuantityControl';
 import { locationPath, locationsQuery } from '../locations/locations-query';
+import { ItemNotFound, NotLoaded } from './missing-data';
 import { useFocusIfLost } from './use-focus-if-lost';
 
 export function ItemPage() {
@@ -40,59 +37,7 @@ function StoredItem({ id }: { id: number }) {
   if (item.data !== undefined && tags.data !== undefined && fields.data !== undefined) {
     return <ItemDetails item={item.data} tags={tags.data} fields={fields.data} />;
   }
-  const failed = [item, tags, fields].filter(({ isLoadingError }) => isLoadingError);
-  if (failed.length === 0) {
-    return (
-      <Center padding={8}>
-        <Spinner size="lg" />
-      </Center>
-    );
-  }
-  return (
-    <Problem
-      title="Could not get the item"
-      description={failed[0]?.error?.message}
-      action={
-        <Button
-          label="Try again"
-          onClick={() => failed.forEach((query) => void query.refetch())}
-        />
-      }
-    />
-  );
-}
-
-function ItemNotFound() {
-  return (
-    <Problem
-      title="Item not found"
-      description="It may have been deleted."
-      action={<Button label="All items" href="/" />}
-    />
-  );
-}
-
-interface ProblemProps {
-  title: string;
-  description: string | undefined;
-  action: ReactNode;
-}
-
-function Problem({ title, description, action }: ProblemProps) {
-  const problem = useRef<HTMLDivElement>(null);
-  useFocusIfLost(problem);
-
-  return (
-    <EmptyState
-      ref={problem}
-      tabIndex={-1}
-      style={{ outline: 'none' }}
-      headingLevel={1}
-      title={title}
-      description={description}
-      actions={action}
-    />
-  );
+  return <NotLoaded title="Could not get the item" queries={[item, tags, fields]} />;
 }
 
 interface ItemDetailsProps {

@@ -3,11 +3,12 @@ import { Button } from '@astryxdesign/core/Button';
 import { useAnnounce } from '@astryxdesign/core/hooks';
 import { HStack } from '@astryxdesign/core/HStack';
 import { useToast } from '@astryxdesign/core/Toast';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { deleteItem, patchItem } from '../api/generated/client';
 import type { Item } from '../api/generated/model';
 import { useWrite } from '../api/use-write';
+import { useIsMounted } from '../pages/use-is-mounted';
 
 export function ItemActions({ item }: { item: Item }) {
   const announce = useAnnounce();
@@ -62,15 +63,4 @@ function DeleteButton({ item }: { item: Item }) {
       />
     </>
   );
-}
-
-function useIsMounted() {
-  const isMounted = useRef(false);
-  useEffect(() => {
-    isMounted.current = true;
-    return () => {
-      isMounted.current = false;
-    };
-  }, []);
-  return isMounted;
 }

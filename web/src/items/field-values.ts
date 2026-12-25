@@ -23,6 +23,19 @@ export function shownFields(extra: ItemExtra, definitions: FieldDefinition[]): S
     }));
 }
 
+/** The value on one line. */
+export function valueText(value: unknown, definition: FieldDefinition): string {
+  const shown = shownValue(value, definition);
+  switch (shown.kind) {
+    case 'text':
+      return shown.text;
+    case 'link':
+      return shown.url;
+    case 'choices':
+      return shown.choices.join(', ');
+  }
+}
+
 function shownValue(value: unknown, { field_type, unit }: FieldDefinition): ShownValue {
   switch (field_type) {
     case 'boolean':

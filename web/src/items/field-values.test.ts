@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { FieldDefinition } from '../api/generated/model';
-import { shownFields } from './field-values';
+import { shownFields, valueText } from './field-values';
 
 function field(key: string, rest: Partial<FieldDefinition>): FieldDefinition {
   return {
@@ -43,4 +43,13 @@ test('keeps the order of the definitions and leaves out fields without a value',
 
 test('leaves out a field without a value whose key is a property of every object', () => {
   expect(shownFields({}, [field('constructor', {})])).toEqual([]);
+});
+
+test.each<[Partial<FieldDefinition>, unknown, string]>([
+  [{ field_type: 'boolean' }, false, 'No'],
+  [{ field_type: 'integer', unit: 'V' }, 12, '12 V'],
+  [{ field_type: 'url' }, 'https://a.example/', 'https://a.example/'],
+  [{ field_type: 'choice', multi_choice: true }, ['Wi-Fi', 'LoRa'], 'Wi-Fi, LoRa'],
+])('writes a value of %o on one line', (definition, value, text) => {
+  expect(valueText(value, field('a', definition))).toBe(text);
 });
