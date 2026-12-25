@@ -19,6 +19,7 @@ export function ItemActions({ item }: { item: Item }) {
 
   return (
     <HStack gap={2}>
+      <Button label="Edit" href={`/items/${item.id}/edit`} />
       <Button
         label={item.archived ? 'Unarchive' : 'Archive'}
         isLoading={archive.isPending}

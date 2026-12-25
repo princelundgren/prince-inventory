@@ -69,15 +69,26 @@ export function ItemsPage() {
   const { data: tree, isPending } = useQuery(locationsQuery);
   const locations = useMemo(() => locationNames(tree ?? []), [tree]);
   const locationName = (id: number) => locations.get(id) ?? (isPending ? '…' : 'Unknown');
-  const location =
-    filter instanceof FilterError || filter.location === undefined
-      ? undefined
-      : locations.get(filter.location);
+  const id = filter instanceof FilterError ? undefined : filter.location;
+  const name = id === undefined ? undefined : locations.get(id);
+  const location = name === undefined ? undefined : { id, name };
   return (
     <VStack padding={6} gap={4}>
-      <Heading level={1} ref={heading} tabIndex={-1} style={{ outline: 'none' }}>
-        {location === undefined ? 'Items' : `Items in ${location}`}
-      </Heading>
+      <HStack gap={3} vAlign="center" hAlign="between" wrap="wrap">
+        <Heading
+          level={1}
+          ref={heading}
+          tabIndex={-1}
+          style={{ outline: 'none', overflowWrap: 'anywhere' }}
+        >
+          {location === undefined ? 'Items' : `Items in ${location.name}`}
+        </Heading>
+        <Button
+          label="New item"
+          variant="primary"
+          href={location === undefined ? '/items/new' : `/items/new?location=${location.id}`}
+        />
+      </HStack>
       {filter instanceof FilterError ? (
         <FilterProblem message={filter.message} heading={heading} />
       ) : (

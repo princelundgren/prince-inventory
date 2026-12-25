@@ -13,7 +13,7 @@ interface NotLoadedProps {
 
 /** What a page shows until it has all its data: that it is loading, or what went wrong. */
 export function NotLoaded({ title, queries }: NotLoadedProps) {
-  const failed = queries.filter(({ isLoadingError }) => isLoadingError);
+  const failed = queries.filter(({ isError, isFetching }) => isError && !isFetching);
   if (failed.length === 0) {
     return (
       <Center padding={8}>

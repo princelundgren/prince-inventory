@@ -14,6 +14,20 @@ export function locationNames(tree: LocationNode[]): Map<number, string> {
   );
 }
 
+export interface LocationOption {
+  id: number;
+  /** Its name after the names of the locations that contain it. */
+  path: string;
+}
+
+/** Every location, each before the ones in it. */
+export function locationOptions(tree: LocationNode[], container = ''): LocationOption[] {
+  return tree.flatMap(({ id, name, children }) => {
+    const path = `${container}${name}`;
+    return [{ id, path }, ...locationOptions(children, `${path} / `)];
+  });
+}
+
 /** Whether the location is this one or inside it, at any depth. */
 export function holdsLocation(node: LocationNode, id: number | undefined): boolean {
   return node.id === id || node.children.some((child) => holdsLocation(child, id));
