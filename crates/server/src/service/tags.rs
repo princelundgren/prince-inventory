@@ -75,30 +75,45 @@ impl Service {
 
     /// Does nothing if the item already has the tag.
     pub async fn add_item_tag(&self, item: ItemId, tag: TagId) -> ServiceResult<()> {
-        let mut tx = self.begin_write().await?;
-        require(&mut tx, Entity::Item, item.0).await?;
-        require(&mut tx, Entity::Tag, tag.0).await?;
-        sqlx::query("INSERT INTO item_tags (item_id, tag_id) VALUES (?, ?) ON CONFLICT DO NOTHING")
-            .bind(item.0)
-            .bind(tag.0)
-            .execute(&mut *tx)
-            .await?;
-        tx.commit().await?;
-        Ok(())
+        self.edit_item_tags(item, &[tag], &[]).await.map(drop)
     }
 
     /// Does nothing if the item does not have the tag.
     pub async fn remove_item_tag(&self, item: ItemId, tag: TagId) -> ServiceResult<()> {
+        self.edit_item_tags(item, &[], &[tag]).await.map(drop)
+    }
+
+    /// Adds `add` to the item and then removes `remove`, all or none, and returns the tags it then
+    /// has. Adding a tag it has and removing one it lacks do nothing.
+    pub async fn edit_item_tags(
+        &self,
+        item: ItemId,
+        add: &[TagId],
+        remove: &[TagId],
+    ) -> ServiceResult<Vec<Tag>> {
         let mut tx = self.begin_write().await?;
         require(&mut tx, Entity::Item, item.0).await?;
-        require(&mut tx, Entity::Tag, tag.0).await?;
-        sqlx::query("DELETE FROM item_tags WHERE item_id = ? AND tag_id = ?")
+        for tag in add {
+            require(&mut tx, Entity::Tag, tag.0).await?;
+            sqlx::query(
+                "INSERT INTO item_tags (item_id, tag_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
+            )
             .bind(item.0)
             .bind(tag.0)
             .execute(&mut *tx)
             .await?;
+        }
+        for tag in remove {
+            require(&mut tx, Entity::Tag, tag.0).await?;
+            sqlx::query("DELETE FROM item_tags WHERE item_id = ? AND tag_id = ?")
+                .bind(item.0)
+                .bind(tag.0)
+                .execute(&mut *tx)
+                .await?;
+        }
+        let tags = fetch_item_tags(&mut tx, item).await?;
         tx.commit().await?;
-        Ok(())
+        Ok(tags)
     }
 
     /// The tags of one item, ordered by name ignoring case.

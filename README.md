@@ -93,7 +93,7 @@ token_file = "token" # relative to this file's folder
 
 ### Connect an AI client
 
-An AI app that speaks the [Model Context Protocol](https://modelcontextprotocol.io) over HTTP can search and read the inventory at `<server URL>/api/v1/mcp`. Give it an API key with the scope `read`, sent as `Authorization: Bearer <token>`. The server answers only to a host name it knows, so one behind a domain name needs `--public-url` or `PRINCE_INVENTORY_PUBLIC_URL`.
+An AI app that speaks the [Model Context Protocol](https://modelcontextprotocol.io) over HTTP can use the inventory at `<server URL>/api/v1/mcp`. Give it an API key with the scope `read` to search and read, or `write` to also add and change things, sent as `Authorization: Bearer <token>`. The server answers only to a host name it knows, so one behind a domain name needs `--public-url` or `PRINCE_INVENTORY_PUBLIC_URL`.
 
 ### Run the web UI in development
 
