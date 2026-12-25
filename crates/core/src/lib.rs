@@ -89,7 +89,7 @@ pub enum ValidationError {
     #[error("digest must be a SHA-256 digest in lowercase hex")]
     InvalidDigest,
     #[error(
-        "file name must be a single name of at most {max} characters without path separators or control characters",
+        "file name must be a single name of at most {max} characters without path separators, control characters or characters that reorder text",
         max = MAX_NAME_LEN
     )]
     InvalidFilename,

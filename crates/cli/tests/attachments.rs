@@ -84,7 +84,7 @@ async fn each_owner_lists_its_own_files() {
 #[tokio::test]
 async fn a_stored_name_is_not_printed_raw() {
     let (pinv, service, _dir) = inventory().await;
-    attach(&service, AttachmentTarget::Item(ItemId(1)), "a\u{202e}b").await;
+    attach(&service, AttachmentTarget::Item(ItemId(1)), "a\u{200b}b").await;
     let list = ["attach", "list", "--item", "1"];
 
     let text = pinv.run(&list).await;
@@ -92,7 +92,7 @@ async fn a_stored_name_is_not_printed_raw() {
 
     for run in [text, json] {
         assert_eq!(run.code, Some(0), "{}", run.stderr);
-        assert!(!run.stdout.contains('\u{202e}'), "{:?}", run.stdout);
+        assert!(!run.stdout.contains('\u{200b}'), "{:?}", run.stdout);
     }
 }
 
@@ -255,7 +255,7 @@ async fn a_file_comes_back_byte_for_byte() {
     let (pinv, service, _dir) = inventory().await;
     let item = AttachmentTarget::Item(ItemId(1));
     service
-        .attach(item, "a\u{202e}b", "image/png", binary())
+        .attach(item, "a\u{200b}b", "image/png", binary())
         .await
         .unwrap();
     let folder = folder(&[]);
@@ -277,7 +277,7 @@ async fn a_file_comes_back_byte_for_byte() {
     }
     assert_eq!(
         saved.stdout,
-        format!("saved #1 a\\u{{202e}}b (image/png, 10000 bytes) to {first}\n")
+        format!("saved #1 a\\u{{200b}}b (image/png, 10000 bytes) to {first}\n")
     );
     assert_eq!(
         (&record["id"], &record["size_bytes"]),

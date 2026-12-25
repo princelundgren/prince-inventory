@@ -1,3 +1,4 @@
+use prince_inventory_core::Filename;
 use prince_inventory_server::db;
 
 #[tokio::test]
@@ -59,4 +60,35 @@ async fn migrations_run_twice_and_create_the_tables() {
             "tags",
         ]
     );
+}
+
+#[tokio::test]
+async fn stored_file_names_lose_the_characters_that_reorder_text() {
+    let pool = db::connect_sqlite("sqlite::memory:").await.unwrap();
+    sqlx::migrate!().run_to(3, &pool).await.unwrap();
+    let reordering = ('\u{202a}'..='\u{202e}').chain('\u{2066}'..='\u{2069}');
+    let stored: String = "å"
+        .chars()
+        .chain(reordering)
+        .chain("fdp.exe".chars())
+        .collect();
+    sqlx::query(
+        "INSERT INTO attachments \
+         (entity_type, entity_id, filename, mime_type, sha256, size_bytes) \
+         VALUES ('item', 1, ?, 'text/plain', ?, 0)",
+    )
+    .bind(stored)
+    .bind("0a".repeat(32))
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    db::migrate(&pool).await.unwrap();
+
+    let name: String = sqlx::query_scalar("SELECT filename FROM attachments")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(name, format!("å{}fdp.exe", "\u{fffd}".repeat(9)));
+    assert!(Filename::parse(&name).is_ok());
 }
