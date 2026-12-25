@@ -1,7 +1,7 @@
 use axum::Json;
 use axum::extract::State;
 use prince_inventory_core::{
-    EntityType, FieldDefinition, FieldDeleteMode, FieldDeletion, FieldDraft, FieldKey,
+    EntityType, FieldDefinition, FieldDeleteMode, FieldDeletion, FieldDraft, FieldKey, FieldOrder,
     PresetRequest,
 };
 use serde::Deserialize;
@@ -34,6 +34,27 @@ pub(super) async fn list_fields(
     PathParam(entity): PathParam<EntityType>,
 ) -> Result<Json<Vec<FieldDefinition>>, ApiError> {
     Ok(Json(service.list_fields(entity).await?))
+}
+
+/// Change the order of the fields of items or locations
+///
+/// Nothing else about a field changes.
+#[utoipa::path(
+    put,
+    path = "/fields/{entity_type}",
+    params(("entity_type" = inline(EntityType), Path, description = "What has the fields")),
+    request_body = FieldOrder,
+    responses(
+        (status = 200, description = "Every field in the new order", body = Vec<FieldDefinition>),
+        Problems
+    )
+)]
+pub(super) async fn reorder_fields(
+    State(service): State<Service>,
+    PathParam(entity): PathParam<EntityType>,
+    JsonBody(order): JsonBody<FieldOrder>,
+) -> Result<Json<Vec<FieldDefinition>>, ApiError> {
+    Ok(Json(service.reorder_fields(entity, &order.keys).await?))
 }
 
 /// Add the item fields of a preset

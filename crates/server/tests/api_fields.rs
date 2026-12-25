@@ -78,6 +78,29 @@ async fn a_bad_field_path_or_body_is_refused() {
 }
 
 #[tokio::test]
+async fn fields_are_put_in_a_new_order() {
+    let (base, _service, _dir) = serve().await;
+    let http = common::http();
+    for key in ["a", "b"] {
+        let draft = json!({"name": key, "field_type": "text"});
+        let request = http.post(format!("{base}/fields/item/{key}")).json(&draft);
+        assert_eq!(request.send().await.unwrap().status(), 201);
+    }
+    let reorder = |body| http.put(format!("{base}/fields/item")).json(&body).send();
+
+    let reordered = reorder(json!({"keys": ["b", "a"]})).await.unwrap();
+
+    assert_eq!(reordered.status(), 200);
+    let fields: Vec<FieldDefinition> = reordered.json().await.unwrap();
+    let keys: Vec<_> = fields.iter().map(|field| field.key.as_str()).collect();
+    assert_eq!(keys, ["b", "a"]);
+    let incomplete = reorder(json!({"keys": ["b"]})).await.unwrap();
+    problem(incomplete, 409, "conflict").await;
+    let extra_member = reorder(json!({"keys": ["b", "a"], "extra": true}));
+    problem(extra_member.await.unwrap(), 422, "validation").await;
+}
+
+#[tokio::test]
 async fn a_preset_adds_item_fields_once() {
     let (base, _service, _dir) = serve().await;
     let http = common::http();

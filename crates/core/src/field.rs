@@ -109,6 +109,15 @@ pub struct FieldDeletion {
     pub discarded: u64,
 }
 
+/// The new order of an entity type's custom fields. Read from JSON, an unknown member is refused.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FieldOrder {
+    /// The key of every field of the entity type, each once
+    pub keys: Vec<FieldKey>,
+}
+
 /// The writable part of a custom field definition. Read from JSON, only `name` and `field_type`
 /// are required and an unknown member is refused.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

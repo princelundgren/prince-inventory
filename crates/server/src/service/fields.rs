@@ -133,6 +133,37 @@ impl Service {
         Ok(field)
     }
 
+    /// Gives the entity type's fields this order. Fails with a conflict unless `keys` names each of
+    /// them once, so a field added or deleted meanwhile is never lost from sight.
+    pub async fn reorder_fields(
+        &self,
+        entity: EntityType,
+        keys: &[FieldKey],
+    ) -> ServiceResult<Vec<FieldDefinition>> {
+        let mut tx = self.begin_write().await?;
+        let stored = fetch_fields(&mut tx, entity).await?;
+        if keys.len() != stored.len() || !stored.iter().all(|field| keys.contains(&field.key)) {
+            return Err(ServiceError::Conflict(format!(
+                "the {} fields may have changed: the order must name each of them once",
+                entity.as_str()
+            )));
+        }
+        for (sort_order, key) in (0_i64..).zip(keys) {
+            sqlx::query(
+                "UPDATE extra_field_definitions SET sort_order = ? \
+                 WHERE entity_type = ? AND key = ?",
+            )
+            .bind(sort_order)
+            .bind(entity.as_str())
+            .bind(key.as_str())
+            .execute(&mut *tx)
+            .await?;
+        }
+        let fields = fetch_fields(&mut tx, entity).await?;
+        tx.commit().await?;
+        Ok(fields)
+    }
+
     /// Returns how many records lost a value, archived items included; their `updated_at` moves.
     pub async fn delete_field(
         &self,

@@ -513,6 +513,71 @@
             ]
           }
         ]
+      },
+      "put": {
+        "summary": "Change the order of the fields of items or locations",
+        "description": "Nothing else about a field changes.",
+        "operationId": "reorder_fields",
+        "parameters": [
+          {
+            "name": "entity_type",
+            "in": "path",
+            "description": "What has the fields",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "item",
+                "location"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FieldOrder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Every field in the new order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FieldDefinition"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "manage"
+            ]
+          }
+        ]
       }
     },
     "/api/v1/fields/{entity_type}/{key}": {
@@ -2623,6 +2688,23 @@
       },
       "FieldKey": {
         "type": "string"
+      },
+      "FieldOrder": {
+        "type": "object",
+        "description": "The new order of an entity type's custom fields. Read from JSON, an unknown member is refused.",
+        "required": [
+          "keys"
+        ],
+        "properties": {
+          "keys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldKey"
+            },
+            "description": "The key of every field of the entity type, each once"
+          }
+        },
+        "additionalProperties": false
       },
       "FieldPreset": {
         "type": "string",
