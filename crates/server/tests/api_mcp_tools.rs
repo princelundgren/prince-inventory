@@ -73,7 +73,14 @@ const READ_TOOLS: [&str; 6] = [
     "list_tags",
     "search_items",
 ];
-const WRITE_TOOLS: [&str; 2] = ["add_item", "edit_item"];
+const WRITE_TOOLS: [&str; 6] = [
+    "add_item",
+    "add_location",
+    "add_tag",
+    "edit_item",
+    "edit_item_tags",
+    "edit_location",
+];
 
 #[tokio::test]
 async fn a_key_is_shown_the_tools_its_scope_opens() {
@@ -456,4 +463,91 @@ async fn an_item_change_the_api_refuses_changes_nothing() {
     }
     let item = data(&base, "get_item", json!({"id": id})).await;
     assert_eq!(item["name"], "drill");
+}
+
+#[tokio::test]
+async fn a_location_is_added_and_edited_as_a_merge_patch() {
+    let (base, service, _dir) = serve().await;
+    define(&service, EntityType::Location, "floor", FieldType::Integer).await;
+    let house = data(&base, "add_location", json!({"name": "house"})).await;
+    let house = house["id"].as_i64().unwrap();
+
+    let room = data(
+        &base,
+        "add_location",
+        json!({"name": "room", "parent_id": house, "description": "damp", "extra": {"floor": 2}}),
+    )
+    .await;
+    let id = room["id"].as_i64().unwrap();
+    let edited = data(
+        &base,
+        "edit_location",
+        json!({"id": id, "parent_id": null, "description": "dry", "extra": {"floor": null}}),
+    )
+    .await;
+
+    assert_eq!(room["parent_id"], house);
+    assert_eq!(room["description"], "damp");
+    assert_eq!(
+        (&edited["name"], &edited["parent_id"]),
+        (&json!("room"), &json!(null))
+    );
+    assert_eq!(edited["description"], "dry");
+    assert_eq!(edited["extra"], json!({}));
+}
+
+#[tokio::test]
+async fn a_location_cannot_be_moved_into_itself() {
+    let (base, service, _dir) = serve().await;
+    let id = service.create_location(&LocationDraft::new("house")).await;
+    let id = id.unwrap().id.0;
+
+    let code = refusal(&base, "edit_location", json!({"id": id, "parent_id": id})).await;
+
+    assert_eq!(code, "cycle");
+    let location = data(&base, "get_location", json!({"id": id})).await;
+    assert_eq!(location["parent_id"], json!(null));
+}
+
+#[tokio::test]
+async fn a_tag_is_added_once() {
+    let (base, _service, _dir) = serve().await;
+
+    let added = data(&base, "add_tag", json!({"name": "Tools"})).await;
+    let again = refusal(&base, "add_tag", json!({"name": "tools"})).await;
+
+    assert_eq!(added["name"], "Tools");
+    assert_eq!(again, "conflict");
+}
+
+#[tokio::test]
+async fn the_tags_of_an_item_are_changed_all_or_none() {
+    let (base, service, _dir) = serve().await;
+    let item = service
+        .create_item(&ItemDraft::new("drill"))
+        .await
+        .unwrap()
+        .id;
+    let old = service.create_tag("old").await.unwrap().id;
+    let new = service.create_tag("new").await.unwrap().id;
+    service.add_item_tag(item, old).await.unwrap();
+    let edit = |add: Value, remove: Value| json!({"item_id": item.0, "add": add, "remove": remove});
+
+    for (arguments, expected) in [
+        (edit(json!([new.0, 99]), json!([old.0])), "not_found"),
+        (edit(json!([new.0]), json!([old.0, 99])), "not_found"),
+        (edit(json!([new.0]), json!([new.0])), "validation"),
+        (edit(json!(vec![new.0; 101]), json!([])), "validation"),
+        (edit(json!([]), json!(vec![old.0; 101])), "validation"),
+    ] {
+        let code = refusal(&base, "edit_item_tags", arguments.clone()).await;
+        assert_eq!(code, expected, "{arguments}");
+    }
+    let kept = data(&base, "get_item", json!({"id": item.0})).await;
+    assert_eq!(kept["tags"], json!([{"id": old.0, "name": "old"}]));
+
+    let changed = edit(json!([new.0]), json!([old.0]));
+    let tags = data(&base, "edit_item_tags", changed).await;
+
+    assert_eq!(tags, json!([{"id": new.0, "name": "new"}]));
 }

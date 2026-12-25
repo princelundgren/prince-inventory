@@ -194,7 +194,7 @@ For `export` and `import`, see [Export and import](#export-and-import).
 
 ## AI clients (MCP)
 
-Of the tools below, `add_tag`, `edit_item_tags`, `add_location` and `edit_location` are not built yet. AI apps that cannot run `pinv`, such as those on a phone or on the web, use the inventory through the [Model Context Protocol](https://modelcontextprotocol.io) at `POST /api/v1/mcp`, with the same API keys as `pinv`.
+AI apps that cannot run `pinv`, such as those on a phone or on the web, use the inventory through the [Model Context Protocol](https://modelcontextprotocol.io) at `POST /api/v1/mcp`, with the same API keys as `pinv`.
 
 **Approach**: the endpoint is part of the server and calls the service layer, as the API does. The protocol comes from [`rmcp`](https://github.com/modelcontextprotocol/rust-sdk), its official Rust SDK, without sessions and with plain JSON answers.
 
@@ -217,7 +217,7 @@ Of the tools below, `add_tag`, `edit_item_tags`, `add_location` and `edit_locati
 | `add_tag` | `write` | creates a tag |
 
 - **Access**: the endpoint gets an access level of its own, which any API key opens and a session does not. Each tool then looks the key up again and checks its scope. That is after the body has arrived, so a request held open does not outlive a revoked key. The list of tools has only those the key may use, so a `read` key makes a client that can only look. There is no switch to turn the endpoint on: it gives a key nothing that the API does not.
-- **Limits**: a request is at most 256 KiB, room for the largest record sent as UTF-8, and has a minute to arrive. That is less than the 2 MiB of the API, since a `read` key can send one here and parsing it can take many times its size in memory. The specification asks servers to limit the rate of tool calls; this one does not, as the API does not, since only the holder of a key can call one.
+- **Limits**: a request is at most 256 KiB, room for the largest record sent as UTF-8, and has a minute to arrive. That is less than the 2 MiB of the API, since a `read` key can send one here and parsing it can take many times its size in memory. `edit_item_tags` takes at most 100 tags to add and 100 to take off. The specification asks servers to limit the rate of tool calls; this one does not, as the API does not, since only the holder of a key can call one.
 - **Host names and other sites**: the endpoint is behind the same two checks as the API. The list of allowed hosts in `rmcp` is turned off, since it would refuse a `--public-url`.
 - **Lists**: `search_items` and `list_tags` take `limit` and `offset` and report the `total`, as the API does. Found items come without descriptions and custom fields, which `get_item` has, to keep an answer short.
 - **Errors**: a tool that fails answers with a result marked as an error, holding the `code` and message the API would give, so the model can correct itself. Errors of the protocol are those of `rmcp`, not problem documents.
