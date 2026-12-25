@@ -1,4 +1,5 @@
 mod archive;
+mod archive_reader;
 mod attachment;
 mod auth;
 mod field;
@@ -13,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 pub use archive::*;
+pub use archive_reader::*;
 pub use attachment::*;
 pub use auth::*;
 pub use field::*;

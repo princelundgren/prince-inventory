@@ -24,6 +24,14 @@ pub const MAX_ARCHIVE_JSON_BYTES: u64 = 256 * 1024 * 1024;
 pub const MAX_ARCHIVE_RECORD_BYTES: usize = 1024 * 1024;
 /// The highest ID a record of an archive can have, which every JSON reader takes exactly.
 const MAX_ARCHIVE_ID: i64 = (1 << 53) - 1;
+/// The highest last ID a restore takes: far enough below [`MAX_ARCHIVE_ID`] that the records added
+/// afterwards can still be exported.
+const MAX_RESTORED_ID: i64 = 1 << 52;
+/// The most tags an archive can have. Their names stay in memory while it is checked.
+const MAX_ARCHIVE_TAGS: usize = 1_000_000;
+/// The most bytes the tag names of all items can take together. The search index holds a tag's name
+/// once for each item with it, while an archive repeats only its ID.
+const MAX_TAGGED_BYTES: usize = 256 * 1024 * 1024;
 
 /// The last ID given out for each kind of record, 0 when none was.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,7 +70,9 @@ pub struct ArchiveChecker {
     location_fields: Vec<FieldDefinition>,
     /// Each location's parent
     locations: BTreeMap<i64, Option<i64>>,
-    tags: HashSet<i64>,
+    /// How many bytes each tag's name has
+    tags: HashMap<i64, usize>,
+    tagged_bytes: usize,
     tag_names: HashSet<String>,
     items: HashSet<i64>,
     attachments: HashSet<i64>,
@@ -83,18 +93,27 @@ impl From<ValidationError> for Reason {
 }
 
 impl ArchiveChecker {
-    /// Fails unless every last ID is from 0 to 2^53 − 1.
+    /// For an export. Fails unless every last ID is from 0 to 2^53 − 1.
     pub fn new(last_ids: LastIds) -> Result<Self, ArchiveError> {
+        Self::with_max_id(last_ids, MAX_ARCHIVE_ID)
+    }
+
+    /// For a restore. Fails unless every last ID is from 0 to 2^52.
+    pub fn for_restore(last_ids: LastIds) -> Result<Self, ArchiveError> {
+        Self::with_max_id(last_ids, MAX_RESTORED_ID)
+    }
+
+    fn with_max_id(last_ids: LastIds, max: i64) -> Result<Self, ArchiveError> {
         for (kind, last) in [
             ("item", last_ids.item),
             ("location", last_ids.location),
             ("tag", last_ids.tag),
             ("attachment", last_ids.attachment),
         ] {
-            if !(0..=MAX_ARCHIVE_ID).contains(&last) {
+            if !(0..=max).contains(&last) {
                 return Err(ArchiveError {
                     record: format!("last {kind} ID"),
-                    reason: format!("it must be from 0 to {MAX_ARCHIVE_ID}"),
+                    reason: format!("it must be from 0 to {max}"),
                 });
             }
         }
@@ -103,7 +122,8 @@ impl ArchiveChecker {
             item_fields: Vec::new(),
             location_fields: Vec::new(),
             locations: BTreeMap::new(),
-            tags: HashSet::new(),
+            tags: HashMap::new(),
+            tagged_bytes: 0,
             tag_names: HashSet::new(),
             items: HashSet::new(),
             attachments: HashSet::new(),
@@ -213,7 +233,12 @@ impl ArchiveChecker {
     fn check_tag(&mut self, tag: &Tag) -> Result<(), Reason> {
         check_id(tag.id.0, self.last_ids.tag)?;
         check_name(&tag.name)?;
-        unused(self.tags.insert(tag.id.0))?;
+        if self.tags.len() >= MAX_ARCHIVE_TAGS {
+            return Err(Reason(format!(
+                "an archive can have at most {MAX_ARCHIVE_TAGS} tags"
+            )));
+        }
+        unused(self.tags.insert(tag.id.0, tag.name.len()).is_none())?;
         if !self.tag_names.insert(tag_name_key(&tag.name)) {
             return Err("another tag has the same name".into());
         }
@@ -235,11 +260,17 @@ impl ArchiveChecker {
         }
         let mut tagged = HashSet::new();
         for tag in &archived.tag_ids {
-            if !self.tags.contains(&tag.0) {
+            let Some(name_bytes) = self.tags.get(&tag.0) else {
                 return Err(Reason(format!("tag {} does not exist", tag.0)));
-            }
+            };
             if !tagged.insert(tag.0) {
                 return Err(Reason(format!("tag {} is on it twice", tag.0)));
+            }
+            self.tagged_bytes += name_bytes;
+            if self.tagged_bytes > MAX_TAGGED_BYTES {
+                return Err(Reason(format!(
+                    "the tag names of all items up to it take more than {MAX_TAGGED_BYTES} bytes"
+                )));
             }
         }
         unused(self.items.insert(item.id.0))
@@ -528,6 +559,44 @@ mod tests {
         for good in [0, (1 << 53) - 1] {
             ArchiveChecker::new(LastIds { tag: good, ..LAST }).unwrap();
         }
+    }
+
+    #[test]
+    fn a_restore_leaves_room_for_the_ids_after_the_last_one() {
+        let last = |tag| ArchiveChecker::for_restore(LastIds { tag, ..LAST });
+
+        last(1 << 52).unwrap();
+        for bad in [-1, (1 << 52) + 1] {
+            assert_eq!(last(bad).unwrap_err().record, "last tag ID");
+        }
+    }
+
+    #[test]
+    fn an_archive_has_at_most_a_million_tags() {
+        let last = LastIds {
+            tag: 2_000_000,
+            ..LAST
+        };
+        let mut checker = ArchiveChecker::new(last).unwrap();
+        checker.tags = (1..1_000_000).map(|id| (id, 1)).collect();
+
+        checker.tag(&tag(1_000_000, "last")).unwrap();
+        let one_more = checker.tag(&tag(1_000_001, "one more"));
+
+        assert_refused(one_more, "tag 1000001", "at most 1000000 tags");
+    }
+
+    #[test]
+    fn the_tag_names_of_all_items_take_at_most_256_mib() {
+        let mut checker = fed();
+        checker.tag(&tag(2, "four")).unwrap();
+        checker.tagged_bytes = 256 * 1024 * 1024 - 8;
+        let next = |id| item(json!({"id": id, "tag_ids": [2]}));
+
+        checker.item(&next(3)).unwrap();
+        checker.item(&next(4)).unwrap();
+
+        assert_refused(checker.item(&next(5)), "item 5", "more than 268435456");
     }
 
     fn tree(parents: impl IntoIterator<Item = (i64, Option<i64>)>) -> Result<(), ArchiveError> {
