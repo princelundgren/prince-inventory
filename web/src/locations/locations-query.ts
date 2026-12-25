@@ -35,6 +35,13 @@ export function locationOptions(tree: LocationNode[], container = ''): LocationO
   });
 }
 
+/** The tree without this location and those inside it, which it cannot be moved into. */
+export function withoutLocation(tree: LocationNode[], id: number | undefined): LocationNode[] {
+  return tree
+    .filter((node) => node.id !== id)
+    .map((node) => ({ ...node, children: withoutLocation(node.children, id) }));
+}
+
 /** Whether the location is this one or inside it, at any depth. */
 export function holdsLocation(node: LocationNode, id: number | undefined): boolean {
   return node.id === id || node.children.some((child) => holdsLocation(child, id));

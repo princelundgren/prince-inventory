@@ -1,5 +1,11 @@
 import { expect, test } from 'vitest';
-import { holdsLocation, locationNames, locationOptions, locationPath } from './locations-query';
+import {
+  holdsLocation,
+  locationNames,
+  locationOptions,
+  locationPath,
+  withoutLocation,
+} from './locations-query';
 
 const shelf = { id: 3, name: 'Shelf', children: [] };
 const garage = { id: 2, name: 'Garage', children: [shelf] };
@@ -22,6 +28,11 @@ test('offers each location with the ones that contain it', () => {
     { id: 3, path: 'House / Garage / Shelf' },
     { id: 5, path: 'Boat' },
   ]);
+});
+
+test('leaves out a location with those inside it', () => {
+  expect(withoutLocation([house, boat], 2)).toEqual([{ ...house, children: [] }, boat]);
+  expect(withoutLocation([house, boat], undefined)).toEqual([house, boat]);
 });
 
 test('finds a location at any depth, and none outside', () => {
