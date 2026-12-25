@@ -14,7 +14,7 @@ Prince Inventory is a self-hosted, single-household inventory system built in Ru
 
 - Multi-tenant SaaS, user teams, or role-based access control beyond single-household admin + scoped API keys.
 - Enterprise procurement, ERP, accounting, or depreciation ledgers.
-- OIDC/reverse-proxy SSO, QR label generation, built-in MCP server, desktop GUI, and mobile companion apps (tracked on milestone `M5: Post-v1 Roadmap`).
+- OIDC/reverse-proxy SSO, in-app QR scanning, built-in MCP server, desktop GUI, and mobile companion apps (tracked on milestone `M5: Post-v1 Roadmap`).
 
 ## Comparison of Existing Alternatives
 
@@ -293,9 +293,11 @@ The first version signs in, browses, searches and filters. What [Changing things
 | --- | --- |
 | `/` | Items, with search, filters and pages |
 | `/items/{id}` | One item |
+| `/labels` | Labels to print, for every item of the list with the same filters |
+| `/items/{id}/label` | The label of one item |
 
 - **Filters live in the address**, so they survive a reload and can be bookmarked and shared. They have the names the API uses: `q`, `location`, `nested`, `tag`, `field`, `archived` and `offset`. With `q` the list comes from `search`, without it from `items`. An empty `q` is left out, since a search for nothing finds nothing.
-- **Locations**: The tree is in the sidebar on every page. Choosing a location shows the items in it and in the locations inside it. `location` and `nested=true` are set and removed together, since the API refuses `nested` alone. On the item list the other filters stay; from an item's page the list opens with the location only.
+- **Locations**: The tree is in the sidebar on every page but those of labels, which have only the labels and their controls. Choosing a location shows the items in it and in the locations inside it. `location` and `nested=true` are set and removed together, since the API refuses `nested` alone. On the item list the other filters stay; from an item's page the list opens with the location only.
 - **Tags and fields** are chosen from what the server has, reading every page of tags. Any field can be filtered on: a choice or boolean by picking a value, the others by typing one.
 - **Changing a search or a filter** goes back to the first page of results.
 - **A filter the API refuses**, such as a deleted tag in an old bookmark, shows the API's message with a way to clear the filters. The filter bar leaves out such a tag or field, so the next change in the bar takes it out of the address. A value the parameter cannot have, such as text for a number or an unknown `archived`, gets the same treatment, rather than a different list than asked for. An `offset` past the last result offers the first page.
@@ -305,9 +307,11 @@ The first version signs in, browses, searches and filters. What [Changing things
 - **Custom fields** are shown with their names, in the order of their definitions. A field without a value is left out.
 - **Values**: A number has its unit, a boolean is "Yes" or "No", and a date is written as stored, `2026-01-31`. A URL is a link; only `http` and `https` can be stored, so it cannot run a script. A choice is an Astryx token, the component for categories and selections.
 
+**Labels**: A label has the item's name, its ID and a QR code, which a phone's own camera opens, so the app has no scanner. Locations have no labels: a label is there to open what is stored about one thing. It is a page that the browser prints, or saves as a PDF, not a PDF made by the server: that is smaller, and needs no fonts for every script. The code holds the address the app is open at, so printed labels stop working if that address changes, and an address that only the same computer can open gets a warning. The Print button waits while the items are read again, and a warning shows if that fails. IDs are not given out again after a deletion, but restoring an older backup can give the ID on a newer label to another item, which is why the name is printed beside the code. [`uqr`](https://github.com/unjs/uqr) makes the codes: it is small, has no dependencies, is MIT licensed and gives the modules to draw.
+
 **Large numbers**: A whole number outside ±(2^53 − 1) may be shown rounded, since browsers read JSON numbers as 64-bit floats. That is accepted: serial numbers belong in text fields. Filters are sent as typed, and a form sends only what was changed, so the stored value stays exact.
 
-**Tests**: Vitest covers the code that decides something: reading and writing filters in the address, turning error answers into errors, and showing field values. The web job in CI runs it. The pages are checked by hand, in a browser against a real server, when they change.
+**Tests**: Vitest covers the code that decides something: reading and writing filters in the address, turning error answers into errors, showing field values, and the addresses and QR codes of labels. The web job in CI runs it. The pages are checked by hand, in a browser against a real server, when they change.
 
 ### Changing things
 
@@ -376,4 +380,4 @@ The top bar leads to the settings, the item list to a new item and to the page o
 | **M2: Custom Fields, API & CLI** | Typed custom fields registry, `/api/v1/*` REST API + OpenAPI 3.1, auth & API keys, `pinv` CLI + `SKILL.md` |
 | **M3: Web UI** | Astryx SPA browsing/search/tree views, dynamic typed forms, custom-field Settings editor, API key UI, attachment previews |
 | **M4: Portability & Release** | Lossless `.tar.gz` export/import, JSON/CSV export, Homebox CSV importer, multi-arch container image, release binaries |
-| **M5: Post-v1 Roadmap** | QR labels/scanning, OIDC/header SSO, optional built-in MCP server, Rust desktop app, native SwiftUI iOS companion |
+| **M5: Post-v1 Roadmap** | In-app QR scanning, OIDC/header SSO, optional built-in MCP server, Rust desktop app, native SwiftUI iOS companion |

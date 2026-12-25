@@ -19,6 +19,7 @@ import { isRefused } from '../api/query-client';
 import { FilterError, listAddress, tryReadFilter, type ItemFilter } from '../items/item-filter';
 import { ItemFilterBar } from '../items/ItemFilterBar';
 import { itemsQuery, PAGE_SIZE } from '../items/items-query';
+import { labelsAddress } from '../items/label';
 import { QuantityControl } from '../items/QuantityControl';
 import { locationNames, locationsQuery } from '../locations/locations-query';
 import { useFocusIfLost } from './use-focus-if-lost';
@@ -86,6 +87,9 @@ export function ItemsPage() {
         <HStack gap={2} wrap="wrap">
           {location !== undefined && (
             <Button label="Location details" href={`/locations/${location.id}`} />
+          )}
+          {!(filter instanceof FilterError) && (
+            <Button label="Print labels" href={labelsAddress(filter)} />
           )}
           <Button
             label="New item"
@@ -204,7 +208,8 @@ function ItemList({ filter, locationName, heading }: ItemListProps) {
   );
 }
 
-function Loading({ heading }: Pick<ItemListProps, 'heading'>) {
+/** A spinner for the list, which takes over a lost focus to `heading`. */
+export function Loading({ heading }: Pick<ItemListProps, 'heading'>) {
   useFocusIfLost(heading);
   return (
     <Center padding={8}>
@@ -267,7 +272,8 @@ interface FilterProblemProps extends Pick<ItemListProps, 'heading'> {
   message: string;
 }
 
-function FilterProblem({ message, heading }: FilterProblemProps) {
+/** Why the address cannot be shown, with a way to the unfiltered list. */
+export function FilterProblem({ message, heading }: FilterProblemProps) {
   useFocusIfLost(heading);
   return (
     <EmptyState

@@ -10,6 +10,7 @@ A self-hosted, single-household inventory server, CLI (`pinv`), and optional emb
 - **Minimal core schema + typed custom fields**: Store items, nested locations, tags, and content-addressed attachments while defining domain-specific attributes (tools, hardware, SBCs, consumables, purchases) as typed custom fields instead of hard-coded columns.
 - **Single binary**: One Rust server binary (`prince-inventory`) serves the REST API, SQLite database, and optionally embeds the compiled SPA via `--features embed-web`.
 - **CLI-first for humans and AI agents**: `pinv` shares domain types and the async HTTP client with the server, supports `--json` (with `--dry-run` and `--yes` for commands that write), and avoids passing raw tokens on argv (`PINV_TOKEN`, `--token-file` or the config file).
+- **QR labels**: The web UI prints labels, and scanning one with a phone's camera opens its item.
 - **Portable backups**: `pinv export` saves a lossless `.tar.gz` of items, hierarchy, tags, custom-field definitions, and attachments, their records as JSON, or the items as CSV for a spreadsheet. `pinv import` restores the archive into an empty inventory, or adds the items of a CSV file from Homebox. The API does the same.
 
 See [docs/design.md](docs/design.md) for the alternatives comparison and architecture decisions.
