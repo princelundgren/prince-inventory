@@ -54,3 +54,7 @@ prince-inventory-client.workspace = true
 reqwest.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 tower = { workspace = true, features = ["util"] }
+
+# Published as a container image.
+[package.metadata.dist]
+dist = false

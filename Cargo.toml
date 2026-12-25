@@ -63,3 +63,8 @@ opt-level = 3
 
 [profile.dev.package.blake2]
 opt-level = 3
+
+# Used by dist for the release binaries.
+[profile.dist]
+inherits = "release"
+lto = "thin"

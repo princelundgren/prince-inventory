@@ -60,6 +60,19 @@ The answer holds the token, which is not shown again. Send it as `Authorization:
 
 ### Use `pinv`
 
+From the first release on, [each one](https://github.com/princelundgren/prince-inventory/releases) has `pinv` for macOS and Linux. This downloads the one for a Mac with Apple silicon; for another system, put `x86_64-apple-darwin`, `aarch64-unknown-linux-musl` or `x86_64-unknown-linux-musl` in the name:
+
+```bash
+archive=prince-inventory-cli-aarch64-apple-darwin.tar.xz
+curl -fL --remote-name-all "https://github.com/princelundgren/prince-inventory/releases/latest/download/$archive"{,.sha256}
+shasum -a 256 -c "$archive.sha256"
+gh attestation verify "$archive" --repo princelundgren/prince-inventory \
+  --signer-workflow princelundgren/prince-inventory/.github/workflows/release.yml
+tar xf "$archive"
+```
+
+The checksum (`sha256sum -c` where there is no `shasum`) finds a damaged download; the attestation shows that this repository's release workflow built the file. The Linux binaries are static, so they run on any distribution. From a checkout:
+
 ```bash
 cargo run -p prince-inventory-cli -- --json status
 ```
