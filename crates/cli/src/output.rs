@@ -1,10 +1,9 @@
 use std::io::{ErrorKind, Write as _};
 use std::path::Path;
 
-use serde::Serialize;
+use prince_inventory_core::escape_hidden;
 
 use crate::error::CliError;
-use crate::hidden::escape_hidden;
 
 /// How answers and errors are written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,29 +46,6 @@ pub fn description_lines(description: &str) -> String {
     format!("\ndescription:\n{}", escape_block(description))
 }
 
-/// `value` as pretty-printed JSON, every character [`escape_hidden`] replaces written as `\uXXXX`.
-///
-/// # Panics
-///
-/// If `value` cannot be written as JSON, as a map whose keys are not strings cannot.
-pub fn json_text<T: Serialize>(value: &T) -> String {
-    let pretty = serde_json::to_string_pretty(value).expect("API types serialize to JSON");
-    // A raw line break is the printer's own: in a string it is already escaped.
-    let lines: Vec<String> = pretty
-        .split('\n')
-        .map(|line| escape_hidden(line, json_escape))
-        .collect();
-    lines.join("\n")
-}
-
-/// `c` as JSON writes it by number: in two parts when it is above U+FFFF.
-fn json_escape(c: char) -> String {
-    c.encode_utf16(&mut [0; 2])
-        .iter()
-        .map(|unit| format!("\\u{unit:04x}"))
-        .collect()
-}
-
 /// Whether `--output` asks for standard output.
 pub fn is_standard_output(output: &Path) -> bool {
     output == Path::new("-")
@@ -100,41 +76,11 @@ fn written(result: std::io::Result<()>) -> Result<(), CliError> {
 mod tests {
     use super::*;
 
-    const HIDDEN: [char; 7] = [
-        '\0',
-        '\n',
-        '\r',
-        '\u{9b}',
-        '\u{202e}',
-        '\u{2028}',
-        '\u{e0041}',
-    ];
-
     #[test]
-    fn text_and_json_escape_hidden_characters_each_in_their_own_way() {
+    fn a_line_shows_hidden_characters_by_their_code() {
         assert_eq!(escape_line("a\u{9b}\u{e0041}b"), r"a\u{9b}\u{e0041}b");
-        assert_eq!(json_text(&"a\u{9b}\u{e0041}b"), r#""a\u009b\udb40\udc41b""#);
         let plain = "👩\u{200d}👧 é";
         assert_eq!(escape_line(plain), plain);
-        assert_eq!(json_text(&plain), format!("\"{plain}\""));
-    }
-
-    #[test]
-    fn json_text_reads_back_to_the_same_value() {
-        let stored: String = HIDDEN.iter().chain(&['"', '\\', 'å']).collect();
-        let value = serde_json::json!({ "name": stored, "list": [1, null] });
-
-        let written = json_text(&value);
-
-        assert_eq!(
-            serde_json::from_str::<serde_json::Value>(&written).unwrap(),
-            value
-        );
-        assert!(
-            !HIDDEN.iter().any(|c| *c != '\n' && written.contains(*c)),
-            "{written}"
-        );
-        assert!(written.contains("\n  "), "pretty-printed: {written}");
     }
 
     #[test]

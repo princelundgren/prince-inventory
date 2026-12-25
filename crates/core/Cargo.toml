@@ -7,6 +7,7 @@ repository.workspace = true
 
 [dependencies]
 csv.workspace = true
+icu_properties.workspace = true
 jiff.workspace = true
 serde.workspace = true
 serde_json.workspace = true

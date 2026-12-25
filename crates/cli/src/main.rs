@@ -5,7 +5,6 @@ mod error;
 mod exports;
 mod extra;
 mod fields;
-mod hidden;
 mod imports;
 mod items;
 mod locations;

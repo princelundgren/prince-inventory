@@ -3,6 +3,7 @@ use icu_properties::props::{
     GeneralCategory, JoiningType, Script,
 };
 use icu_properties::{CodePointMapData, CodePointSetData};
+use serde::Serialize;
 
 /// England, Scotland and Wales: the only flags in general use that are written with tag
 /// characters.
@@ -33,6 +34,29 @@ pub fn escape_hidden(text: &str, escape: impl Fn(char) -> String) -> String {
         rest = after;
     }
     shown
+}
+
+/// `value` as pretty-printed JSON, every character [`escape_hidden`] replaces written as `\uXXXX`.
+///
+/// # Panics
+///
+/// If `value` cannot be written as JSON, as a map whose keys are not strings cannot.
+pub fn json_text<T: Serialize>(value: &T) -> String {
+    let pretty = serde_json::to_string_pretty(value).expect("API types serialize to JSON");
+    // A raw line break is the printer's own: in a string it is already escaped.
+    let lines: Vec<String> = pretty
+        .split('\n')
+        .map(|line| escape_hidden(line, json_escape))
+        .collect();
+    lines.join("\n")
+}
+
+/// `c` as JSON writes it by number: in two parts when it is above U+FFFF.
+fn json_escape(c: char) -> String {
+    c.encode_utf16(&mut [0; 2])
+        .iter()
+        .map(|unit| format!("\\u{unit:04x}"))
+        .collect()
 }
 
 fn is_hidden(c: char) -> bool {
@@ -148,6 +172,16 @@ fn is_mongolian_letter(c: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const HIDDEN: [char; 7] = [
+        '\0',
+        '\n',
+        '\r',
+        '\u{9b}',
+        '\u{202e}',
+        '\u{2028}',
+        '\u{e0041}',
+    ];
 
     fn shown(text: &str) -> String {
         escape_hidden(text, |c| format!("<{:x}>", u32::from(c)))
@@ -284,5 +318,30 @@ mod tests {
             shown(&format!("{scotland}\u{e0061}")),
             format!("{scotland}<e0061>")
         );
+    }
+
+    #[test]
+    fn json_text_escapes_hidden_characters_as_json_does() {
+        assert_eq!(json_text(&"a\u{9b}\u{e0041}b"), r#""a\u009b\udb40\udc41b""#);
+        let plain = "👩\u{200d}👧 é";
+        assert_eq!(json_text(&plain), format!("\"{plain}\""));
+    }
+
+    #[test]
+    fn json_text_reads_back_to_the_same_value() {
+        let stored: String = HIDDEN.iter().chain(&['"', '\\', 'å']).collect();
+        let value = serde_json::json!({ "name": stored, "list": [1, null] });
+
+        let written = json_text(&value);
+
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&written).unwrap(),
+            value
+        );
+        assert!(
+            !HIDDEN.iter().any(|c| *c != '\n' && written.contains(*c)),
+            "{written}"
+        );
+        assert!(written.contains("\n  "), "pretty-printed: {written}");
     }
 }
