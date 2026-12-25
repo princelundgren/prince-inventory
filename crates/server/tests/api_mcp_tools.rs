@@ -58,22 +58,73 @@ async fn an_older_client_and_a_current_one_list_and_call_tools() {
 
     assert_eq!(initialized["result"]["protocolVersion"], OLDER_VERSION);
     assert!(tool_names(&older).contains(&"list_tags"), "{older}");
-    assert_eq!(tool_names(&current), tool_names(&older));
+    assert!(tool_names(&older).contains(&"add_item"), "{older}");
+    assert_eq!(tool_names(&current), READ_TOOLS);
     assert_eq!(current["result"]["cacheScope"], "private");
     let (failed, text) = outcome(&tags);
     assert!(!failed && text.contains("\"tools\""), "{text}");
 }
 
+const READ_TOOLS: [&str; 6] = [
+    "get_item",
+    "get_location",
+    "list_fields",
+    "list_locations",
+    "list_tags",
+    "search_items",
+];
+const WRITE_TOOLS: [&str; 2] = ["add_item", "edit_item"];
+
 #[tokio::test]
-async fn a_read_tool_says_that_it_only_reads() {
+async fn a_key_is_shown_the_tools_its_scope_opens() {
+    let (base, service, _dir) = serve().await;
+    let every: Vec<&str> = READ_TOOLS.iter().chain(&WRITE_TOOLS).copied().collect();
+
+    for (scope, mut expected) in [
+        (Scope::Read, READ_TOOLS.to_vec()),
+        (Scope::Write, every.clone()),
+        (Scope::Manage, every),
+    ] {
+        let token = key(&service, scope).await;
+        let answer = ask_current(&base, &token, "tools/list", None).await;
+        let mut names = tool_names(&answer);
+        names.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(names, expected, "{scope:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_read_key_cannot_use_a_tool_that_writes() {
+    let (base, service, _dir) = serve().await;
+    let token = key(&service, Scope::Read).await;
+
+    for tool in WRITE_TOOLS {
+        let answer = ask_current(&base, &token, "tools/call", Some(tool)).await;
+
+        let (failed, text) = outcome(&answer);
+        assert!(
+            failed && text.contains("insufficient_scope"),
+            "{tool}: {text}"
+        );
+    }
+    let items = data(&base, "search_items", json!({})).await;
+    assert_eq!(items["total"], 0);
+}
+
+#[tokio::test]
+async fn a_tool_is_described_on_one_line_and_says_whether_it_only_reads() {
     let (base, _service, _dir) = serve().await;
 
     let answer = ask(&base, "tools/list", json!({})).await;
 
     for tool in answer["result"]["tools"].as_array().unwrap() {
-        assert_eq!(tool["annotations"]["readOnlyHint"], true, "{tool}");
+        let reads = READ_TOOLS.contains(&tool["name"].as_str().unwrap());
+        assert_eq!(tool["annotations"]["readOnlyHint"], reads, "{tool}");
         assert_eq!(tool["annotations"]["openWorldHint"], false, "{tool}");
         assert_eq!(tool["inputSchema"]["additionalProperties"], false, "{tool}");
+        let description = tool["description"].as_str().unwrap();
+        assert!(!description.contains(['\\', '\n']), "{description:?}");
     }
 }
 
@@ -312,4 +363,97 @@ async fn a_session_beside_a_wrong_key_opens_no_tool() {
         .unwrap();
 
     assert_eq!(response.status(), 401);
+}
+
+#[tokio::test]
+async fn an_item_is_added_and_edited_as_a_merge_patch() {
+    let (base, service, _dir) = serve().await;
+    define(&service, EntityType::Item, "color", FieldType::Text).await;
+    define(&service, EntityType::Item, "size", FieldType::Text).await;
+    let shelf = service.create_location(&LocationDraft::new("shelf")).await;
+    let shelf = shelf.unwrap().id;
+
+    let added = data(
+        &base,
+        "add_item",
+        json!({"name": "drill", "location_id": shelf.0,
+            "extra": {"color": "red", "size": "big"}}),
+    )
+    .await;
+    let stored = data(
+        &base,
+        "add_item",
+        json!({"name": "bits", "description": "for wood", "quantity": 4, "archived": true}),
+    )
+    .await;
+    assert_eq!(stored["description"], "for wood");
+    assert_eq!(
+        (&stored["quantity"], &stored["archived"]),
+        (&json!(4), &json!(true))
+    );
+    assert_eq!(
+        (&added["quantity"], &added["location_id"]),
+        (&json!(1), &json!(shelf.0))
+    );
+    let id = added["id"].as_i64().unwrap();
+
+    let answer = ask(&base, "tools/list", json!({})).await;
+    let tools = answer["result"]["tools"].as_array().unwrap();
+    let edit = tools
+        .iter()
+        .find(|tool| tool["name"] == "edit_item")
+        .unwrap();
+    let location = &edit["inputSchema"]["properties"]["location_id"];
+    assert_eq!(location["type"], json!(["integer", "null"]), "{edit}");
+    let name = &edit["inputSchema"]["properties"]["name"];
+    assert_eq!(name, &json!({"type": "string"}), "{edit}");
+
+    let edited = data(
+        &base,
+        "edit_item",
+        json!({"id": id, "description": "18 V", "quantity": 3, "location_id": null,
+            "extra": {"color": null}, "archived": true}),
+    )
+    .await;
+
+    assert_eq!(edited["name"], "drill");
+    assert_eq!(edited["description"], "18 V");
+    assert_eq!(
+        (&edited["quantity"], &edited["location_id"]),
+        (&json!(3), &json!(null))
+    );
+    assert_eq!(edited["extra"], json!({"size": "big"}));
+    assert_eq!(edited["archived"], true);
+    let kept = data(&base, "edit_item", json!({"id": id, "name": "saw"})).await;
+    assert_eq!(kept["quantity"], 3);
+}
+
+#[tokio::test]
+async fn an_item_change_the_api_refuses_changes_nothing() {
+    let (base, service, _dir) = serve().await;
+    let id = service
+        .create_item(&ItemDraft::new("drill"))
+        .await
+        .unwrap()
+        .id
+        .0;
+
+    for (arguments, expected) in [
+        (json!({"id": id, "name": null}), "validation"),
+        (json!({"id": id, "quantity": null}), "validation"),
+        (json!({"id": id, "extra": null}), "validation"),
+        (json!({"id": id, "quantity": -1}), "validation"),
+        (json!({"id": id, "name": " "}), "validation"),
+        (json!({"id": id, "delta": 1}), "validation"),
+        (
+            json!({"id": id, "name": "saw", "location_id": 99}),
+            "not_found",
+        ),
+        (json!({"id": 99, "name": "saw"}), "not_found"),
+    ] {
+        let code = refusal(&base, "edit_item", arguments.clone()).await;
+        assert_eq!(code, expected, "{arguments}");
+    }
+    let item = data(&base, "get_item", json!({"id": id})).await;
+    assert_eq!(item["name"], "drill");
 }

@@ -2,6 +2,7 @@
 
 mod answer;
 mod read;
+mod write;
 
 use std::sync::Arc;
 
@@ -46,7 +47,10 @@ struct Mcp {
 impl Mcp {
     fn new(service: Service) -> Self {
         // A tool exists only in a router listed here, beside the scope a key needs for it.
-        let tools = Arc::new([(Scope::Read, Self::read_tools())]);
+        let tools = Arc::new([
+            (Scope::Read, Self::read_tools()),
+            (Scope::Write, Self::write_tools()),
+        ]);
         Self { service, tools }
     }
 
