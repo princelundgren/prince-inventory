@@ -263,7 +263,7 @@ The top bar leads to the settings, the item list to a new item and to the page o
 **Custom field settings**
 
 - **Order**: buttons move a field up or down. One request sends the keys of all fields of the entity type in their new order, stored in one transaction. Several `PUT`s of single fields could stop halfway and would write back everything else about each field.
-- **Editing** replaces the definition, so the later of two edits wins, as with `pinv`. Key and entity type cannot be changed. A change that stored values do not fit is refused with the server's message. A field whose default is outside ±(2^53 − 1) cannot be edited here, since the browser may send it back rounded.
+- **Editing** replaces the definition, so the later of two edits wins, as with `pinv`, but the field keeps the place it has when the form is saved. Key and entity type cannot be changed. A change that stored values do not fit is refused with the server's message. A field the form would change by itself cannot be edited here, such as one whose default is a whole number outside ±(2^53 − 1) or that has a choice of more than one line.
 
 **API keys**: A key is created with a name and a scope and shown once, in a dialog that closes only by its button. The Clipboard API works only in a secure context, `https` or `localhost`, so elsewhere the key is selected for copying by hand.
 

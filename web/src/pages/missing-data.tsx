@@ -55,6 +55,26 @@ export function LocationNotFound() {
   );
 }
 
+export function FieldNotFound() {
+  return (
+    <Problem
+      title="Field not found"
+      description="It may have been deleted."
+      action={<Button label="Custom fields" href="/settings/fields" />}
+    />
+  );
+}
+
+export function FieldNotEditable() {
+  return (
+    <Problem
+      title="This field cannot be edited here"
+      description="The browser cannot hold its definition exactly. Change it with pinv or the API."
+      action={<Button label="Custom fields" href="/settings/fields" />}
+    />
+  );
+}
+
 interface ProblemProps {
   title: string;
   description: string | undefined;

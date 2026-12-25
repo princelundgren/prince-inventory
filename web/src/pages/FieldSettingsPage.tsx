@@ -1,3 +1,4 @@
+import { Button } from '@astryxdesign/core/Button';
 import { HStack } from '@astryxdesign/core/HStack';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
@@ -42,7 +43,10 @@ function FieldSection({ title, entityType, fields, actions }: FieldSectionProps)
     <VStack as="section" gap={2} aria-label={title}>
       <HStack gap={3} vAlign="center" hAlign="between" wrap="wrap">
         <Heading level={2}>{title}</Heading>
-        {actions}
+        <HStack gap={2} wrap="wrap">
+          {actions}
+          <Button label={`New ${entityType} field`} href={`/settings/fields/${entityType}/new`} />
+        </HStack>
       </HStack>
       {fields.length === 0 ? (
         <Text color="secondary">No fields yet</Text>
