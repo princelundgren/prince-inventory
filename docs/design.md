@@ -203,7 +203,7 @@ This section is the plan for M4; the server and `pinv` do not have it yet.
 
 - **One at a time**: while an export or import runs, the next gets `503` with `Retry-After`. An export runs until its answer is sent, for at most an hour.
 - **From another site**: an export is a `POST`, since a link on any site could start a `GET` with the session. The import requests are ones a form cannot send.
-- **Temporary files** are in the attachments directory, under names the startup sweep removes. They go when the request ends, also when the client hangs up. The work stops between files when the server is told to stop.
+- **Temporary files** are in the attachments directory, under names the startup sweep removes. They go when the request ends, also when the client hangs up. The work also stops when the server is told to stop.
 
 ### The archive
 
@@ -211,7 +211,7 @@ It is a `.tar.gz` with `inventory.json` first and then `attachments/<sha256>`, e
 
 **Exporting**
 
-- **Complete before it is sent**: it is written to a temporary file first, which needs free disk space the size of the archive. The alternative, sending it while it is made, needs no space, but an error would come after `200` and leave a broken backup. A proxy in front needs a time limit that allows for the wait.
+- **Complete before it is sent**: it is written to a temporary file first, which needs free disk space the size of the archive and its `inventory.json`. The alternative, sending it while it is made, needs no space, but an error would come after `200` and leave a broken backup. A proxy in front needs a time limit that allows for the wait.
 - **Uploads and deletions go on** meanwhile. The file of a deleted attachment stays listed in `pending_blobs` and is removed when the archive is done.
 - **Checked like a restore**: records are held to the rules below, and files to their digest and size. One that does not fit gets `409` (`damaged_data`), and the answer names it, so it can be mended, or deleted and uploaded again.
 

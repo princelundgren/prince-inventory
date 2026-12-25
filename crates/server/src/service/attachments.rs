@@ -173,14 +173,7 @@ impl Service {
     /// temporary files. Every other file stays, since another database may own it.
     pub async fn sweep_attachments(&self) -> ServiceResult<()> {
         let _guard = self.blobs.lock().await;
-        let pending = sqlx::query("SELECT sha256 FROM pending_blobs")
-            .fetch_all(&self.pool)
-            .await?;
-        let pending = pending
-            .iter()
-            .map(digest_from_row)
-            .collect::<Result<_, _>>()?;
-        self.release_blobs(pending).await;
+        self.release_pending().await?;
         let known: HashSet<String> = sqlx::query_scalar(
             "SELECT sha256 FROM attachments UNION SELECT sha256 FROM pending_blobs",
         )
@@ -238,8 +231,22 @@ impl Service {
         Ok(attachment)
     }
 
+    /// Releases every pending file. The caller holds the blob lock.
+    pub(super) async fn release_pending(&self) -> ServiceResult<()> {
+        let pending = sqlx::query("SELECT sha256 FROM pending_blobs")
+            .fetch_all(&self.pool)
+            .await?;
+        let pending = pending
+            .iter()
+            .map(digest_from_row)
+            .collect::<Result<_, _>>()?;
+        self.release_blobs(pending).await;
+        Ok(())
+    }
+
     /// Removes the pending files no row refers to. A file that is not pending stays, since another
-    /// database may own it. The caller holds the blob lock.
+    /// database may own it. While files are kept, unused ones stay pending. The caller holds the
+    /// blob lock.
     pub(super) async fn release_blobs(&self, digests: Vec<Sha256Digest>) {
         for digest in digests {
             // The rows are already settled, so a leftover file is logged rather than reported.
@@ -261,6 +268,9 @@ impl Service {
             return Ok(());
         };
         if !used {
+            if self.blobs.keeps_files() {
+                return Ok(());
+            }
             self.blobs.remove(digest).await?;
         }
         clear_pending(&mut *self.pool.acquire().await?, digest).await?;

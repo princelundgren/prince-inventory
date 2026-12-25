@@ -2,6 +2,7 @@ use std::fs::{DirBuilder, File, TryLockError};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use prince_inventory_core::Sha256Digest;
 use sha2::{Digest, Sha256};
@@ -17,6 +18,8 @@ const TEMP_SUFFIX: &str = ".tmp";
 pub(crate) struct BlobStore {
     root: PathBuf,
     lock: Arc<Mutex<()>>,
+    /// How many are reading files that must stay; changed only under the lock.
+    keeping: Arc<AtomicUsize>,
     /// Locked until the last clone is dropped.
     _held: Arc<File>,
 }
@@ -38,6 +41,7 @@ impl BlobStore {
             Ok(()) => Ok(Some(Self {
                 root,
                 lock: Arc::default(),
+                keeping: Arc::default(),
                 _held: Arc::new(held),
             })),
             Err(TryLockError::WouldBlock) => Ok(None),
@@ -54,6 +58,22 @@ impl BlobStore {
     /// not.
     pub(crate) fn temp_file(&self) -> io::Result<NamedTempFile> {
         temp_file_in(&self.root)
+    }
+
+    /// Keeps unused files from being removed until [`stop_keeping`](Self::stop_keeping). The
+    /// caller holds the lock.
+    pub(crate) fn keep_files(&self) {
+        self.keeping.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// Ends one [`keep_files`](Self::keep_files), and says whether none is left. The caller holds
+    /// the lock.
+    pub(crate) fn stop_keeping(&self) -> bool {
+        self.keeping.fetch_sub(1, Ordering::SeqCst) == 1
+    }
+
+    pub(crate) fn keeps_files(&self) -> bool {
+        self.keeping.load(Ordering::SeqCst) > 0
     }
 
     pub(crate) async fn exists(&self, digest: &Sha256Digest) -> io::Result<bool> {
@@ -109,22 +129,23 @@ impl BlobStore {
         .await
     }
 
-    fn path(&self, digest: &Sha256Digest) -> PathBuf {
+    pub(crate) fn path(&self, digest: &Sha256Digest) -> PathBuf {
         self.root.join(digest.as_str())
     }
 }
 
 /// Hands the bytes back with their digest, since hashing moves them to another thread.
 pub(crate) async fn with_digest(bytes: Vec<u8>) -> io::Result<(Sha256Digest, Vec<u8>)> {
-    blocking(move || {
-        let hex: String = Sha256::digest(&bytes)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
-        let digest = Sha256Digest::parse(&hex).expect("SHA-256 in lowercase hex is a valid digest");
-        Ok((digest, bytes))
-    })
-    .await
+    blocking(move || Ok((digest_of(Sha256::new_with_prefix(&bytes)), bytes))).await
+}
+
+pub(crate) fn digest_of(hash: Sha256) -> Sha256Digest {
+    let hex: String = hash
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    Sha256Digest::parse(&hex).expect("SHA-256 in lowercase hex is a valid digest")
 }
 
 fn temp_file_in(root: &Path) -> io::Result<NamedTempFile> {

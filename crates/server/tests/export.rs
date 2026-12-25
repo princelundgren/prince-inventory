@@ -1,14 +1,24 @@
 mod common;
 
+use std::collections::BTreeMap;
 use std::fs;
+use std::io::Read;
+#[cfg(unix)]
+use std::io::Write;
+#[cfg(unix)]
+use std::time::Duration;
 
 use common::{define, service};
+use flate2::read::GzDecoder;
+#[cfg(unix)]
+use prince_inventory_core::DeleteMode;
 use prince_inventory_core::{
     AttachmentTarget, EntityType, FieldType, ItemDraft, LocationDraft, LocationPatch, PageRequest,
 };
 use prince_inventory_server::db;
 use prince_inventory_server::service::{Export, Service, ServiceError};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
 use tempfile::TempDir;
 use tokio::io::AsyncReadExt;
@@ -237,4 +247,291 @@ async fn a_record_a_restore_would_refuse_is_named() {
         assert_eq!(error.record, record);
         assert_eq!(temporary_files(&dir), 0);
     }
+}
+
+/// The entries of an archive in their order, each a regular file that says nothing but its size.
+fn entries(archive: &[u8]) -> Vec<(String, Vec<u8>)> {
+    let mut archive = tar::Archive::new(GzDecoder::new(archive));
+    let entries = archive.entries().unwrap().raw(true);
+    entries
+        .map(|entry| {
+            let mut entry = entry.unwrap();
+            let header = entry.header();
+            assert_eq!(header.entry_type(), tar::EntryType::Regular);
+            assert_eq!(header.mode().unwrap(), 0o600);
+            let owner = (header.uid().unwrap(), header.gid().unwrap());
+            assert_eq!(owner, (0, 0));
+            assert_eq!(header.mtime().unwrap(), 0);
+            assert_eq!(header.username().unwrap(), Some(""));
+            assert_eq!(header.groupname().unwrap(), Some(""));
+            let name = entry.path().unwrap().to_str().unwrap().to_owned();
+            let mut content = Vec::new();
+            entry.read_to_end(&mut content).unwrap();
+            (name, content)
+        })
+        .collect()
+}
+
+fn sha256(content: &str) -> String {
+    Sha256::digest(content)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+#[tokio::test]
+async fn an_archive_holds_the_inventory_then_each_file_once() {
+    let (service, dir) = inventory().await;
+    let target = AttachmentTarget::Item(prince_inventory_core::ItemId(1));
+    service
+        .attach(target, "b.txt", "text/plain", "warranty".into())
+        .await
+        .unwrap();
+
+    let archive = read(service.export_archive().await.unwrap()).await;
+
+    let entries = entries(&archive);
+    assert_eq!(entries[0].0, "inventory.json");
+    let json = read(service.export_inventory().await.unwrap()).await;
+    assert_eq!(entries[0].1, json);
+    let files: BTreeMap<String, String> = ["manual", "warranty"]
+        .map(|content| (format!("attachments/{}", sha256(content)), content.into()))
+        .into();
+    let packed: Vec<(String, String)> = entries[1..]
+        .iter()
+        .map(|(name, content)| (name.clone(), String::from_utf8(content.clone()).unwrap()))
+        .collect();
+    assert_eq!(packed, files.into_iter().collect::<Vec<_>>());
+    assert_eq!(temporary_files(&dir), 0);
+    let again = read(service.export_archive().await.unwrap()).await;
+    assert_eq!(again, archive);
+}
+
+#[tokio::test]
+async fn a_file_that_is_not_what_its_attachment_says_is_named() {
+    for (content, size, record, reason) in [
+        (None, 6, "attachment 1", "missing"),
+        (Some("manua"), 6, "attachment 1", "5 bytes, not 6"),
+        (Some("manuaL"), 6, "attachment 1", "digest"),
+        (Some("manual"), 7, "attachment 2", "6 bytes, not 7"),
+    ] {
+        let (service, dir) = inventory().await;
+        let blob = dir.path().join("attachments").join(sha256("manual"));
+        fs::remove_file(&blob).unwrap();
+        if let Some(content) = content {
+            fs::write(&blob, content).unwrap();
+        }
+        let pool = database(&dir).await;
+        sqlx::query("UPDATE attachments SET size_bytes = ? WHERE id = 2")
+            .bind(size)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let refused = service.export_archive().await.unwrap_err();
+
+        let ServiceError::DamagedData(error) = refused else {
+            panic!("{reason}: {refused}");
+        };
+        assert_eq!(error.record, record);
+        assert!(error.reason.contains(reason), "{error}");
+        assert_eq!(temporary_files(&dir), 0);
+    }
+}
+
+/// An attachment whose empty file is a named pipe, so that an export waits at it until the test
+/// opens the pipe to write and closes it again.
+#[cfg(unix)]
+async fn pipe(service: &Service, dir: &TempDir) -> std::path::PathBuf {
+    let item = service.create_item(&ItemDraft::new("pipe")).await.unwrap();
+    let target = AttachmentTarget::Item(item.id);
+    service
+        .attach(target, "empty", "text/plain", Vec::new())
+        .await
+        .unwrap();
+    let path = dir.path().join("attachments").join(sha256(""));
+    fs::remove_file(&path).unwrap();
+    make_pipe(&path);
+    path
+}
+
+#[cfg(unix)]
+fn make_pipe(path: &std::path::Path) {
+    let made = std::process::Command::new("mkfifo").arg(path).status();
+    assert!(made.unwrap().success());
+}
+
+/// Returns once the export has opened the pipe to read it.
+#[cfg(unix)]
+async fn reached(pipe: &std::path::Path) -> fs::File {
+    let pipe = pipe.to_owned();
+    let (opened, open) = tokio::sync::oneshot::channel();
+    // Not a task: the runtime waits for its blocking tasks, and nobody may ever read the pipe.
+    std::thread::spawn(move || opened.send(fs::File::options().write(true).open(pipe)));
+    let waited = tokio::time::timeout(Duration::from_secs(20), open).await;
+    waited.expect("the export to read").unwrap().unwrap()
+}
+
+/// Content whose file an archive holds after the empty one, as files are in digest order.
+#[cfg(unix)]
+fn packed_after_empty(name: &str) -> String {
+    (0..)
+        .map(|number| format!("{name} {number}"))
+        .find(|content| sha256(content) > sha256(""))
+        .unwrap()
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_deleted_during_an_export_is_in_the_archive_and_gone_afterwards() {
+    let (service, dir) = service().await;
+    let pipe = pipe(&service, &dir).await;
+    let content = packed_after_empty("later");
+    let target = AttachmentTarget::Item(prince_inventory_core::ItemId(1));
+    let later = service
+        .attach(target, "a", "text/plain", content.clone().into())
+        .await
+        .unwrap();
+    let blob = dir.path().join("attachments").join(sha256(&content));
+    let exporting = service.clone();
+    let export = tokio::spawn(async move { exporting.export_archive().await });
+    let writer = reached(&pipe).await;
+
+    service.delete_attachment(later.id).await.unwrap();
+    assert!(blob.exists());
+    drop(writer);
+
+    let archive = read(export.await.unwrap().unwrap()).await;
+    assert_eq!(entries(&archive)[2].1, content.as_bytes());
+    assert!(!blob.exists());
+    let pool = database(&dir).await;
+    let pending = sqlx::query("SELECT sha256 FROM pending_blobs");
+    assert!(pending.fetch_all(&pool).await.unwrap().is_empty());
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn uploads_and_deletions_during_an_export_change_the_files_but_not_the_archive() {
+    let (service, dir) = service().await;
+    let pipe = pipe(&service, &dir).await;
+    let [of_item, of_location, again] = ["of item", "of location", "again"].map(packed_after_empty);
+    let attach = async |target, content: &str| {
+        let content = content.to_owned().into();
+        service.attach(target, "a", "text/plain", content).await
+    };
+    let item = service.create_item(&ItemDraft::new("saw")).await.unwrap();
+    let location = LocationDraft::new("Shelf");
+    let location = service.create_location(&location).await.unwrap();
+    let on_item = AttachmentTarget::Item(item.id);
+    attach(on_item, &of_item).await.unwrap();
+    attach(on_item, &again).await.unwrap();
+    let on_location = AttachmentTarget::Location(location.id);
+    attach(on_location, &of_location).await.unwrap();
+    let exporting = service.clone();
+    let export = tokio::spawn(async move { exporting.export_archive().await });
+    let writer = reached(&pipe).await;
+
+    service.delete_item(item.id).await.unwrap();
+    let mode = DeleteMode::RefuseIfNotEmpty;
+    service.delete_location(location.id, mode).await.unwrap();
+    let on_first = AttachmentTarget::Item(prince_inventory_core::ItemId(1));
+    attach(on_first, &again).await.unwrap();
+    attach(on_first, "new").await.unwrap();
+    attach(on_item, "refused").await.unwrap_err();
+    drop(writer);
+
+    let archive = read(export.await.unwrap().unwrap()).await;
+    let mut packed: Vec<String> = entries(&archive)[2..]
+        .iter()
+        .map(|(_, content)| String::from_utf8(content.clone()).unwrap())
+        .collect();
+    packed.sort();
+    let mut expected = [of_item.clone(), of_location.clone(), again.clone()];
+    expected.sort();
+    assert_eq!(packed, expected);
+    let stored = |content: &str| {
+        let path = dir.path().join("attachments").join(sha256(content));
+        path.exists()
+    };
+    assert!(stored(&again) && stored("new"));
+    assert!(!stored(&of_item) && !stored(&of_location) && !stored("refused"));
+}
+
+/// A pipe at the first file of an export and one at its last, so that an export that goes on
+/// past the first waits again.
+#[cfg(unix)]
+async fn two_pipes(service: &Service, dir: &TempDir) -> (std::path::PathBuf, std::path::PathBuf) {
+    let first = pipe(service, dir).await;
+    let target = AttachmentTarget::Item(prince_inventory_core::ItemId(1));
+    let second = service.attach(target, "last", "text/plain", "last".into());
+    let second = second.await.unwrap();
+    let digest = "f".repeat(64);
+    let last = dir.path().join("attachments").join(&digest);
+    make_pipe(&last);
+    let pool = database(dir).await;
+    sqlx::query("UPDATE attachments SET sha256 = ?, size_bytes = 0 WHERE id = ?")
+        .bind(digest)
+        .bind(second.id.0)
+        .execute(&pool)
+        .await
+        .unwrap();
+    (first, last)
+}
+
+/// Waits until `ended`, and if the export waits at the `last` pipe instead, lets it go and fails.
+#[cfg(unix)]
+async fn ended_without_reaching(last: &std::path::Path, ended: impl Fn() -> bool) {
+    let waiting = async {
+        while !ended() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    if tokio::time::timeout(Duration::from_secs(10), waiting)
+        .await
+        .is_err()
+    {
+        drop(reached(last).await);
+        panic!("the export went on to its last file");
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_export_nobody_waits_for_stops_at_the_next_file_and_lets_files_go() {
+    let (service, dir) = service().await;
+    let (first, last) = two_pipes(&service, &dir).await;
+    let target = AttachmentTarget::Item(prince_inventory_core::ItemId(1));
+    let attachment = service.attach(target, "a", "text/plain", "deleted".into());
+    let attachment = attachment.await.unwrap();
+    let deleted = dir.path().join("attachments").join(sha256("deleted"));
+    let exporting = service.clone();
+    let export = tokio::spawn(async move { exporting.export_archive().await });
+    let writer = reached(&first).await;
+    service.delete_attachment(attachment.id).await.unwrap();
+    // Asserted last: a failure before the second pipe is dealt with would leave a reader on it.
+    let kept = deleted.exists();
+
+    export.abort();
+    assert!(export.await.unwrap_err().is_cancelled());
+    drop(writer);
+
+    ended_without_reaching(&last, || !deleted.exists() && temporary_files(&dir) == 0).await;
+    assert!(kept);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_export_nobody_waits_for_stops_within_a_file() {
+    let (service, dir) = service().await;
+    let (first, last) = two_pipes(&service, &dir).await;
+    let exporting = service.clone();
+    let export = tokio::spawn(async move { exporting.export_archive().await });
+    let mut writer = reached(&first).await;
+
+    export.abort();
+    assert!(export.await.unwrap_err().is_cancelled());
+    // The file has no end while the pipe is open. Fails if the export has stopped already.
+    let _ = writer.write_all(b"more");
+
+    ended_without_reaching(&last, || temporary_files(&dir) == 0).await;
 }
