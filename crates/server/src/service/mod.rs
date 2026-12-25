@@ -3,6 +3,7 @@
 mod admin;
 mod api_keys;
 mod attachments;
+mod details;
 mod export;
 mod export_csv;
 mod fields;
@@ -27,6 +28,7 @@ use thiserror::Error;
 use crate::blob::BlobStore;
 
 pub use admin::reset_password;
+pub(crate) use details::{ItemDetails, LocationDetails};
 pub use export::Export;
 pub use restore::IncomingArchive;
 pub(crate) use sessions::Credential;

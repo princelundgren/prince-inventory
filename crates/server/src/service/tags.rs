@@ -1,6 +1,6 @@
 use prince_inventory_core::{ItemId, Page, PageRequest, Tag, TagId, tag_name_key, validate_name};
 use sqlx::Row;
-use sqlx::sqlite::SqliteRow;
+use sqlx::sqlite::{SqliteConnection, SqliteRow};
 
 use super::{Entity, Service, ServiceError, ServiceResult, require};
 
@@ -106,15 +106,22 @@ impl Service {
         // One snapshot for both reads, so a deleted item can't look like an untagged one.
         let mut tx = self.pool.begin().await?;
         require(&mut tx, Entity::Item, item.0).await?;
-        let rows = sqlx::query(
-            "SELECT t.id, t.name FROM tags t JOIN item_tags it ON it.tag_id = t.id \
-             WHERE it.item_id = ? ORDER BY t.name_key",
-        )
-        .bind(item.0)
-        .fetch_all(&mut *tx)
-        .await?;
-        Ok(rows.iter().map(tag_from_row).collect::<Result<_, _>>()?)
+        fetch_item_tags(&mut tx, item).await
     }
+}
+
+pub(super) async fn fetch_item_tags(
+    conn: &mut SqliteConnection,
+    item: ItemId,
+) -> ServiceResult<Vec<Tag>> {
+    let rows = sqlx::query(
+        "SELECT t.id, t.name FROM tags t JOIN item_tags it ON it.tag_id = t.id \
+         WHERE it.item_id = ? ORDER BY t.name_key",
+    )
+    .bind(item.0)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.iter().map(tag_from_row).collect::<Result<_, _>>()?)
 }
 
 fn taken_name(err: sqlx::Error, name: &str) -> ServiceError {
