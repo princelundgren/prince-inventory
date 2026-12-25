@@ -21,13 +21,14 @@ To build from source: Rust stable toolchain (`rust-toolchain.toml`), Node.js, an
 ### Run it in a container
 
 ```bash
-docker build -t ghcr.io/princelundgren/prince-inventory .
 docker run -d --name prince-inventory -p 127.0.0.1:8080:8080 -v prince-inventory:/data \
   ghcr.io/princelundgren/prince-inventory
 docker logs prince-inventory # shows the setup token
 ```
 
-The image holds the server and the web UI; the database and the attachments are in `/data`. The server runs as user 65532, so a folder mounted there instead of a volume must belong to that user. It needs no other writable path and no capabilities: `--read-only --cap-drop ALL` works. The options below are set as environment variables, and `docker exec -it prince-inventory prince-inventory reset-password` changes the password.
+From the first release on, each one publishes the image, for `linux/amd64` and `linux/arm64`. Until then, or to run a checkout, build it with `docker build --pull -t ghcr.io/princelundgren/prince-inventory .`. It holds the server and the web UI; the database and the attachments are in `/data`. The server runs as user 65532, so a folder mounted there instead of a volume must belong to that user. It needs no other writable path and no capabilities: `--read-only --cap-drop ALL` works. The options below are set as environment variables, and `docker exec -it prince-inventory prince-inventory reset-password` changes the password. A password given as `PRINCE_INVENTORY_ADMIN_PASSWORD` stays readable in `docker inspect`; the setup token does not have that problem.
+
+To reach it from other machines, put a proxy with HTTPS in front and set `PRINCE_INVENTORY_PUBLIC_URL`: over plain HTTP, others on the network can read the password and the session.
 
 ### Run the server
 

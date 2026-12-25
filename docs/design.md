@@ -358,6 +358,8 @@ The top bar leads to the settings, the item list to a new item and to the page o
 
 - **Contents**: The server with the web app embedded, on Distroless `cc`, which has the C library but no shell and no package manager. It runs as an unprivileged user and writes only to `/data`. There is no `HEALTHCHECK`, since the image has no program to ask with; `GET /api/v1/health` is for the orchestrator.
 - **Base images**: The `Dockerfile` names them by tag, not digest, so that a release gets the security fixes of its day without a pull request for each.
+- **Publishing**: `.github/workflows/image.yml` builds each architecture on a runner of its own, without emulation, starts the image and checks it. For a version tag, a second job publishes those same images as one and signs an attestation of the workflow run and commit that built them. Only that job can write to the registry, and it runs none of the project's code. A version with a `-`, such as `1.0.0-rc.1`, does not become `latest`; any other does, so a fix for an older version would move `latest` back. Each architecture also keeps a tag of its own, such as `1.0.0-arm64`.
+- **Tools**: `docker buildx` as the runners have it was chosen over Docker's reusable workflow `docker/github-builder` and Docker's own actions. The repository allows only actions it has named, and the reusable workflow also uses those of several cloud vendors.
 
 ## Milestones
 
