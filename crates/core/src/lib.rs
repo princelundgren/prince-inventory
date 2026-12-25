@@ -1,3 +1,4 @@
+mod archive;
 mod attachment;
 mod auth;
 mod field;
@@ -11,6 +12,7 @@ mod problem;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+pub use archive::*;
 pub use attachment::*;
 pub use auth::*;
 pub use field::*;
