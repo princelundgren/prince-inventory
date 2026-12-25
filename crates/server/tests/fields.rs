@@ -702,7 +702,7 @@ async fn all_presets_apply_together_after_the_existing_fields() {
     let listed = service.list_fields(EntityType::Item).await.unwrap();
     assert_eq!(listed[1..], added[..]);
     let sort_orders: Vec<i64> = listed.iter().map(|field| field.field.sort_order).collect();
-    assert_eq!(sort_orders, (7..24).collect::<Vec<_>>());
+    assert_eq!(sort_orders, (7..25).collect::<Vec<_>>());
     let typed: Vec<_> = added
         .iter()
         .map(|field| (field.key.as_str(), field.field.field_type))
@@ -718,6 +718,7 @@ async fn all_presets_apply_together_after_the_existing_fields() {
             ("warranty_until", Date),
             ("manufacturer", Text),
             ("model", Text),
+            ("product_url", Url),
             ("serial_number", Text),
             ("architecture", Choice),
             ("memory", Float),

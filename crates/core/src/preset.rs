@@ -50,6 +50,7 @@ impl FieldPreset {
                 vec![
                     field("manufacturer", "Manufacturer", Text),
                     field("model", "Model", Text),
+                    field("product_url", "Product page", Url),
                     field("serial_number", "Serial number", Text),
                     architecture,
                     memory,
