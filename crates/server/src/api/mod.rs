@@ -14,6 +14,7 @@ mod import;
 mod item_filter;
 mod items;
 mod locations;
+mod mcp;
 mod problem;
 mod search;
 mod tags;
@@ -136,7 +137,10 @@ fn unknown_paths() -> OpenApiRouter<Service> {
 }
 
 pub(crate) fn router(service: Service, options: ServerOptions) -> Router {
-    let routes = documented_routes().merge(at(Access::Read, unknown_paths()));
+    // MCP is no operation of the OpenAPI document, so its route is added only here.
+    let routes = documented_routes()
+        .merge(at(Access::AnyKey, mcp::route(service.clone())))
+        .merge(at(Access::Read, unknown_paths()));
     let (router, _) = routes.split_for_parts();
     router
         .method_not_allowed_fallback(gate::method_not_allowed)

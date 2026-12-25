@@ -21,7 +21,7 @@ pub(super) const SESSION_COOKIE: &str = "pinv_session";
 const SESSION_SCHEME: &str = "session";
 const KEY_SCHEME: &str = "api_key";
 
-/// The level of an operation. The admin's session opens every level.
+/// The level of an operation. The admin's session opens every level but [`Access::AnyKey`].
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Access {
     Read,
@@ -29,17 +29,23 @@ pub(super) enum Access {
     Manage,
     /// No API key opens it.
     Admin,
+    /// Every API key opens it, and the session does not.
+    AnyKey,
 }
 
 impl Access {
     /// The lowest scope a key needs, if a key can have it at all.
     fn key_scope(self) -> Option<Scope> {
         match self {
-            Self::Read => Some(Scope::Read),
+            Self::Read | Self::AnyKey => Some(Scope::Read),
             Self::Write => Some(Scope::Write),
             Self::Manage => Some(Scope::Manage),
             Self::Admin => None,
         }
+    }
+
+    fn takes_session(self) -> bool {
+        !matches!(self, Self::AnyKey)
     }
 }
 
@@ -72,12 +78,12 @@ pub(super) fn at(access: Access, mut routes: OpenApiRouter<Service>) -> OpenApiR
 
 async fn admit(access: Access, service: Service, request: Request, next: Next) -> Response {
     match caller(&service, request.headers()).await {
-        Ok(Some(Caller::Session)) => next.run(request).await,
+        Ok(Some(Caller::Session)) if access.takes_session() => next.run(request).await,
         Ok(Some(Caller::Key(scope))) if access.key_scope().is_some_and(|need| scope >= need) => {
             next.run(request).await
         }
         Ok(Some(Caller::Key(_))) => ApiError::insufficient_scope().into_response(),
-        Ok(None) => ApiError::unauthenticated().into_response(),
+        Ok(Some(Caller::Session) | None) => ApiError::unauthenticated().into_response(),
         Err(error) => error.into_response(),
     }
 }
@@ -152,11 +158,13 @@ fn bearer_token(headers: &HeaderMap) -> Option<&str> {
 
 /// Any one of these opens the operation.
 fn requirements(access: Access) -> Vec<SecurityRequirement> {
-    let session = SecurityRequirement::new(SESSION_SCHEME, [""; 0]);
+    let session = access
+        .takes_session()
+        .then(|| SecurityRequirement::new(SESSION_SCHEME, [""; 0]));
     let key = access
         .key_scope()
         .map(|scope| SecurityRequirement::new(KEY_SCHEME, [scope.as_str()]));
-    std::iter::once(session).chain(key).collect()
+    session.into_iter().chain(key).collect()
 }
 
 /// Declares the two ways of signing in that the operations refer to.

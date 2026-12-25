@@ -3,7 +3,8 @@
 use std::time::Duration;
 
 use axum::Json;
-use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
+use axum::body::Bytes;
+use axum::extract::rejection::{BytesRejection, JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{FromRequest, FromRequestParts, Request};
 use axum::http::{HeaderMap, StatusCode, header};
 use serde::de::DeserializeOwned;
@@ -24,6 +25,20 @@ async fn receive_json<T: DeserializeOwned>(
     timeout(JSON_BODY_TIMEOUT, Json::from_request(request, service))
         .await
         .map_err(|_| ApiError::body_too_slow())
+}
+
+/// A JSON body for a handler that reads it itself, with the limits of the others.
+pub(super) struct RawJsonBody(pub(super) Bytes);
+
+impl<S: Send + Sync> FromRequest<S> for RawJsonBody {
+    type Rejection = ApiError;
+
+    async fn from_request(request: Request, state: &S) -> Result<Self, ApiError> {
+        let body = timeout(JSON_BODY_TIMEOUT, Bytes::from_request(request, state))
+            .await
+            .map_err(|_| ApiError::body_too_slow())?;
+        Ok(Self(body?))
+    }
 }
 
 /// The body of a write, taken only if the request still has a caller once it has arrived.
@@ -90,6 +105,12 @@ where
 
 impl From<JsonRejection> for ApiError {
     fn from(rejection: JsonRejection) -> Self {
+        Self::rejected(rejection.status(), rejection.body_text())
+    }
+}
+
+impl From<BytesRejection> for ApiError {
+    fn from(rejection: BytesRejection) -> Self {
         Self::rejected(rejection.status(), rejection.body_text())
     }
 }

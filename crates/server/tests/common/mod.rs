@@ -1,4 +1,6 @@
 pub mod archive;
+#[allow(dead_code)]
+pub mod mcp;
 
 use std::future::pending;
 
