@@ -261,7 +261,7 @@ async fn served_as(base: &str, service: &Service, name: &str, mime_type: &str) -
 }
 
 #[tokio::test]
-async fn only_safe_images_are_shown_inline() {
+async fn only_safe_images_and_pdfs_are_shown_inline() {
     let (base, service, _dir) = serve().await;
 
     for (mime_type, sent_as) in [
@@ -270,6 +270,7 @@ async fn only_safe_images_are_shown_inline() {
         ("image/gif", "image/gif"),
         ("image/webp", "image/webp"),
         ("image/avif", "image/avif"),
+        ("application/pdf", "application/pdf"),
         // A browser reads the last type of a comma-separated list, so no parameter is passed on.
         ("IMAGE/PNG ; a=b, text/html", "image/png"),
     ] {
