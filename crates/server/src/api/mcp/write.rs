@@ -1,0 +1,134 @@
+//! The tools that need a `write` key. None of them deletes anything.
+
+use prince_inventory_core::{Item, ItemDraft, ItemId, ItemPatch, LocationId, Quantity};
+use rmcp::handler::server::wrapper::Parameters;
+use rmcp::{tool, tool_router};
+use schemars::JsonSchema;
+use serde::Deserialize;
+use serde_json::{Map, Value};
+
+use super::super::extract::given;
+use super::Mcp;
+use super::answer::{Answer, Args, Reply};
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct NewItem {
+    name: String,
+    #[serde(default)]
+    description: String,
+    /// How many there are, 0 or more; 1 if left out
+    #[schemars(with = "Option<i64>", range(min = 0))]
+    quantity: Option<Quantity>,
+    /// The ID of the location it is in
+    location_id: Option<i64>,
+    /// Custom field values by key; list_fields says which there are. One left out gets its default
+    #[serde(default)]
+    extra: Map<String, Value>,
+    #[serde(default)]
+    archived: bool,
+}
+
+/// A merge patch of an item: a member left out stays as it is.
+// `skip_serializing_if` keeps a default of null, which most members refuse, out of the schema.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ItemChange {
+    /// The ID of the item
+    id: i64,
+    #[serde(
+        default,
+        deserialize_with = "given",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "String")]
+    name: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "given",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "String")]
+    description: Option<String>,
+    /// How many there are now, 0 or more; not a number to add or take away
+    #[serde(
+        default,
+        deserialize_with = "given",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "i64", range(min = 0))]
+    quantity: Option<Quantity>,
+    /// Moves the item to the location with this ID; null takes it out of its location
+    #[serde(
+        default,
+        deserialize_with = "given",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "Option<i64>")]
+    location_id: Option<Option<i64>>,
+    /// Custom field values to set, by key; a key set to null is removed, and keys left out stay
+    #[serde(
+        default,
+        deserialize_with = "given",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "Map<String, Value>")]
+    extra: Option<Map<String, Value>>,
+    /// true archives the item and false brings it back
+    #[serde(
+        default,
+        deserialize_with = "given",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "bool")]
+    archived: Option<bool>,
+}
+
+#[tool_router(router = write_tools, vis = "pub(super)")]
+impl Mcp {
+    #[tool(
+        description = "Add an item and answer it with its new ID",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn add_item(&self, Parameters(arguments): Parameters<Args<NewItem>>) -> Answer<Item> {
+        let new = arguments.read()?;
+        let draft = ItemDraft {
+            name: new.name,
+            description: new.description,
+            quantity: new.quantity.unwrap_or(Quantity::ONE),
+            location_id: new.location_id.map(LocationId),
+            extra: new.extra,
+            archived: new.archived,
+        };
+        Ok(Reply(self.service.create_item(&draft).await?))
+    }
+
+    #[tool(
+        description = "Change an item: only the members given, so this also moves or archives it. \
+                       Answers the item as it now is",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn edit_item(&self, Parameters(arguments): Parameters<Args<ItemChange>>) -> Answer<Item> {
+        let change = arguments.read()?;
+        let patch = ItemPatch {
+            name: change.name,
+            description: change.description,
+            quantity: change.quantity,
+            location_id: change.location_id.map(|id| id.map(LocationId)),
+            extra: change.extra,
+            archived: change.archived,
+        };
+        let id = ItemId(change.id);
+        Ok(Reply(self.service.patch_item(id, &patch).await?))
+    }
+}
