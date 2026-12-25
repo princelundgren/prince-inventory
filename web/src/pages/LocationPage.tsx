@@ -2,11 +2,13 @@ import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList'
 import { Text } from '@astryxdesign/core/Text';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router';
-import type { FieldDefinition, Location } from '../api/generated/model';
+import type { Attachment, FieldDefinition, Location } from '../api/generated/model';
 import { hasCode } from '../api/request';
 import { shownFields } from '../fields/field-values';
 import { FieldValue } from '../fields/FieldValue';
 import { locationFieldsQuery } from '../fields/fields-query';
+import { FileList } from '../files/FileList';
+import { filesQuery } from '../files/files-query';
 import { readWholeNumber } from '../items/item-filter';
 import { LocationActions } from '../locations/LocationActions';
 import { locationQuery } from '../locations/locations-query';
@@ -23,22 +25,24 @@ export function LocationPage() {
 function StoredLocation({ id }: { id: number }) {
   const location = useQuery(locationQuery(id));
   const fields = useQuery(locationFieldsQuery);
+  const files = useQuery(filesQuery('location', id));
 
-  if (hasCode(location.error, 'not_found')) {
+  if ([location, files].some(({ error }) => hasCode(error, 'not_found'))) {
     return <LocationNotFound />;
   }
-  if (location.data !== undefined && fields.data !== undefined) {
-    return <LocationDetails location={location.data} fields={fields.data} />;
+  if (location.data !== undefined && fields.data !== undefined && files.data !== undefined) {
+    return <LocationDetails location={location.data} fields={fields.data} files={files.data} />;
   }
-  return <NotLoaded title="Could not get the location" queries={[location, fields]} />;
+  return <NotLoaded title="Could not get the location" queries={[location, fields, files]} />;
 }
 
 interface LocationDetailsProps {
   location: Location;
   fields: FieldDefinition[];
+  files: Attachment[];
 }
 
-function LocationDetails({ location, fields }: LocationDetailsProps) {
+function LocationDetails({ location, fields, files }: LocationDetailsProps) {
   const shown = shownFields(location.extra, fields);
 
   return (
@@ -61,6 +65,7 @@ function LocationDetails({ location, fields }: LocationDetailsProps) {
           ))}
         </MetadataList>
       )}
+      <FileList files={files} />
     </RecordPage>
   );
 }
