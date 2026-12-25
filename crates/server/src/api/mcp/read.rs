@@ -1,6 +1,8 @@
 //! The tools a `read` key may use. None of them changes anything.
 
-use prince_inventory_core::{EntityType, FieldDefinition, LocationNode, Page, PageRequest, Tag};
+use prince_inventory_core::{
+    EntityType, FieldDefinition, ItemId, LocationId, LocationNode, Page, PageRequest, Tag,
+};
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::{tool, tool_router};
 use schemars::JsonSchema;
@@ -8,10 +10,18 @@ use serde::Deserialize;
 
 use super::Mcp;
 use super::answer::{Answer, Args, Reply};
+use crate::service::{ItemDetails, LocationDetails};
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct NoArguments {}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct IdArguments {
+    /// The ID of the record
+    id: i64,
+}
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -32,6 +42,32 @@ struct FieldArguments {
 
 #[tool_router(router = read_tools, vis = "pub(super)")]
 impl Mcp {
+    #[tool(
+        description = "One item: its full record, the names of its location and the locations \
+                       around it, top level first, its tags and the names of its files",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn get_item(
+        &self,
+        Parameters(arguments): Parameters<Args<IdArguments>>,
+    ) -> Answer<ItemDetails> {
+        let id = ItemId(arguments.read()?.id);
+        Ok(Reply(self.service.item_details(id).await?))
+    }
+
+    #[tool(
+        description = "One location: its full record, the names from the top level down to it \
+                       and the names of its files",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn get_location(
+        &self,
+        Parameters(arguments): Parameters<Args<IdArguments>>,
+    ) -> Answer<LocationDetails> {
+        let id = LocationId(arguments.read()?.id);
+        Ok(Reply(self.service.location_details(id).await?))
+    }
+
     #[tool(
         description = "Every location as a tree, top level first, with only IDs and names",
         annotations(read_only_hint = true, open_world_hint = false)
