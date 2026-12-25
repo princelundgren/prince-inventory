@@ -17,6 +17,7 @@ import { LocationNav } from './locations/LocationNav';
 import { EditItemPage, NewItemPage } from './pages/ItemFormPage';
 import { ItemPage } from './pages/ItemPage';
 import { ItemsPage } from './pages/ItemsPage';
+import { LocationPage } from './pages/LocationPage';
 import { SessionGate } from './SessionGate';
 
 const queryClient = createQueryClient();
@@ -84,6 +85,7 @@ const router = createBrowserRouter([
       { path: '/items/new', element: <NewItemPage /> },
       { path: '/items/:id', element: <ItemPage /> },
       { path: '/items/:id/edit', element: <EditItemPage /> },
+      { path: '/locations/:id', element: <LocationPage /> },
       { path: '*', element: <PageNotFound /> },
     ],
   },

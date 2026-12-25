@@ -83,11 +83,16 @@ export function ItemsPage() {
         >
           {location === undefined ? 'Items' : `Items in ${location.name}`}
         </Heading>
-        <Button
-          label="New item"
-          variant="primary"
-          href={location === undefined ? '/items/new' : `/items/new?location=${location.id}`}
-        />
+        <HStack gap={2} wrap="wrap">
+          {location !== undefined && (
+            <Button label="Location details" href={`/locations/${location.id}`} />
+          )}
+          <Button
+            label="New item"
+            variant="primary"
+            href={location === undefined ? '/items/new' : `/items/new?location=${location.id}`}
+          />
+        </HStack>
       </HStack>
       {filter instanceof FilterError ? (
         <FilterProblem message={filter.message} heading={heading} />
