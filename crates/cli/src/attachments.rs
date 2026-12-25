@@ -15,7 +15,7 @@ use url::form_urlencoded;
 
 use crate::context::{Context, PlannedWrite};
 use crate::error::CliError;
-use crate::output::{self, escape_line};
+use crate::output::{self, escape_line, is_standard_output};
 use crate::paging::{PageArgs, listing};
 
 #[derive(Debug, Subcommand)]
@@ -125,11 +125,6 @@ async fn add(context: &Context, args: AddArgs) -> Result<(), CliError> {
         .upload_attachment(target, &filename, &media_type, content)
         .await?;
     context.answer(&attachment, &details(&attachment))
-}
-
-/// Whether `--output` asks for standard output.
-pub fn is_standard_output(output: &Path) -> bool {
-    output == Path::new("-")
 }
 
 async fn get(context: &Context, id: AttachmentId, output: &Path) -> Result<(), CliError> {
