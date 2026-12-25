@@ -20,6 +20,7 @@ import { FieldSettingsPage } from './pages/FieldSettingsPage';
 import { EditItemPage, NewItemPage } from './pages/ItemFormPage';
 import { ItemPage } from './pages/ItemPage';
 import { ItemsPage } from './pages/ItemsPage';
+import { ItemLabelPage } from './pages/LabelsPage';
 import { EditLocationPage, NewLocationPage } from './pages/LocationFormPage';
 import { LocationPage } from './pages/LocationPage';
 import { SessionGate } from './SessionGate';
@@ -82,6 +83,15 @@ function Layout() {
   );
 }
 
+// Labels are printed, so their pages have no app shell.
+function PrintLayout() {
+  return (
+    <main>
+      <Outlet />
+    </main>
+  );
+}
+
 function PageNotFound() {
   return (
     <EmptyState
@@ -119,6 +129,12 @@ const router = createBrowserRouter([
             },
           ]),
           { path: '*', element: <PageNotFound /> },
+        ],
+      },
+      {
+        element: <PrintLayout />,
+        children: [
+          { path: '/items/:id/label', element: <ItemLabelPage /> },
         ],
       },
     ],
