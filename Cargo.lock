@@ -1524,6 +1524,7 @@ dependencies = [
 name = "prince-inventory-core"
 version = "0.1.0"
 dependencies = [
+ "csv",
  "jiff",
  "serde",
  "serde_json",
