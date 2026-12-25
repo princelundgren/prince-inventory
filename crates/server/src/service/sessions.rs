@@ -1,5 +1,29 @@
+use sqlx::sqlite::SqliteConnection;
+
 use super::{Service, ServiceResult};
 use crate::token::{digest, new_token};
+
+/// The token a request came with.
+#[derive(Clone)]
+pub(crate) enum Credential {
+    Session(String),
+    ApiKey(String),
+}
+
+impl Credential {
+    /// Whether the session or key it was let in with is still there. A key never changes scope.
+    pub(super) async fn is_valid(&self, conn: &mut SqliteConnection) -> ServiceResult<bool> {
+        let (sql, token) = match self {
+            Self::Session(token) => (FIND_SESSION, token),
+            Self::ApiKey(token) => ("SELECT 1 FROM api_keys WHERE token_hash = ?", token),
+        };
+        let found = sqlx::query(sql).bind(digest(token)).fetch_optional(conn);
+        Ok(found.await?.is_some())
+    }
+}
+
+const FIND_SESSION: &str = "SELECT 1 FROM sessions \
+    WHERE token_hash = ? AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
 
 impl Service {
     /// Starts a session of 30 days and returns its token, which is not stored. Deletes the
@@ -46,14 +70,8 @@ impl Service {
 
     /// Whether the token is that of a session neither ended nor expired.
     pub async fn session_is_valid(&self, token: &str) -> ServiceResult<bool> {
-        let found = sqlx::query(
-            "SELECT 1 FROM sessions \
-             WHERE token_hash = ? AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
-        )
-        .bind(digest(token))
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(found.is_some())
+        let found = sqlx::query(FIND_SESSION).bind(digest(token));
+        Ok(found.fetch_optional(&self.pool).await?.is_some())
     }
 
     /// Does nothing if there is no such session.

@@ -403,7 +403,7 @@
     "/api/v1/export": {
       "post": {
         "summary": "Export the whole inventory",
-        "description": "The answer starts once the whole export is written. One export runs at a time, for at most an\nhour, until its answer is sent.",
+        "description": "The answer starts once the whole export is written. One export or import runs at a time, and an\nexport for at most an hour, until its answer is sent.",
         "operationId": "export",
         "parameters": [
           {
@@ -949,6 +949,50 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/import/archive": {
+      "put": {
+        "summary": "Restore an exported archive",
+        "description": "Only into an inventory without items, locations, tags, custom fields and attachments, and all\nof it or nothing. An inventory that has the records of the archive already keeps them as they\nare and gets the files put back, so a restore can be repeated and mends lost files. One export\nor import runs at a time.",
+        "operationId": "import_archive",
+        "requestBody": {
+          "content": {
+            "application/gzip": {
+              "schema": {
+                "type": "string",
+                "format": "binary",
+                "description": "Any file, as raw bytes."
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The inventory is the one of the archive"
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "manage"
+            ]
+          }
+        ]
       }
     },
     "/api/v1/items": {

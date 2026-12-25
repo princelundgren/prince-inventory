@@ -6,8 +6,8 @@ use clap::{Parser, Subcommand};
 use prince_inventory_server::service::{self, Service};
 use prince_inventory_server::sign_in::new_setup_token;
 use prince_inventory_server::{
-    ConnectionLimits, DEFAULT_MAX_UPLOAD_BYTES, PublicUrl, ServerOptions, build_router, db,
-    openapi_document, serve,
+    ConnectionLimits, DEFAULT_MAX_IMPORT_BYTES, DEFAULT_MAX_UPLOAD_BYTES, PublicUrl, ServerOptions,
+    build_router, db, openapi_document, serve,
 };
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
@@ -51,6 +51,14 @@ struct Args {
         default_value_t = DEFAULT_MAX_UPLOAD_BYTES
     )]
     max_upload_bytes: u64,
+
+    /// The most bytes an archive to restore can have, as sent and as unpacked.
+    #[arg(
+        long,
+        env = "PRINCE_INVENTORY_MAX_IMPORT_BYTES",
+        default_value_t = DEFAULT_MAX_IMPORT_BYTES
+    )]
+    max_import_bytes: u64,
 
     /// A URL the server is reached by, so that it answers to that host name besides `localhost`
     /// and IP addresses; repeat it, or separate several with commas.
@@ -115,6 +123,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let options = ServerOptions {
         max_upload_bytes: args.max_upload_bytes,
+        max_import_bytes: args.max_import_bytes,
         setup_token,
         public_urls: args.public_urls,
     };

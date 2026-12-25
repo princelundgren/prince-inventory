@@ -65,7 +65,7 @@ SQLite runs with `WAL` journal mode, `foreign_keys = ON`, and a connection `busy
 
 ## API, Auth, and CLI Contract
 
-- **REST API**: Versioned under `/api/v1/*` (`health`, `auth`, `api-keys`, `items` including atomic `POST /api/v1/items/{id}/adjust`, `locations` with tree endpoint, `tags`, `fields`, `attachments`, `search`, `export`, and in M4 `import`).
+- **REST API**: Versioned under `/api/v1/*` (`health`, `auth`, `api-keys`, `items` including atomic `POST /api/v1/items/{id}/adjust`, `locations` with tree endpoint, `tags`, `fields`, `attachments`, `search`, `export`, `import`).
 - **Requests**: A JSON body is at most 2 MiB, and one not received within a minute gets `408`. An upload is the raw file as the request body, with `?filename=` and its media type in `Content-Type`, at most `--max-upload-bytes` (100 MiB by default). Four uploads run at once (the next gets `503` with `Retry-After`), and a body not received within 5 minutes gets `408`. Its name, type and target are checked before the file is read. A refused write has its body read and dropped, for at most 5 seconds, so the client gets the answer rather than a connection reset. A download sends `nosniff`, and only PNG, JPEG, GIF, WebP, AVIF and PDF are `inline`, under their type without parameters; everything else is an `attachment` sent as `application/octet-stream`, the stored type staying in its record. A create answers `201` with a `Location` header, a delete `204`; deleting a field answers `200` with `{"discarded": n}`. An endpoint that takes a query refuses parameters it does not know. Deleting a location takes `?mode=refuse_if_not_empty` (default), `unlink` or `reassign_to` with `target={id}`; deleting a field takes `?mode=refuse_if_used` (default) or `discard_values`. `PUT /api/v1/fields/{entity_type}` takes `{"keys": […]}`, every field of the entity type in its new order, and answers `409` when one is missing, unknown or named twice. `POST /api/v1/fields/presets` takes `{"preset": "hardware"}` as JSON, so a cross-site form cannot send it.
 - **Updates**: `PATCH` follows JSON Merge Patch (RFC 7396): a member left out is unchanged, so editing an item never undoes a concurrent quantity adjustment. `null` clears a location or parent and, inside `extra`, removes one key of a defined field (clearing an undefined one is an error); elsewhere it is an error, as is an unknown member.
 - **Paging**: Lists of items, search results, locations, tags and attachments take `limit` (1 to 200, default 50) and `offset` (default 0) and report the `total`; a value out of range is refused, not clamped. Fields, the location tree and an item's tags are not paged. The item list and search leave out archived items unless `archived` is `include` or `only`.
@@ -191,7 +191,7 @@ The server accepts connections itself, on `hyper`, because `axum::serve` cannot 
 
 ## Export and import
 
-This section is the plan for M4. The server exports `format=archive` and `format=json`; `format=csv`, both imports and `pinv` follow.
+This section is the plan for M4. The server exports `format=archive` and `format=json` and restores an archive; `format=csv`, the Homebox import and `pinv` follow.
 
 | Request | Scope | Does |
 | --- | --- | --- |
@@ -201,7 +201,7 @@ This section is the plan for M4. The server exports `format=archive` and `format
 | `PUT import/archive` | `manage` | restores an archive |
 | `POST import/homebox` | `manage` | adds the items of a Homebox CSV file |
 
-- **One at a time**: while an export or import runs, the next gets `503` with `Retry-After`. An export runs until its answer is sent, for at most an hour.
+- **One at a time**: while an export or import runs, the next gets `503` with `Retry-After`. An export runs until its answer is sent, for at most an hour. An import has an hour to arrive, and then runs until it is done.
 - **From another site**: an export is a `POST`, since a link on any site could start a `GET` with the session. The import requests are ones a form cannot send.
 - **Temporary files** are in the attachments directory, under names the startup sweep removes. They go when the request ends, also when the client hangs up. The work also stops when the server is told to stop.
 

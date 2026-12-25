@@ -17,7 +17,7 @@ use tokio::sync::Semaphore;
 use tokio_util::io::ReaderStream;
 use utoipa::{IntoParams, ToSchema};
 
-use super::extract::{PathParam, QueryParams};
+use super::extract::{PathParam, QueryParams, declared_length};
 use super::gate::require_caller;
 use super::problem::{ApiError, Problems};
 use super::{Created, created};
@@ -91,11 +91,8 @@ async fn upload(
     headers: &HeaderMap,
     body: Body,
 ) -> Result<Created<Attachment>, ApiError> {
-    let declared = headers
-        .get(header::CONTENT_LENGTH)
-        .and_then(|length| length.to_str().ok()?.parse::<u64>().ok());
     let limit = uploads.max_bytes;
-    if declared.is_some_and(|length| length > limit) {
+    if declared_length(headers).is_some_and(|length| length > limit) {
         return Err(ApiError::upload_too_large(limit));
     }
     let mime_type = match headers.get(header::CONTENT_TYPE) {
@@ -127,10 +124,7 @@ async fn upload(
 async fn receive(mut body: Body, limit: u64) -> Result<Vec<u8>, ApiError> {
     let mut bytes = Vec::new();
     while let Some(frame) = body.frame().await {
-        let frame = frame.map_err(|error| {
-            let detail = format!("the body could not be read: {error}");
-            ApiError::rejected(StatusCode::BAD_REQUEST, detail)
-        })?;
+        let frame = frame.map_err(|error| ApiError::body_unreadable(&error))?;
         if let Ok(data) = frame.into_data() {
             if (bytes.len() + data.len()) as u64 > limit {
                 return Err(ApiError::upload_too_large(limit));

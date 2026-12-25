@@ -10,7 +10,7 @@ A self-hosted, single-household inventory server, CLI (`pinv`), and optional emb
 - **Minimal core schema + typed custom fields**: Store items, nested locations, tags, and content-addressed attachments while defining domain-specific attributes (tools, hardware, SBCs, consumables, purchases) as typed custom fields instead of hard-coded columns.
 - **Single binary**: One Rust server binary (`prince-inventory`) serves the REST API, SQLite database, and optionally embeds the compiled SPA via `--features embed-web`.
 - **CLI-first for humans and AI agents**: `pinv` shares domain types and the async HTTP client with the server, supports `--json` (with `--dry-run` and `--yes` for commands that write), and avoids passing raw tokens on argv (`PINV_TOKEN`, `--token-file` or the config file).
-- **Portable backups**: The API exports a lossless `.tar.gz` of items, hierarchy, tags, custom-field definitions, and attachments, or their records as JSON. Import is planned.
+- **Portable backups**: The API exports a lossless `.tar.gz` of items, hierarchy, tags, custom-field definitions, and attachments, or their records as JSON, and restores the archive into an empty inventory.
 
 See [docs/design.md](docs/design.md) for the alternatives comparison and architecture decisions.
 
@@ -24,7 +24,7 @@ Prerequisites: Rust stable toolchain (`rust-toolchain.toml`), Node.js, and `pnpm
 cargo run -p prince-inventory-server
 ```
 
-Defaults: `--bind 127.0.0.1:8080` (`PRINCE_INVENTORY_BIND`), `--database-url sqlite://prince-inventory.db` (`PRINCE_INVENTORY_DATABASE_URL`), `--attachments-dir attachments` (`PRINCE_INVENTORY_ATTACHMENTS_DIR`) and `--max-upload-bytes 104857600` (`PRINCE_INVENTORY_MAX_UPLOAD_BYTES`, 100 MiB). The server answers to `localhost` and to IP addresses. To reach it by another host name, give its URL with `--public-url https://inventory.example.com` (`PRINCE_INVENTORY_PUBLIC_URL`, several separated by commas), behind a proxy that passes `Host` on too. On Unix the database files are readable by their owner only: the server sets that at startup, and does not start if it cannot. The attachments directory is created readable by its owner only, and only one server at a time can use it. At startup the server removes temporary files and the files its database recorded as left over, never one it does not know. Back up and restore the database and the directory together.
+Defaults: `--bind 127.0.0.1:8080` (`PRINCE_INVENTORY_BIND`), `--database-url sqlite://prince-inventory.db` (`PRINCE_INVENTORY_DATABASE_URL`), `--attachments-dir attachments` (`PRINCE_INVENTORY_ATTACHMENTS_DIR`), `--max-upload-bytes 104857600` (`PRINCE_INVENTORY_MAX_UPLOAD_BYTES`, 100 MiB), and `--max-import-bytes 10737418240` (`PRINCE_INVENTORY_MAX_IMPORT_BYTES`, 10 GiB) for restoring an archive. The server answers to `localhost` and to IP addresses. To reach it by another host name, give its URL with `--public-url https://inventory.example.com` (`PRINCE_INVENTORY_PUBLIC_URL`, several separated by commas), behind a proxy that passes `Host` on too. On Unix the database files are readable by their owner only: the server sets that at startup, and does not start if it cannot. The attachments directory is created readable by its owner only, and only one server at a time can use it. At startup the server removes temporary files and the files its database recorded as left over, never one it does not know. Back up and restore the database and the directory together.
 
 ### The admin password
 
