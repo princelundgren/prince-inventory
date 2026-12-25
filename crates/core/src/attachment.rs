@@ -66,7 +66,14 @@ fn is_digest(raw: &str) -> bool {
 fn is_filename(raw: &str) -> bool {
     !matches!(raw, "" | "." | "..")
         && raw.chars().count() <= MAX_NAME_LEN
-        && !raw.chars().any(|c| c == '/' || c == '\\' || c.is_control())
+        && !raw
+            .chars()
+            .any(|c| c == '/' || c == '\\' || c.is_control() || reorders_text(c))
+}
+
+/// The Unicode embeddings, overrides and isolates, which can make `.exe` look like `.pdf`.
+fn reorders_text(c: char) -> bool {
+    matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
 fn is_mime_type(raw: &str) -> bool {
@@ -150,9 +157,24 @@ mod tests {
 
     #[test]
     fn filename_must_be_one_plain_path_component() {
-        assert!(Filename::parse("manual v2..final.pdf").is_ok());
-        for bad in ["", ".", "..", "../x", "a/b", "a\\b", "a\nb", "a\0b"] {
+        for good in ["manual v2..final.pdf", "\u{5d0}\u{5d1}\u{200f} 1.pdf"] {
+            assert!(Filename::parse(good).is_ok(), "{good:?}");
+        }
+        for bad in [
+            "",
+            ".",
+            "..",
+            "../x",
+            "a/b",
+            "a\\b",
+            "a\nb",
+            "a\0b",
+            "a\u{202e}fdp.exe",
+        ] {
             assert!(Filename::parse(bad).is_err(), "{bad:?}");
+        }
+        for c in ('\u{202a}'..='\u{202e}').chain('\u{2066}'..='\u{2069}') {
+            assert!(Filename::parse(&format!("a{c}b")).is_err(), "{c:?}");
         }
         assert!(serde_json::from_str::<Filename>("\"../x\"").is_err());
     }
