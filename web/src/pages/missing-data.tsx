@@ -45,6 +45,16 @@ export function ItemNotFound() {
   );
 }
 
+export function LocationNotFound() {
+  return (
+    <Problem
+      title="Location not found"
+      description="It may have been deleted."
+      action={<Button label="All items" href="/" />}
+    />
+  );
+}
+
 interface ProblemProps {
   title: string;
   description: string | undefined;

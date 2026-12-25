@@ -1,11 +1,18 @@
 import { queryOptions } from '@tanstack/react-query';
-import { locationTree } from '../api/generated/client';
+import { getLocation, locationTree } from '../api/generated/client';
 import type { LocationNode } from '../api/generated/model';
 
 export const locationsQuery = queryOptions({
   queryKey: ['locations'],
   queryFn: ({ signal }) => locationTree({ signal }),
 });
+
+export function locationQuery(id: number) {
+  return queryOptions({
+    queryKey: ['location', id],
+    queryFn: ({ signal }) => getLocation(id, { signal }),
+  });
+}
 
 /** The name of every location in the tree, by its id. */
 export function locationNames(tree: LocationNode[]): Map<number, string> {
