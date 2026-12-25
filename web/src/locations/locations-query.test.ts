@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { holdsLocation, locationNames, locationPath } from './locations-query';
+import { holdsLocation, locationNames, locationOptions, locationPath } from './locations-query';
 
 const shelf = { id: 3, name: 'Shelf', children: [] };
 const garage = { id: 2, name: 'Garage', children: [shelf] };
@@ -12,6 +12,15 @@ test('names the locations at every level', () => {
     [2, 'Garage'],
     [3, 'Shelf'],
     [5, 'Boat'],
+  ]);
+});
+
+test('offers each location with the ones that contain it', () => {
+  expect(locationOptions([house, boat])).toEqual([
+    { id: 1, path: 'House' },
+    { id: 2, path: 'House / Garage' },
+    { id: 3, path: 'House / Garage / Shelf' },
+    { id: 5, path: 'Boat' },
   ]);
 });
 

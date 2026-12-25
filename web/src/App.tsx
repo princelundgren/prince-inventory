@@ -14,6 +14,7 @@ import { hasCode } from './api/request';
 import { renewSession } from './api/session';
 import { defaultThemeSlug, themes } from './astryx-themes';
 import { LocationNav } from './locations/LocationNav';
+import { EditItemPage, NewItemPage } from './pages/ItemFormPage';
 import { ItemPage } from './pages/ItemPage';
 import { ItemsPage } from './pages/ItemsPage';
 import { SessionGate } from './SessionGate';
@@ -80,7 +81,9 @@ const router = createBrowserRouter([
     element: <Layout />,
     children: [
       { path: '/', element: <ItemsPage /> },
+      { path: '/items/new', element: <NewItemPage /> },
       { path: '/items/:id', element: <ItemPage /> },
+      { path: '/items/:id/edit', element: <EditItemPage /> },
       { path: '*', element: <PageNotFound /> },
     ],
   },

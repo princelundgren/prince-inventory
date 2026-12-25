@@ -241,7 +241,7 @@ The first version signs in, browses, searches and filters. What [Changing things
 | `/settings/fields/{entity_type}/new`, `/settings/fields/{entity_type}/{key}/edit` | Custom field form |
 | `/settings/api-keys` | API keys |
 
-The top bar leads to the settings, the item list to a new item and to the page of the location it shows, and the sidebar to a new location.
+The top bar leads to the settings, the item list to a new item and to the page of the location it shows, and the sidebar to a new location. A new item starts in the location that the list shows (`/items/new?location={id}`).
 
 **Forms** are pages, not dialogs: an item form has a control for every custom field, which a dialog on a phone has no room for, and the browser's back button leaves it.
 
