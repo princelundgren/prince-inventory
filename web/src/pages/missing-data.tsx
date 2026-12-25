@@ -1,0 +1,69 @@
+import { Button } from '@astryxdesign/core/Button';
+import { Center } from '@astryxdesign/core/Center';
+import { EmptyState } from '@astryxdesign/core/EmptyState';
+import { Spinner } from '@astryxdesign/core/Spinner';
+import type { UseQueryResult } from '@tanstack/react-query';
+import { useRef, type ReactNode } from 'react';
+import { useFocusIfLost } from './use-focus-if-lost';
+
+interface NotLoadedProps {
+  title: string;
+  queries: UseQueryResult[];
+}
+
+/** What a page shows until it has all its data: that it is loading, or what went wrong. */
+export function NotLoaded({ title, queries }: NotLoadedProps) {
+  const failed = queries.filter(({ isLoadingError }) => isLoadingError);
+  if (failed.length === 0) {
+    return (
+      <Center padding={8}>
+        <Spinner size="lg" />
+      </Center>
+    );
+  }
+  return (
+    <Problem
+      title={title}
+      description={failed[0]?.error?.message}
+      action={
+        <Button
+          label="Try again"
+          onClick={() => failed.forEach((query) => void query.refetch())}
+        />
+      }
+    />
+  );
+}
+
+export function ItemNotFound() {
+  return (
+    <Problem
+      title="Item not found"
+      description="It may have been deleted."
+      action={<Button label="All items" href="/" />}
+    />
+  );
+}
+
+interface ProblemProps {
+  title: string;
+  description: string | undefined;
+  action: ReactNode;
+}
+
+function Problem({ title, description, action }: ProblemProps) {
+  const problem = useRef<HTMLDivElement>(null);
+  useFocusIfLost(problem);
+
+  return (
+    <EmptyState
+      ref={problem}
+      tabIndex={-1}
+      style={{ outline: 'none' }}
+      headingLevel={1}
+      title={title}
+      description={description}
+      actions={action}
+    />
+  );
+}
