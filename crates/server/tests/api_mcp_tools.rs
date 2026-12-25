@@ -1,0 +1,193 @@
+//! What the MCP tools answer, and whom: each call looks the key up again.
+
+mod common;
+
+use common::mcp::{
+    CURRENT_VERSION, OLDER_VERSION, ask, call, data, initialize_params, key, outcome, refusal,
+    request,
+};
+use common::{HeldRequest, define, http, serve};
+use prince_inventory_core::{EntityType, FieldType, LocationDraft, Scope};
+use reqwest::Client;
+use serde_json::{Value, json};
+
+fn tool_names(answer: &Value) -> Vec<&str> {
+    let tools = answer["result"]["tools"].as_array();
+    let tools = tools.unwrap_or_else(|| panic!("{answer}"));
+    tools
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect()
+}
+
+/// A request as a current client sends it: the version and the client in each, no `initialize`.
+async fn ask_current(base: &str, token: &str, method: &str, tool: Option<&str>) -> Value {
+    let mut params = json!({"_meta": {
+        "io.modelcontextprotocol/protocolVersion": CURRENT_VERSION,
+        "io.modelcontextprotocol/clientInfo": {"name": "test", "version": "1"},
+        "io.modelcontextprotocol/clientCapabilities": {},
+    }});
+    if let Some(tool) = tool {
+        params["name"] = json!(tool);
+        params["arguments"] = json!({});
+    }
+    let mut request = request(&Client::new(), base, method, params)
+        .bearer_auth(token)
+        .header("MCP-Protocol-Version", CURRENT_VERSION)
+        .header("Mcp-Method", method);
+    if let Some(tool) = tool {
+        request = request.header("Mcp-Name", tool);
+    }
+    let response = request.send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    response.json().await.unwrap()
+}
+
+#[tokio::test]
+async fn an_older_client_and_a_current_one_list_and_call_tools() {
+    let (base, service, _dir) = serve().await;
+    service.create_tag("tools").await.unwrap();
+    let token = key(&service, Scope::Read).await;
+
+    let initialized = ask(&base, "initialize", initialize_params()).await;
+    let older = ask(&base, "tools/list", json!({})).await;
+    let current = ask_current(&base, &token, "tools/list", None).await;
+    let tags = ask_current(&base, &token, "tools/call", Some("list_tags")).await;
+
+    assert_eq!(initialized["result"]["protocolVersion"], OLDER_VERSION);
+    assert!(tool_names(&older).contains(&"list_tags"), "{older}");
+    assert_eq!(tool_names(&current), tool_names(&older));
+    assert_eq!(current["result"]["cacheScope"], "private");
+    let (failed, text) = outcome(&tags);
+    assert!(!failed && text.contains("\"tools\""), "{text}");
+}
+
+#[tokio::test]
+async fn a_read_tool_says_that_it_only_reads() {
+    let (base, _service, _dir) = serve().await;
+
+    let answer = ask(&base, "tools/list", json!({})).await;
+
+    for tool in answer["result"]["tools"].as_array().unwrap() {
+        assert_eq!(tool["annotations"]["readOnlyHint"], true, "{tool}");
+        assert_eq!(tool["annotations"]["openWorldHint"], false, "{tool}");
+        assert_eq!(tool["inputSchema"]["additionalProperties"], false, "{tool}");
+    }
+}
+
+#[tokio::test]
+async fn the_lists_of_locations_tags_and_fields_are_answered() {
+    let (base, service, _dir) = serve().await;
+    let garage = service.create_location(&LocationDraft::new("garage")).await;
+    let mut shelf = LocationDraft::new("shelf");
+    shelf.parent_id = Some(garage.unwrap().id);
+    service.create_location(&shelf).await.unwrap();
+    for name in ["b", "a"] {
+        service.create_tag(name).await.unwrap();
+    }
+    define(&service, EntityType::Location, "floor", FieldType::Integer).await;
+
+    let tree = data(&base, "list_locations", json!({})).await;
+    let tags = data(&base, "list_tags", json!({"limit": 1, "offset": 1})).await;
+    let fields = data(&base, "list_fields", json!({"entity_type": "location"})).await;
+
+    assert_eq!(tree[0]["name"], "garage");
+    assert_eq!(tree[0]["children"][0]["name"], "shelf");
+    assert_eq!(
+        (&tags["items"][0]["name"], &tags["total"]),
+        (&json!("b"), &json!(2))
+    );
+    assert_eq!(fields[0]["key"], "floor");
+    assert_eq!(fields[0]["field_type"], "integer");
+}
+
+#[tokio::test]
+async fn arguments_a_tool_does_not_take_are_refused_as_a_tool_error() {
+    let (base, _service, _dir) = serve().await;
+
+    for (tool, arguments) in [
+        ("list_locations", json!({"depth": 1})),
+        ("list_tags", json!({"limit": "ten"})),
+        ("list_fields", json!({})),
+        ("list_tags", json!({"limit": 0})),
+    ] {
+        assert_eq!(
+            refusal(&base, tool, arguments).await,
+            "validation",
+            "{tool}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn hidden_characters_are_escaped_in_answers_and_errors() {
+    let (base, service, _dir) = serve().await;
+    service.create_tag("bell\u{7}\u{202e}").await.unwrap();
+
+    let (_, answer) = call(&base, "list_tags", json!({})).await;
+    let (failed, error) = call(&base, "list_tags", json!({"\u{202e}\u{e0041}": 1})).await;
+
+    assert!(failed);
+    for text in [&answer, &error] {
+        assert!(
+            !text.contains(['\u{7}', '\u{202e}', '\u{e0041}']),
+            "{text:?}"
+        );
+        assert!(text.contains("\\u202e"), "{text}");
+    }
+}
+
+#[tokio::test]
+async fn an_unknown_tool_is_an_error_of_the_protocol() {
+    let (base, _service, _dir) = serve().await;
+
+    let answer = ask(&base, "tools/call", json!({"name": "delete_item"})).await;
+
+    assert_eq!(answer["error"]["code"], -32602, "{answer}");
+}
+
+#[tokio::test]
+async fn a_key_revoked_while_the_body_is_held_back_gets_no_data() {
+    let (base, service, _dir) = serve().await;
+    service.create_tag("secret").await.unwrap();
+
+    for (method, expected) in [("tools/call", "isError"), ("tools/list", "error")] {
+        let token = key(&service, Scope::Read).await;
+        let body = json!({"jsonrpc": "2.0", "id": 1, "method": method,
+            "params": {"name": "list_tags", "arguments": {}}});
+        let headers = format!(
+            "Authorization: Bearer {token}\r\nContent-Type: application/json\r\n\
+             Accept: application/json, text/event-stream\r\nConnection: close\r\n"
+        );
+        let held = HeldRequest::open(&base, "POST", "mcp", &headers, &body.to_string()).await;
+        for revoked in service.list_api_keys().await.unwrap() {
+            if revoked.name == "read" {
+                service.revoke_api_key(revoked.id).await.unwrap();
+            }
+        }
+
+        let answer = held.send_body_for_answer().await;
+
+        assert!(answer.contains(expected), "{answer}");
+        assert!(answer.contains("unauthenticated"), "{answer}");
+        assert!(
+            !answer.contains("secret") && !answer.contains("list_fields"),
+            "{answer}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_session_beside_a_wrong_key_opens_no_tool() {
+    let (base, service, _dir) = serve().await;
+    let session = service.start_session().await.unwrap();
+
+    let response = request(&http(), &base, "tools/list", json!({}))
+        .bearer_auth("pinv_wrong")
+        .header("Cookie", format!("pinv_session={session}"))
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), 401);
+}

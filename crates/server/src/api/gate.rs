@@ -120,6 +120,14 @@ async fn caller(service: &Service, headers: &HeaderMap) -> Result<Option<Caller>
     })
 }
 
+/// The scope of the API key the request has now; a session is no key.
+pub(super) async fn key_scope(service: &Service, headers: &HeaderMap) -> Result<Scope, ApiError> {
+    match caller(service, headers).await? {
+        Some(Caller::Key(scope)) => Ok(scope),
+        Some(Caller::Session) | None => Err(ApiError::unauthenticated()),
+    }
+}
+
 /// What the request is to be let in with. A bearer token is judged alone: a cookie beside a wrong
 /// one does not help.
 pub(super) fn credential(headers: &HeaderMap) -> Option<Credential> {
