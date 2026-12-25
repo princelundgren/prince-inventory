@@ -102,6 +102,7 @@ fn documented_routes() -> OpenApiRouter<Service> {
         .routes(routes!(tags::rename_tag, tags::delete_tag))
         .routes(routes!(tags::add_item_tag, tags::remove_item_tag));
     let manage = OpenApiRouter::new()
+        .routes(routes!(fields::reorder_fields))
         .routes(routes!(fields::apply_field_preset))
         .routes(routes!(
             fields::create_field,

@@ -76,6 +76,54 @@ async fn fields_are_listed_per_entity_by_sort_order_then_key() {
 }
 
 #[tokio::test]
+async fn reordering_changes_only_the_order_of_one_entity_types_fields() {
+    let (service, _dir) = service().await;
+    for name in ["a", "b", "c"] {
+        create_with_default(&service, EntityType::Item, name, "kept").await;
+        define(&service, EntityType::Location, name, FieldType::Text).await;
+    }
+
+    let order = [key("c"), key("a"), key("b")];
+    let reordered = service.reorder_fields(EntityType::Item, &order).await;
+
+    let reordered = reordered.unwrap();
+    assert_eq!(
+        reordered,
+        service.list_fields(EntityType::Item).await.unwrap()
+    );
+    assert_eq!(keys(&service, EntityType::Item).await, ["c", "a", "b"]);
+    assert_eq!(keys(&service, EntityType::Location).await, ["a", "b", "c"]);
+    for field in reordered {
+        assert_eq!(field.field.name, field.key.as_str());
+        assert_eq!(field.field.default_value, Some(json!("kept")));
+    }
+}
+
+#[tokio::test]
+async fn an_order_that_does_not_name_every_field_once_changes_nothing() {
+    let (service, _dir) = service().await;
+    for name in ["a", "b"] {
+        define(&service, EntityType::Item, name, FieldType::Text).await;
+    }
+
+    for order in [
+        vec!["b"],
+        vec!["b", "b"],
+        vec!["b", "a", "a"],
+        vec!["b", "c"],
+        vec!["c", "b", "a"],
+    ] {
+        let order: Vec<_> = order.into_iter().map(key).collect();
+        let refused = service.reorder_fields(EntityType::Item, &order).await;
+        assert!(
+            matches!(refused, Err(ServiceError::Conflict(_))),
+            "{order:?}"
+        );
+    }
+    assert_eq!(keys(&service, EntityType::Item).await, ["a", "b"]);
+}
+
+#[tokio::test]
 async fn taken_keys_invalid_drafts_and_missing_fields_are_reported() {
     let (service, _dir) = service().await;
     let text = FieldDraft::new("Maker", FieldType::Text);
