@@ -1,6 +1,6 @@
 use reqwest::{Response, header};
 
-use crate::{ClientError, InventoryClient, media_type};
+use crate::{ARCHIVE_TYPE, ClientError, InventoryClient, media_type};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExportFormat {
@@ -23,7 +23,7 @@ impl ExportFormat {
 
     fn media_type(self) -> &'static str {
         match self {
-            Self::Archive => "application/gzip",
+            Self::Archive => ARCHIVE_TYPE,
             Self::Json => "application/json",
             Self::Csv => "text/csv",
         }

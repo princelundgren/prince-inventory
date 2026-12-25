@@ -10,7 +10,7 @@ A self-hosted, single-household inventory server, CLI (`pinv`), and optional emb
 - **Minimal core schema + typed custom fields**: Store items, nested locations, tags, and content-addressed attachments while defining domain-specific attributes (tools, hardware, SBCs, consumables, purchases) as typed custom fields instead of hard-coded columns.
 - **Single binary**: One Rust server binary (`prince-inventory`) serves the REST API, SQLite database, and optionally embeds the compiled SPA via `--features embed-web`.
 - **CLI-first for humans and AI agents**: `pinv` shares domain types and the async HTTP client with the server, supports `--json` (with `--dry-run` and `--yes` for commands that write), and avoids passing raw tokens on argv (`PINV_TOKEN`, `--token-file` or the config file).
-- **Portable backups**: The API and `pinv export` give a lossless `.tar.gz` of items, hierarchy, tags, custom-field definitions, and attachments, their records as JSON, or the items as CSV for a spreadsheet. The API restores the archive into an empty inventory and imports the CSV file of a Homebox.
+- **Portable backups**: `pinv export` saves a lossless `.tar.gz` of items, hierarchy, tags, custom-field definitions, and attachments, their records as JSON, or the items as CSV for a spreadsheet. `pinv import` restores the archive into an empty inventory, or adds the items of a CSV file from Homebox. The API does the same.
 
 See [docs/design.md](docs/design.md) for the alternatives comparison and architecture decisions.
 
@@ -52,7 +52,7 @@ The answer holds the token, which is not shown again. Send it as `Authorization:
 cargo run -p prince-inventory-cli -- --json status
 ```
 
-The commands are `status`, `item`, `location`, `tag`, `field`, `attach` (the files of items and locations), `export` and `skill`; `pinv <command> --help` lists its actions, and `pinv <command> <action> --help` the options of one. `pinv skill` prints instructions for AI agents, with examples, exit codes and error format, without a server.
+The commands are `status`, `item`, `location`, `tag`, `field`, `attach` (the files of items and locations), `export`, `import` and `skill`; `pinv <command> --help` lists its actions, and `pinv <command> <action> --help` the options of one. `pinv skill` prints instructions for AI agents, with examples, exit codes and error format, without a server.
 
 `pinv` takes the server URL from `--url`, `PINV_URL` or `url` in its config file, else it uses `http://127.0.0.1:8080`. It takes the token from `--token-file`, `PINV_TOKEN` or `token_file` in the config file, in that order. A proxy set with `HTTP_PROXY` or `ALL_PROXY` can read the token on its way to an `http://` server, except at `localhost` or a loopback address: use `https://`, or name the server in `NO_PROXY`.
 

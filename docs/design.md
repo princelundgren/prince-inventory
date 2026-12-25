@@ -135,9 +135,10 @@ The server accepts connections itself, on `hyper`, because `axum::serve` cannot 
 | `field` | `list`, `add`, `edit`, `delete`, `preset` |
 | `attach` | `list`, `add`, `get`, `delete` |
 | `export` | saves the inventory to a file |
+| `import` | `archive`, `homebox` |
 | `skill` | prints the bundled `SKILL.md`, without a server |
 
-`import` comes in M4. For it and `export`, see [Export and import](#export-and-import).
+For `export` and `import`, see [Export and import](#export-and-import).
 
 **Arguments**
 
@@ -262,7 +263,8 @@ The columns were read from the source of Homebox 0.27.1, since its documentation
 
 - **Files** are streamed both ways, without a request timeout or the limit on JSON answers. An export is written beside its target, readable by its owner only, and gets its name once it is complete. As with `attach get`, a file that exists is not replaced, and `-` is refused together with `--json` and when standard output is a terminal. With `--json`, `export` prints `{"output", "size_bytes"}`.
 - **A broken export** is not kept: one that arrives incomplete, empty or as another media type, such as a page of a proxy, is an error. So is an answer that does not say where it ends, since a missing part would go unnoticed, and so is a reader of standard output that goes away. An export that is interrupted leaves its unfinished `.pinv-export-*` file beside the target.
-- **`--dry-run`** shows an import as it shows an upload.
+- **Importing** sends only a regular file, its size first, so that the server can refuse one that is too large before it is sent. `import archive` prints `{"restored"}` with the path, and only once the server has answered `204`. `import homebox` prints what the API answered.
+- **`--dry-run`** shows an import by the type and size of the file.
 
 The web app has no page for these: a backup belongs in a scheduled job, and a restore happens once.
 
