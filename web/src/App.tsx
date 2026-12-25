@@ -20,7 +20,7 @@ import { FieldSettingsPage } from './pages/FieldSettingsPage';
 import { EditItemPage, NewItemPage } from './pages/ItemFormPage';
 import { ItemPage } from './pages/ItemPage';
 import { ItemsPage } from './pages/ItemsPage';
-import { ItemLabelPage } from './pages/LabelsPage';
+import { ItemLabelPage, LabelsPage } from './pages/LabelsPage';
 import { EditLocationPage, NewLocationPage } from './pages/LocationFormPage';
 import { LocationPage } from './pages/LocationPage';
 import { SessionGate } from './SessionGate';
@@ -134,6 +134,7 @@ const router = createBrowserRouter([
       {
         element: <PrintLayout />,
         children: [
+          { path: '/labels', element: <LabelsPage /> },
           { path: '/items/:id/label', element: <ItemLabelPage /> },
         ],
       },

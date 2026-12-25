@@ -1,19 +1,99 @@
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
+import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { HStack } from '@astryxdesign/core/HStack';
+import { useAnnounce } from '@astryxdesign/core/hooks';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
-import { useRef, type ReactNode, type RefObject } from 'react';
-import { useParams } from 'react-router';
+import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { useParams, useSearchParams } from 'react-router';
 import type { Item } from '../api/generated/model';
+import { isRefused } from '../api/query-client';
 import { hasCode } from '../api/request';
-import { readWholeNumber } from '../items/item-filter';
+import {
+  FilterError,
+  listAddress,
+  readWholeNumber,
+  tryReadFilter,
+  type ItemFilter,
+} from '../items/item-filter';
 import { itemQuery } from '../items/item-query';
-import { isThisComputerOnly } from '../items/label';
+import { allItemsQuery } from '../items/items-query';
+import { isThisComputerOnly, labelsAddress } from '../items/label';
 import { LabelSheet } from '../items/LabelSheet';
+import { FilterProblem, Loading } from './ItemsPage';
 import { ItemNotFound, NotLoaded } from './missing-data';
 import { useFocusIfLost } from './use-focus-if-lost';
+
+/** The labels of every item that the list with the same address shows. */
+export function LabelsPage() {
+  const [params] = useSearchParams();
+  const filter = tryReadFilter(params);
+  const heading = useRef<HTMLHeadingElement>(null);
+  if (filter instanceof FilterError) {
+    return (
+      <LabelScreen back={{ label: 'All items', href: '/' }} heading={heading}>
+        <FilterProblem message={filter.message} heading={heading} />
+      </LabelScreen>
+    );
+  }
+  return <MatchingLabels key={labelsAddress(filter)} filter={filter} heading={heading} />;
+}
+
+interface MatchingLabelsProps {
+  filter: ItemFilter;
+  heading: RefObject<HTMLHeadingElement | null>;
+}
+
+function MatchingLabels({ filter, heading }: MatchingLabelsProps) {
+  const items = useQuery(allItemsQuery(filter));
+  const address = listAddress({ ...filter, offset: undefined });
+  const back = { label: 'Back to items', href: address };
+  const count = items.data?.length ?? 0;
+  const announce = useAnnounce();
+  useEffect(() => {
+    if (count > 0) {
+      announce(labelCount(count));
+    }
+  }, [announce, count]);
+
+  const isListRefused = items.error !== null && isRefused(items.error);
+  const isEmptyAndFailed = count === 0 && items.error !== null;
+  if (items.data !== undefined && !isListRefused && !isEmptyAndFailed) {
+    return (
+      <LabelScreen back={back} heading={heading} items={items.data} query={items}>
+        {items.data.length === 0 &&
+          (address === '/' ? (
+            <EmptyState headingLevel={2} title="No items" />
+          ) : (
+            <EmptyState
+              headingLevel={2}
+              title="No items found"
+              description="No item matches the search and filters."
+              actions={<Button label="Clear search and filters" href="/" />}
+            />
+          ))}
+      </LabelScreen>
+    );
+  }
+  return (
+    <LabelScreen back={back} heading={heading}>
+      {items.isPending ? (
+        <Loading heading={heading} />
+      ) : isListRefused && address !== '/' ? (
+        <FilterProblem message={items.error.message} heading={heading} />
+      ) : (
+        <EmptyState
+          headingLevel={2}
+          title="Could not get the items"
+          description={items.error.message}
+          actions={<Button label="Try again" onClick={() => void items.refetch()} />}
+        />
+      )}
+    </LabelScreen>
+  );
+}
 
 /** The label of one item. */
 export function ItemLabelPage() {
@@ -75,8 +155,8 @@ function LabelScreen({ back, heading, items = [], query, children }: LabelScreen
         {items.length > 0 && (
           <>
             <Text style={{ overflowWrap: 'anywhere' }}>
-              {items.length === 1 ? '1 label' : `${items.length} labels`} for{' '}
-              {window.location.origin}. Printed labels stop working if this address changes.
+              {labelCount(items.length)} for {window.location.origin}. Printed labels stop working if
+              this address changes.
             </Text>
             {query?.error && (
               <Banner
@@ -99,4 +179,8 @@ function LabelScreen({ back, heading, items = [], query, children }: LabelScreen
       {items.length > 0 && <LabelSheet items={items} />}
     </>
   );
+}
+
+function labelCount(count: number): string {
+  return count === 1 ? '1 label' : `${count} labels`;
 }

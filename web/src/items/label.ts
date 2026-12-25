@@ -1,4 +1,10 @@
 import { encode } from 'uqr';
+import { listAddress, type ItemFilter } from './item-filter';
+
+/** The address of the labels for every item of the list, whichever page of it is shown. */
+export function labelsAddress(filter: ItemFilter): string {
+  return `/labels${listAddress({ ...filter, offset: undefined }).slice(1)}`;
+}
 
 /** The address a label holds, which opens the item. */
 export function labelUrl(origin: string, id: number): string {

@@ -293,6 +293,7 @@ The first version signs in, browses, searches and filters. What [Changing things
 | --- | --- |
 | `/` | Items, with search, filters and pages |
 | `/items/{id}` | One item |
+| `/labels` | Labels to print, for every item of the list with the same filters |
 | `/items/{id}/label` | The label of one item |
 
 - **Filters live in the address**, so they survive a reload and can be bookmarked and shared. They have the names the API uses: `q`, `location`, `nested`, `tag`, `field`, `archived` and `offset`. With `q` the list comes from `search`, without it from `items`. An empty `q` is left out, since a search for nothing finds nothing.

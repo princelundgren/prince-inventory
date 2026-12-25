@@ -1,6 +1,13 @@
 import { encode } from 'uqr';
 import { expect, test } from 'vitest';
-import { isThisComputerOnly, labelUrl, qrPath } from './label';
+import { isThisComputerOnly, labelsAddress, labelUrl, qrPath } from './label';
+
+test('the labels of a list keep its filter, but not its page', () => {
+  expect(labelsAddress({ q: 'drill', tag: [1, 2], offset: 50 })).toBe(
+    '/labels?q=drill&tag=1&tag=2',
+  );
+  expect(labelsAddress({ offset: 50 })).toBe('/labels');
+});
 
 test('a label holds the address of its item', () => {
   expect(labelUrl('https://inventory.example', 7)).toBe('https://inventory.example/items/7');
