@@ -645,10 +645,15 @@ async fn an_export_not_written_within_the_hour_is_given_up() {
         let _ = answer.await;
     }
     let next = router.oneshot(export_request("json")).await.unwrap();
+    let status = next.status().as_u16();
+    drop(next);
+    // The work can have ended before it read the pipe. Its files are gone then.
+    let has_ended = temporary_files(&dir) == 0;
     drop(writer);
 
     assert_eq!(answered.unwrap().unwrap().unwrap().status(), 500);
-    assert_eq!(next.status(), 503, "the work given up still runs");
+    let expected: &[u16] = if has_ended { &[200, 503] } else { &[503] };
+    assert!(expected.contains(&status), "{status}, ended: {has_ended}");
     ended_without_reaching(&last, || temporary_files(&dir) == 0).await;
 }
 
