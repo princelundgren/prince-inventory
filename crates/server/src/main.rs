@@ -91,9 +91,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         None => {}
     }
 
+    // The warnings of rmcp quote what a client sent, line breaks included.
     tracing_subscriber::fmt()
         .with_env_filter(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,rmcp=error")),
         )
         .init();
 
