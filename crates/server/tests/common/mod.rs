@@ -1,3 +1,5 @@
+pub mod archive;
+
 use std::future::pending;
 
 use prince_inventory_core::{EntityType, FieldDraft, FieldKey, FieldType, ProblemDetails};
