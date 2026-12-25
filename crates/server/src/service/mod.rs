@@ -3,6 +3,7 @@
 mod admin;
 mod api_keys;
 mod attachments;
+mod export;
 mod fields;
 mod item_filter;
 mod items;
@@ -14,7 +15,7 @@ mod tags;
 use std::fmt;
 use std::path::PathBuf;
 
-use prince_inventory_core::{EntityType, FieldKey, LocationId, ValidationError};
+use prince_inventory_core::{ArchiveError, EntityType, FieldKey, LocationId, ValidationError};
 use sqlx::sqlite::{Sqlite, SqliteConnection, SqlitePool};
 use sqlx::{Error as SqlxError, Transaction};
 use thiserror::Error;
@@ -22,6 +23,7 @@ use thiserror::Error;
 use crate::blob::BlobStore;
 
 pub use admin::reset_password;
+pub use export::Export;
 
 /// The kind of record an error is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,6 +76,9 @@ pub enum ServiceError {
     },
     #[error(transparent)]
     Validation(#[from] ValidationError),
+    /// A stored record or file is one that no restore would take.
+    #[error(transparent)]
+    DamagedData(#[from] ArchiveError),
     #[error("{0}")]
     Conflict(String),
     #[error("location {} is, or lies inside, location {}: that would create a cycle", parent.0, location.0)]

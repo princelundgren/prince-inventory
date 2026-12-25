@@ -126,7 +126,7 @@ fn taken_name(err: sqlx::Error, name: &str) -> ServiceError {
     }
 }
 
-fn tag_from_row(row: &SqliteRow) -> Result<Tag, sqlx::Error> {
+pub(super) fn tag_from_row(row: &SqliteRow) -> Result<Tag, sqlx::Error> {
     Ok(Tag {
         id: TagId(row.try_get("id")?),
         name: row.try_get("name")?,
