@@ -1,4 +1,4 @@
-use prince_inventory_core::{ItemId, Page, PageRequest, Tag, TagId, validate_name};
+use prince_inventory_core::{ItemId, Page, PageRequest, Tag, TagId, tag_name_key, validate_name};
 use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
 
@@ -10,7 +10,7 @@ impl Service {
         let name = validate_name(name)?;
         let id = sqlx::query("INSERT INTO tags (name, name_key) VALUES (?, ?)")
             .bind(&name)
-            .bind(name.to_lowercase())
+            .bind(tag_name_key(&name))
             .execute(&self.pool)
             .await
             .map_err(|err| taken_name(err, &name))?
@@ -50,7 +50,7 @@ impl Service {
         let name = validate_name(name)?;
         let updated = sqlx::query("UPDATE tags SET name = ?, name_key = ? WHERE id = ?")
             .bind(&name)
-            .bind(name.to_lowercase())
+            .bind(tag_name_key(&name))
             .bind(id.0)
             .execute(&self.pool)
             .await

@@ -2,15 +2,16 @@
 //! `locations`, `tags`, `items` and `attachments`, in that order, so that it can be written and
 //! read one record at a time.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use thiserror::Error;
 
 use crate::{
-    EntityType, FieldDefinition, Location, MAX_FIELDS_PER_ENTITY, MAX_LOCATION_DEPTH,
-    ValidationError, check_extra, check_extra_size, validate_description, validate_name,
+    Attachment, AttachmentTarget, EntityType, FieldDefinition, Item, Location,
+    MAX_FIELDS_PER_ENTITY, MAX_LOCATION_DEPTH, Tag, TagId, ValidationError, check_extra,
+    check_extra_size, tag_name_key, validate_description, validate_name,
 };
 
 /// The `format` of `inventory.json`.
@@ -27,6 +28,14 @@ pub struct LastIds {
     pub location: i64,
     pub tag: i64,
     pub attachment: i64,
+}
+
+/// An item with the IDs of its tags.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ArchivedItem {
+    #[serde(flatten)]
+    pub item: Item,
+    pub tag_ids: Vec<TagId>,
 }
 
 /// Why a record cannot be in an archive.
@@ -49,6 +58,10 @@ pub struct ArchiveChecker {
     location_fields: Vec<FieldDefinition>,
     /// Each location's parent
     locations: BTreeMap<i64, Option<i64>>,
+    tags: HashSet<i64>,
+    tag_names: HashSet<String>,
+    items: HashSet<i64>,
+    attachments: HashSet<i64>,
 }
 
 struct Reason(String);
@@ -86,6 +99,10 @@ impl ArchiveChecker {
             item_fields: Vec::new(),
             location_fields: Vec::new(),
             locations: BTreeMap::new(),
+            tags: HashSet::new(),
+            tag_names: HashSet::new(),
+            items: HashSet::new(),
+            attachments: HashSet::new(),
         })
     }
 
@@ -101,6 +118,21 @@ impl ArchiveChecker {
     pub fn location(&mut self, location: &Location) -> Result<(), ArchiveError> {
         let checked = self.check_location(location);
         named(|| format!("location {}", location.id.0), checked)
+    }
+
+    pub fn tag(&mut self, tag: &Tag) -> Result<(), ArchiveError> {
+        let checked = self.check_tag(tag);
+        named(|| format!("tag {}", tag.id.0), checked)
+    }
+
+    pub fn item(&mut self, item: &ArchivedItem) -> Result<(), ArchiveError> {
+        let checked = self.check_item(item);
+        named(|| format!("item {}", item.item.id.0), checked)
+    }
+
+    pub fn attachment(&mut self, attachment: &Attachment) -> Result<(), ArchiveError> {
+        let checked = self.check_attachment(attachment);
+        named(|| format!("attachment {}", attachment.id.0), checked)
     }
 
     /// Checks what only all locations together can show: that every parent exists, and that none
@@ -172,6 +204,62 @@ impl ArchiveChecker {
         check_time(&location.updated_at)?;
         let parent = location.parent_id.map(|parent| parent.0);
         unused(self.locations.insert(id, parent).is_none())
+    }
+
+    fn check_tag(&mut self, tag: &Tag) -> Result<(), Reason> {
+        check_id(tag.id.0, self.last_ids.tag)?;
+        check_name(&tag.name)?;
+        unused(self.tags.insert(tag.id.0))?;
+        if !self.tag_names.insert(tag_name_key(&tag.name)) {
+            return Err("another tag has the same name".into());
+        }
+        Ok(())
+    }
+
+    fn check_item(&mut self, archived: &ArchivedItem) -> Result<(), Reason> {
+        let item = &archived.item;
+        check_id(item.id.0, self.last_ids.item)?;
+        check_name(&item.name)?;
+        validate_description(&item.description)?;
+        check_values(&self.item_fields, &item.extra)?;
+        check_time(&item.created_at)?;
+        check_time(&item.updated_at)?;
+        if let Some(location) = item.location_id
+            && !self.locations.contains_key(&location.0)
+        {
+            return Err(Reason(format!("location {} does not exist", location.0)));
+        }
+        let mut tagged = HashSet::new();
+        for tag in &archived.tag_ids {
+            if !self.tags.contains(&tag.0) {
+                return Err(Reason(format!("tag {} does not exist", tag.0)));
+            }
+            if !tagged.insert(tag.0) {
+                return Err(Reason(format!("tag {} is on it twice", tag.0)));
+            }
+        }
+        unused(self.items.insert(item.id.0))
+    }
+
+    fn check_attachment(&mut self, attachment: &Attachment) -> Result<(), Reason> {
+        check_id(attachment.id.0, self.last_ids.attachment)?;
+        let target = attachment.target;
+        let exists = match target {
+            AttachmentTarget::Item(id) => self.items.contains(&id.0),
+            AttachmentTarget::Location(id) => self.locations.contains_key(&id.0),
+        };
+        if !exists {
+            return Err(Reason(format!(
+                "{} {} does not exist",
+                target.entity_type().as_str(),
+                target.entity_id()
+            )));
+        }
+        if attachment.size_bytes < 0 {
+            return Err("the size is negative".into());
+        }
+        check_time(&attachment.created_at)?;
+        unused(self.attachments.insert(attachment.id.0))
     }
 }
 
@@ -261,6 +349,13 @@ mod tests {
         }
     }
 
+    fn tag(id: i64, name: &str) -> Tag {
+        Tag {
+            id: TagId(id),
+            name: name.to_owned(),
+        }
+    }
+
     fn with<T: serde::de::DeserializeOwned>(mut record: Value, change: Value) -> T {
         for (member, value) in change.as_object().unwrap() {
             record[member] = value.clone();
@@ -268,11 +363,38 @@ mod tests {
         serde_json::from_value(record).unwrap()
     }
 
-    /// A checker that has taken a field and a location.
+    fn item(change: Value) -> ArchivedItem {
+        let item = json!({
+            "id": 2, "name": "Saw", "description": "", "quantity": 1, "location_id": 1,
+            "extra": {"bought": "2026-01-31"}, "archived": false,
+            "created_at": TIME, "updated_at": TIME, "tag_ids": [1],
+        });
+        with(item, change)
+    }
+
+    fn attachment(change: Value) -> Attachment {
+        let attachment = json!({
+            "id": 1, "entity_type": "item", "entity_id": 2, "filename": "a.txt",
+            "mime_type": "text/plain", "sha256": "0a".repeat(32), "size_bytes": 3,
+            "created_at": TIME,
+        });
+        with(attachment, change)
+    }
+
+    /// A checker that has taken one record of each kind.
     fn fed() -> ArchiveChecker {
         let mut checker = ArchiveChecker::new(LAST).unwrap();
         checker.field(&field()).unwrap();
-        checker.location(&location(1, None)).unwrap();
+        let mut zone = field();
+        zone.entity_type = EntityType::Location;
+        zone.key = FieldKey::parse("zone").unwrap();
+        checker.field(&zone).unwrap();
+        let mut shelf = location(1, None);
+        shelf.extra.insert("zone".to_owned(), json!("2026-01-31"));
+        checker.location(&shelf).unwrap();
+        checker.tag(&tag(1, "Ärlig")).unwrap();
+        checker.item(&item(json!({}))).unwrap();
+        checker.attachment(&attachment(json!({}))).unwrap();
         checker
     }
 
@@ -285,23 +407,59 @@ mod tests {
 
     #[test]
     fn records_that_fit_are_taken() {
-        assert_eq!(fed().finish(), Ok(()));
+        let mut checker = fed();
+        let on_location = json!({"id": 2, "entity_type": "location", "entity_id": 1});
+        checker.attachment(&attachment(on_location)).unwrap();
+
+        assert_eq!(checker.finish(), Ok(()));
     }
 
     #[test]
-    fn a_location_that_does_not_fit_is_refused_by_name() {
+    fn a_record_that_does_not_fit_is_refused_by_name() {
         for (change, reason) in [
             (json!({"id": 0}), "not positive"),
-            (json!({"id": 200_001}), "higher than the last one"),
-            (json!({"name": " Shelf"}), "space around it"),
+            (json!({"id": 10}), "higher than the last one"),
+            (json!({"name": " Saw"}), "space around it"),
             (json!({"name": ""}), "empty"),
             (json!({"description": "a".repeat(16385)}), "description"),
-            (
-                json!({"extra": {"bought": "2026-01-31"}}),
-                "no field 'bought'",
-            ),
+            (json!({"extra": {"sold": "x"}}), "no field 'sold'"),
+            (json!({"extra": {"bought": "yesterday"}}), "calendar date"),
+            (json!({"location_id": 3}), "location 3 does not exist"),
+            (json!({"tag_ids": [2]}), "tag 2 does not exist"),
+            (json!({"tag_ids": [1, 1]}), "twice"),
             (json!({"created_at": "2026-01-31T13:45:00Z"}), "form"),
             (json!({"updated_at": "2026-02-30T13:45:00.000Z"}), "form"),
+            (json!({"updated_at": "-000001-01-31T13:45:00.000Z"}), "form"),
+        ] {
+            let item = item(change);
+            let record = format!("item {}", item.item.id.0);
+
+            assert_refused(fed().item(&item), &record, reason);
+        }
+        assert_refused(fed().item(&item(json!({}))), "item 2", "used twice");
+        for (change, reason) in [
+            (json!({"id": 10}), "higher than the last one"),
+            (json!({"created_at": "2026-01-31"}), "form"),
+            (json!({"entity_id": 3}), "item 3 does not exist"),
+            (
+                json!({"entity_type": "location"}),
+                "location 2 does not exist",
+            ),
+            (json!({"size_bytes": -1}), "negative"),
+            (json!({}), "used twice"),
+        ] {
+            let attachment = attachment(change);
+            let record = format!("attachment {}", attachment.id.0);
+
+            assert_refused(fed().attachment(&attachment), &record, reason);
+        }
+        for (change, reason) in [
+            (json!({"id": 0}), "not positive"),
+            (json!({"name": " Shelf"}), "space around it"),
+            (json!({"description": "a".repeat(16385)}), "description"),
+            (json!({"extra": {"bought": "2026-01-31"}}), "no field"),
+            (json!({"created_at": "2026-01-31"}), "form"),
+            (json!({"updated_at": "2026-01-31"}), "form"),
         ] {
             let location: Location = with(json!(location(2, None)), change);
             let record = format!("location {}", location.id.0);
@@ -309,6 +467,27 @@ mod tests {
             assert_refused(fed().location(&location), &record, reason);
         }
         assert_refused(fed().location(&location(1, None)), "location 1", "twice");
+        assert_refused(fed().tag(&tag(0, "Metal")), "tag 0", "not positive");
+        assert_refused(fed().tag(&tag(2, " Metal")), "tag 2", "space around it");
+        assert_refused(fed().tag(&tag(2, "äRLIG")), "tag 2", "same name");
+        assert_refused(fed().tag(&tag(1, "Metal")), "tag 1", "used twice");
+    }
+
+    #[test]
+    fn custom_values_are_held_to_the_size_limit() {
+        let mut checker = fed();
+        let mut note = field();
+        note.field.field_type = FieldType::Text;
+        let mut values = Map::new();
+        for number in 0..5 {
+            note.key = FieldKey::parse(&format!("note{number}")).unwrap();
+            checker.field(&note).unwrap();
+            let longest = "🔧".repeat(crate::field::MAX_FIELD_VALUE_LEN);
+            values.insert(format!("note{number}"), json!(longest));
+        }
+        let large = item(json!({"id": 3, "extra": values}));
+
+        assert_refused(checker.item(&large), "item 3", "65536");
     }
 
     #[test]
@@ -342,6 +521,9 @@ mod tests {
 
             assert_eq!(error.record, "last tag ID");
         }
+        for good in [0, (1 << 53) - 1] {
+            ArchiveChecker::new(LastIds { tag: good, ..LAST }).unwrap();
+        }
     }
 
     fn tree(parents: impl IntoIterator<Item = (i64, Option<i64>)>) -> Result<(), ArchiveError> {
@@ -361,6 +543,9 @@ mod tests {
     fn locations_nest_at_most_32_deep_without_cycles() {
         assert_eq!(tree(chain(32)), Ok(()));
         assert_refused(tree(chain(33)), "location 1", "32 deep");
+        let parents_first = |length| (1..=length).map(|id| (id, (id > 1).then_some(id - 1)));
+        assert_eq!(tree(parents_first(32)), Ok(()));
+        assert_refused(tree(parents_first(33)), "location 33", "32 deep");
         assert_refused(tree([(1, Some(2))]), "location 1", "parent 2");
         assert_refused(tree([(1, Some(1))]), "location 1", "inside itself");
         // Long enough to overflow the stack of a check that recurses.
