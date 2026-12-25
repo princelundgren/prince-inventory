@@ -16,6 +16,7 @@ import type { FieldDefinition, Item, Tag } from '../api/generated/model';
 import { hasCode } from '../api/request';
 import { itemFieldsQuery } from '../fields/fields-query';
 import { shownFields, type ShownValue } from '../items/field-values';
+import { ItemActions } from '../items/ItemActions';
 import { inLocation, listAddress, readWholeNumber } from '../items/item-filter';
 import { itemQuery, itemTagsQuery } from '../items/item-query';
 import { QuantityControl } from '../items/QuantityControl';
@@ -117,6 +118,7 @@ function ItemDetails({ item, tags, fields }: ItemDetailsProps) {
         </Heading>
         {item.archived && <Token label="Archived" />}
       </HStack>
+      <ItemActions item={item} />
       {item.description !== '' && (
         <Text style={{ whiteSpace: 'pre-line' }}>{item.description}</Text>
       )}
