@@ -278,7 +278,10 @@ impl Service {
     }
 }
 
-async fn mark_pending(conn: &mut SqliteConnection, digest: &Sha256Digest) -> ServiceResult<()> {
+pub(super) async fn mark_pending(
+    conn: &mut SqliteConnection,
+    digest: &Sha256Digest,
+) -> ServiceResult<()> {
     sqlx::query("INSERT OR IGNORE INTO pending_blobs (sha256) VALUES (?)")
         .bind(digest.as_str())
         .execute(conn)

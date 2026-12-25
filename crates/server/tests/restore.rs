@@ -1,0 +1,387 @@
+mod common;
+
+use std::fs;
+use std::io::{Read, Write};
+
+use common::archive::{database, inventory, read, sha256, temporary_files};
+use common::{define, service};
+use flate2::Compression;
+use flate2::read::GzDecoder;
+use flate2::write::GzEncoder;
+use prince_inventory_core::{
+    AttachmentId, AttachmentTarget, EntityType, FieldType, ItemDraft, ItemId, ItemPatch,
+    LocationDraft, PageRequest,
+};
+use prince_inventory_server::service::{Service, ServiceError, ServiceResult};
+use serde_json::{Value, json};
+use tar::EntryType;
+use tempfile::TempDir;
+
+const LIMIT: u64 = 64 * 1024 * 1024;
+
+async fn restore_within(service: &Service, archive: &[u8], limit: u64) -> ServiceResult<()> {
+    let mut incoming = service.receive_archive(limit)?;
+    for part in archive.chunks(1000) {
+        incoming.write(part).await?;
+    }
+    service.restore_archive(incoming).await
+}
+
+async fn restore(service: &Service, archive: &[u8]) -> ServiceResult<()> {
+    restore_within(service, archive, LIMIT).await
+}
+
+async fn exported(service: &Service) -> Vec<u8> {
+    read(service.export_archive().await.unwrap()).await
+}
+
+/// One entry of an archive a test makes.
+#[derive(Clone)]
+struct Entry {
+    name: String,
+    kind: EntryType,
+    content: Vec<u8>,
+}
+
+impl Entry {
+    fn file(name: &str, content: &[u8]) -> Self {
+        Self {
+            name: name.to_owned(),
+            kind: EntryType::Regular,
+            content: content.to_owned(),
+        }
+    }
+}
+
+fn unpacked(archive: &[u8]) -> Vec<Entry> {
+    let mut archive = tar::Archive::new(GzDecoder::new(archive));
+    let entries = archive.entries().unwrap();
+    entries
+        .map(|entry| {
+            let mut entry = entry.unwrap();
+            let name = entry.path().unwrap().to_str().unwrap().to_owned();
+            let mut content = Vec::new();
+            entry.read_to_end(&mut content).unwrap();
+            Entry::file(&name, &content)
+        })
+        .collect()
+}
+
+fn tar_of(entries: &[Entry]) -> Vec<u8> {
+    let mut tar = tar::Builder::new(Vec::new());
+    for entry in entries {
+        let mut header = tar::Header::new_gnu();
+        // Not `set_path`, which refuses the names a hostile archive has.
+        let name = entry.name.as_bytes();
+        header.as_old_mut().name[..name.len()].copy_from_slice(name);
+        header.set_entry_type(entry.kind);
+        header.set_size(entry.content.len() as u64);
+        header.set_mode(0o600);
+        header.set_cksum();
+        tar.append(&header, entry.content.as_slice()).unwrap();
+    }
+    tar.into_inner().unwrap()
+}
+
+fn gzipped(content: &[u8]) -> Vec<u8> {
+    let mut gzip = GzEncoder::new(Vec::new(), Compression::default());
+    gzip.write_all(content).unwrap();
+    gzip.finish().unwrap()
+}
+
+fn packed(entries: &[Entry]) -> Vec<u8> {
+    gzipped(&tar_of(entries))
+}
+
+/// The archive with `inventory.json` changed as text, since its order counts.
+fn with_json(entries: &[Entry], from: &str, to: &str) -> Vec<Entry> {
+    let mut entries = entries.to_vec();
+    let json = String::from_utf8(entries[0].content.clone()).unwrap();
+    assert!(json.contains(from), "{from} is not in {json}");
+    entries[0].content = json.replacen(from, to, 1).into_bytes();
+    entries
+}
+
+/// The files in the attachments directory, without its lock.
+fn files(dir: &TempDir) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(dir.path().join("attachments"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name != ".lock")
+        .collect();
+    names.sort_unstable();
+    names
+}
+
+async fn pending(dir: &TempDir) -> Vec<String> {
+    let pending = sqlx::query_scalar("SELECT sha256 FROM pending_blobs");
+    pending.fetch_all(&database(dir).await).await.unwrap()
+}
+
+async fn assert_nothing_restored(service: &Service, dir: &TempDir) {
+    let json = read(service.export_inventory().await.unwrap()).await;
+    let document: Value = serde_json::from_slice(&json).unwrap();
+    for kind in ["fields", "locations", "tags", "items", "attachments"] {
+        assert_eq!(document[kind], json!([]), "{kind}");
+    }
+    assert_eq!(files(dir), [""; 0]);
+    assert_eq!(pending(dir).await, [""; 0]);
+}
+
+#[tokio::test]
+async fn a_restored_inventory_is_the_exported_one() {
+    let (original, _original_dir) = inventory().await;
+    let archive = exported(&original).await;
+    let (service, dir) = service().await;
+
+    restore(&service, &archive).await.unwrap();
+
+    // Before the export, which clears the pending files when it ends.
+    assert_eq!(pending(&dir).await, [""; 0]);
+    assert_eq!(files(&dir), [sha256("manual")]);
+    assert_eq!(exported(&service).await, archive);
+    let file = service.read_attachment(AttachmentId(2)).await.unwrap();
+    assert_eq!(file, b"manual");
+    let search = service
+        .search_items("asa's a-1", &Default::default(), PageRequest::default())
+        .await
+        .unwrap();
+    assert_eq!(search.total, 1);
+    // The item with ID 2 was deleted before the export.
+    let next = service.create_item(&ItemDraft::new("next")).await.unwrap();
+    assert_eq!(next.id.0, 3);
+}
+
+#[tokio::test]
+async fn an_empty_archive_keeps_the_last_ids_from_being_given_out() {
+    let (original, _original_dir) = service().await;
+    let gone = original.create_item(&ItemDraft::new("gone")).await.unwrap();
+    original.delete_item(gone.id).await.unwrap();
+    let archive = exported(&original).await;
+    let (service, dir) = service().await;
+
+    restore(&service, &archive).await.unwrap();
+
+    assert_nothing_restored(&service, &dir).await;
+    let next = service.create_item(&ItemDraft::new("next")).await.unwrap();
+    assert_eq!(next.id.0, 2);
+}
+
+#[tokio::test]
+async fn an_inventory_that_gave_out_higher_ids_goes_on_from_them() {
+    let (original, _original_dir) = inventory().await;
+    let archive = exported(&original).await;
+    let (service, _dir) = service().await;
+    for name in ["one", "two", "three", "four"] {
+        let item = service.create_item(&ItemDraft::new(name)).await.unwrap();
+        service.delete_item(item.id).await.unwrap();
+    }
+
+    restore(&service, &archive).await.unwrap();
+
+    let next = service.create_item(&ItemDraft::new("next")).await.unwrap();
+    assert_eq!(next.id.0, 5);
+}
+
+#[tokio::test]
+async fn an_inventory_with_other_records_is_refused() {
+    let (original, _original_dir) = inventory().await;
+    let archive = exported(&original).await;
+    let changed = {
+        let (service, dir) = inventory().await;
+        let rename = ItemPatch {
+            name: Some("saw".to_owned()),
+            ..ItemPatch::default()
+        };
+        service.patch_item(ItemId(1), &rename).await.unwrap();
+        (service, dir)
+    };
+    let with_field = service().await;
+    define(&with_field.0, EntityType::Item, "size", FieldType::Text).await;
+    let with_tag = service().await;
+    with_tag.0.create_tag("wood").await.unwrap();
+    let with_location = service().await;
+    let location = LocationDraft::new("Shelf");
+    with_location.0.create_location(&location).await.unwrap();
+
+    for (service, dir) in [changed, with_field, with_tag, with_location] {
+        let before = exported(&service).await;
+
+        let refused = restore(&service, &archive).await.unwrap_err();
+
+        assert!(matches!(refused, ServiceError::InventoryNotEmpty));
+        assert_eq!(exported(&service).await, before);
+        assert_eq!(temporary_files(&dir), 0);
+    }
+}
+
+#[tokio::test]
+async fn an_archive_that_is_not_as_exported_is_refused_whole() {
+    let (original, _original_dir) = inventory().await;
+    let archive = exported(&original).await;
+    let good = unpacked(&archive);
+    let name = format!("attachments/{}", sha256("manual"));
+    let with = |change: &dyn Fn(&mut Vec<Entry>)| {
+        let mut entries = good.clone();
+        change(&mut entries);
+        packed(&entries)
+    };
+    let renamed = |name: &str| with(&|entries| entries[1].name = name.to_owned());
+    let of_kind = |kind| with(&|entries| entries[1].kind = kind);
+    let json = |from: &str, to: &str| packed(&with_json(&good, from, to));
+    let mut bad_checksum = archive.clone();
+    let checksum = bad_checksum.len() - 8;
+    bad_checksum[checksum] ^= 1;
+    let mut cut_off = tar_of(&good);
+    // Within the content of the last file, 6 bytes before the padding and the two empty blocks.
+    cut_off.truncate(cut_off.iter().rposition(|byte| *byte != 0).unwrap());
+
+    let mut large_json = tar::Header::new_gnu();
+    large_json.set_path("inventory.json").unwrap();
+    large_json.set_entry_type(EntryType::Regular);
+    large_json.set_size(256 * 1024 * 1024 + 1);
+    large_json.set_cksum();
+
+    for (archive, reason) in [
+        (Vec::new(), "it cannot be read"),
+        (gzipped(large_json.as_bytes()), "more than 268435456 bytes"),
+        (b"no archive".to_vec(), "it cannot be read"),
+        (gzipped(b""), "it is empty"),
+        (gzipped(&[1; 2048]), "it cannot be read"),
+        (archive[..archive.len() / 2].to_vec(), "it cannot be read"),
+        (bad_checksum, "it cannot be read"),
+        (gzipped(&cut_off), "it ends too early"),
+        (with(&|entries| entries.reverse()), "is not first"),
+        (with(&|entries| drop(entries.pop())), "it is missing"),
+        (
+            with(&|entries| entries.push(entries[1].clone())),
+            "it is there twice",
+        ),
+        (
+            with(&|entries| entries.push(entries[0].clone())),
+            "it is there twice",
+        ),
+        (
+            with(&|entries| {
+                let extra = Entry::file(&format!("attachments/{}", sha256("x")), b"x");
+                entries.push(extra);
+            }),
+            "no attachment names it",
+        ),
+        (renamed("../escaped"), "no attachment names it"),
+        (renamed("/tmp/escaped"), "no attachment names it"),
+        (renamed(&format!("./{name}")), "no attachment names it"),
+        (
+            with(&|entries| entries[1].content = b"manuaL".to_vec()),
+            "does not match its digest",
+        ),
+        (
+            with(&|entries| entries[1].content = b"manua".to_vec()),
+            "it has 5 bytes, not 6",
+        ),
+        (of_kind(EntryType::Symlink), "not a plain file"),
+        (of_kind(EntryType::Link), "not a plain file"),
+        (of_kind(EntryType::Directory), "not a plain file"),
+        (of_kind(EntryType::XHeader), "not a plain file"),
+        (of_kind(EntryType::XGlobalHeader), "not a plain file"),
+        (of_kind(EntryType::GNULongName), "not a plain file"),
+        (of_kind(EntryType::GNULongLink), "not a plain file"),
+        (of_kind(EntryType::GNUSparse), "not a plain file"),
+        (json(r#""version":1"#, r#""version":2"#), "version is 2"),
+        (json(r#""name":"drill""#, r#""name":"""#), "empty"),
+        (
+            json(r#""parent_id":null"#, r#""parent_id":1"#),
+            "inside itself",
+        ),
+        (
+            json(r#""size_bytes":6"#, r#""size_bytes":7"#),
+            "another size",
+        ),
+        (
+            json(
+                r#""last_ids":{"item":2"#,
+                r#""last_ids":{"item":4503599627370497"#,
+            ),
+            "last item ID",
+        ),
+    ] {
+        let (service, dir) = service().await;
+
+        let refused = restore(&service, &archive).await.expect_err(reason);
+
+        let ServiceError::InvalidArchive(error) = refused else {
+            panic!("{reason}: {refused}");
+        };
+        assert!(error.to_string().contains(reason), "{reason}: {error}");
+        assert_nothing_restored(&service, &dir).await;
+        assert!(!dir.path().join("escaped").exists());
+    }
+}
+
+#[tokio::test]
+async fn an_archive_is_limited_as_sent_and_as_unpacked() {
+    let (original, _original_dir) = inventory().await;
+    let archive = exported(&original).await;
+    let tar = tar_of(&unpacked(&archive));
+    // After the last entry, where only the checksum of the whole is still wanted.
+    let padded = gzipped(&[tar.as_slice(), &vec![0; 1024 * 1024]].concat());
+    let (service, dir) = service().await;
+
+    for (archive, limit) in [
+        (&archive, archive.len() as u64 - 1),
+        (&archive, tar.len() as u64 - 1024),
+        (&padded, 1024 * 1024),
+    ] {
+        let refused = restore_within(&service, archive, limit).await;
+
+        let refused = refused.unwrap_err();
+        assert!(matches!(refused, ServiceError::ArchiveTooLarge(at) if at == limit));
+        assert_nothing_restored(&service, &dir).await;
+    }
+    let mut incoming = service.receive_archive(3).unwrap();
+    incoming.write(b"abc").await.unwrap();
+    let refused = incoming.write(b"d").await.unwrap_err();
+    assert!(matches!(refused, ServiceError::ArchiveTooLarge(3)));
+    let limit = padded.len().max(tar.len() + 1024 * 1024) as u64;
+    restore_within(&service, &padded, limit).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_damaged_file_that_is_there_already_is_replaced() {
+    let (original, _original_dir) = inventory().await;
+    let archive = exported(&original).await;
+    let (service, dir) = service().await;
+    let file = dir.path().join("attachments").join(sha256("manual"));
+    fs::write(&file, "damage").unwrap();
+
+    restore(&service, &archive).await.unwrap();
+
+    assert_eq!(fs::read(&file).unwrap(), b"manual");
+}
+
+#[tokio::test]
+async fn a_failure_while_storing_leaves_no_record_and_only_the_files_that_were_there() {
+    let (original, _original_dir) = inventory().await;
+    let target = AttachmentTarget::Item(ItemId(1));
+    let attached = original.attach(target, "b.txt", "text/plain", "warranty".into());
+    attached.await.unwrap();
+    let archive = exported(&original).await;
+    let (service, dir) = service().await;
+    let of_another = dir.path().join("attachments").join(sha256("manual"));
+    fs::write(&of_another, "manual").unwrap();
+    let pool = database(&dir).await;
+    sqlx::raw_sql(
+        "CREATE TRIGGER fail BEFORE INSERT ON attachments WHEN new.id = 3 \
+         BEGIN SELECT RAISE(ABORT, 'full'); END",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let failed = restore(&service, &archive).await.unwrap_err();
+
+    assert!(matches!(failed, ServiceError::Database(_)), "{failed}");
+    assert_eq!(files(&dir), [sha256("manual")]);
+    fs::remove_file(&of_another).unwrap();
+    assert_nothing_restored(&service, &dir).await;
+}

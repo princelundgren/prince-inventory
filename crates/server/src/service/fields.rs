@@ -283,7 +283,7 @@ pub(super) async fn check_record_extra_patch(
     Ok(check_extra_patch(&definitions, patch)?)
 }
 
-async fn insert_field(
+pub(super) async fn insert_field(
     conn: &mut SqliteConnection,
     entity: EntityType,
     key: &FieldKey,
