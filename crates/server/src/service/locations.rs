@@ -22,6 +22,7 @@ macro_rules! select_locations {
         )
     };
 }
+pub(super) use select_locations;
 
 impl Service {
     /// Fields with a default that `extra` leaves out are stored with it. Every key of `extra`
@@ -279,7 +280,7 @@ async fn move_contents(
     Ok(())
 }
 
-fn location_from_row(row: &SqliteRow) -> Result<Location, sqlx::Error> {
+pub(super) fn location_from_row(row: &SqliteRow) -> Result<Location, sqlx::Error> {
     Ok(Location {
         id: LocationId(row.try_get("id")?),
         name: row.try_get("name")?,

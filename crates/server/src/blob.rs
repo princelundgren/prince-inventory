@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use prince_inventory_core::Sha256Digest;
 use sha2::{Digest, Sha256};
+use tempfile::NamedTempFile;
 use tokio::sync::{Mutex, OwnedMutexGuard};
 
 const LOCK_FILE: &str = ".lock";
@@ -47,6 +48,12 @@ impl BlobStore {
     /// Hold this from placing or releasing a blob until the rows naming it are committed.
     pub(crate) async fn lock(&self) -> OwnedMutexGuard<()> {
         self.lock.clone().lock_owned().await
+    }
+
+    /// A new temporary file in the directory, under a name the sweep removes if dropping it did
+    /// not.
+    pub(crate) fn temp_file(&self) -> io::Result<NamedTempFile> {
+        temp_file_in(&self.root)
     }
 
     pub(crate) async fn exists(&self, digest: &Sha256Digest) -> io::Result<bool> {
@@ -120,12 +127,16 @@ pub(crate) async fn with_digest(bytes: Vec<u8>) -> io::Result<(Sha256Digest, Vec
     .await
 }
 
+fn temp_file_in(root: &Path) -> io::Result<NamedTempFile> {
+    tempfile::Builder::new()
+        .prefix(TEMP_PREFIX)
+        .suffix(TEMP_SUFFIX)
+        .tempfile_in(root)
+}
+
 fn write_atomically(root: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
     if !path.try_exists()? {
-        let mut file = tempfile::Builder::new()
-            .prefix(TEMP_PREFIX)
-            .suffix(TEMP_SUFFIX)
-            .tempfile_in(root)?;
+        let mut file = temp_file_in(root)?;
         file.write_all(bytes)?;
         file.as_file().sync_all()?;
         file.persist(path)?;

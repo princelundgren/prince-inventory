@@ -135,6 +135,7 @@ impl From<ServiceError> for ApiError {
         let (status, code) = match &error {
             E::NotFound { .. } | E::FieldNotFound { .. } => (StatusCode::NOT_FOUND, "not_found"),
             E::Validation(_) => (StatusCode::UNPROCESSABLE_ENTITY, "validation"),
+            E::DamagedData(_) => (StatusCode::CONFLICT, "damaged_data"),
             E::Conflict(_) => (StatusCode::CONFLICT, "conflict"),
             E::Cycle { .. } => (StatusCode::CONFLICT, "cycle"),
             E::NotEmpty { .. } => (StatusCode::CONFLICT, "not_empty"),

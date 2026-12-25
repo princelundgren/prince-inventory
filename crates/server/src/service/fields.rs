@@ -18,6 +18,7 @@ macro_rules! select_fields {
         )
     };
 }
+pub(super) use select_fields;
 
 impl Service {
     /// Fails with a conflict if the entity type already has the key, and is refused once it has
@@ -344,7 +345,7 @@ pub(super) async fn fetch_fields(
     Ok(rows.iter().map(field_from_row).collect::<Result<_, _>>()?)
 }
 
-fn field_from_row(row: &SqliteRow) -> Result<FieldDefinition, sqlx::Error> {
+pub(super) fn field_from_row(row: &SqliteRow) -> Result<FieldDefinition, sqlx::Error> {
     let decode = |err: ValidationError| sqlx::Error::Decode(Box::new(err));
     Ok(FieldDefinition {
         entity_type: match row.try_get("entity_type")? {

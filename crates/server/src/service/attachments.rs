@@ -22,6 +22,7 @@ macro_rules! select_attachments {
         )
     };
 }
+pub(super) use select_attachments;
 
 impl Service {
     /// Stores the file, once per distinct content, and links it to the target.
@@ -335,7 +336,7 @@ fn digest_from_row(row: &SqliteRow) -> Result<Sha256Digest, sqlx::Error> {
     Sha256Digest::parse(row.try_get("sha256")?).map_err(|err| sqlx::Error::Decode(Box::new(err)))
 }
 
-fn attachment_from_row(row: &SqliteRow) -> Result<Attachment, sqlx::Error> {
+pub(super) fn attachment_from_row(row: &SqliteRow) -> Result<Attachment, sqlx::Error> {
     let decode = |err| sqlx::Error::Decode(Box::new(err));
     let entity_id = row.try_get("entity_id")?;
     Ok(Attachment {

@@ -18,6 +18,10 @@ use crate::{
 pub const ARCHIVE_FORMAT: &str = "prince-inventory";
 /// The `version` of `inventory.json`.
 pub const ARCHIVE_VERSION: u32 = 1;
+/// The most bytes `inventory.json` can have.
+pub const MAX_ARCHIVE_JSON_BYTES: u64 = 256 * 1024 * 1024;
+/// The most bytes one record of `inventory.json` can have.
+pub const MAX_ARCHIVE_RECORD_BYTES: usize = 1024 * 1024;
 /// The highest ID a record of an archive can have, which every JSON reader takes exactly.
 const MAX_ARCHIVE_ID: i64 = (1 << 53) - 1;
 
