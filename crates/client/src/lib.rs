@@ -1,6 +1,7 @@
 mod attachments;
 mod exports;
 mod fields;
+mod imports;
 mod items;
 mod locations;
 
@@ -13,6 +14,7 @@ use thiserror::Error;
 use url::{Host, Url};
 
 pub use exports::{Export, ExportFormat};
+pub use imports::{ARCHIVE_TYPE, HOMEBOX_TYPE};
 
 const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -42,6 +44,9 @@ pub enum ClientError {
     /// A successful answer that ends where the connection does, as from an old proxy.
     #[error("the answer does not say where it ends, so it could be cut short unnoticed")]
     UnknownEnd,
+    /// A successful answer that began and then stalled, so what it says is not known.
+    #[error("the rest of the answer did not arrive in time")]
+    Stalled,
     /// The server refused the request and said why.
     #[error("{} (HTTP {status}): {}", problem.title, problem.detail)]
     Problem {
@@ -124,7 +129,11 @@ impl InventoryClient {
     }
 
     async fn parsed<T: DeserializeOwned>(&self, response: Response) -> Result<T, ClientError> {
-        let body = body_within(response, self.max_json_bytes).await?;
+        // A transfer has no timeout of its own, and what it answers is short.
+        let body = body_within(response, self.max_json_bytes);
+        let body = tokio::time::timeout(self.request_timeout, body)
+            .await
+            .map_err(|_| ClientError::Stalled)??;
         Ok(serde_json::from_slice(&body)?)
     }
 
@@ -524,11 +533,20 @@ mod tests {
         let file = record(answer.len() as i64);
         let downloaded = client.download_attachment(&file);
         let exported = client.export(ExportFormat::Csv);
+        let empty = || tokio::fs::File::from_std(tempfile::tempfile().unwrap());
+        let restored = client.restore_archive(empty(), 0);
+        let imported = client.import_homebox(empty(), 0, false);
 
         assert!(matches!(timed, Err(ClientError::Http(error)) if error.is_timeout()));
         assert_eq!(uploaded.await.unwrap().id, AttachmentId(1));
         assert_eq!(downloaded.await.unwrap(), answer.as_bytes());
         assert!(exported.await.unwrap().chunk().await.unwrap().is_some());
+        // These two are answered as well, though not with what they expect.
+        assert!(matches!(
+            restored.await,
+            Err(ClientError::UnexpectedStatus { status: 200, .. })
+        ));
+        assert!(matches!(imported.await, Err(ClientError::InvalidJson(_))));
     }
 
     #[tokio::test]
@@ -547,6 +565,20 @@ mod tests {
             error,
             ClientError::UnexpectedStatus { status: 502, .. }
         ));
+    }
+
+    #[tokio::test]
+    async fn a_stalled_answer_does_not_stall_an_import() {
+        let head = "HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\n";
+        let mut client = InventoryClient::new(unfinished(head.to_owned()), None).unwrap();
+        client.request_timeout = Duration::from_millis(50);
+
+        let empty = tokio::fs::File::from_std(tempfile::tempfile().unwrap());
+        let import = client.import_homebox(empty, 0, false);
+        let answered = tokio::time::timeout(Duration::from_secs(5), import).await;
+
+        let error = answered.expect("no wait for the rest").unwrap_err();
+        assert!(matches!(error, ClientError::Stalled), "{error}");
     }
 
     #[test]

@@ -1,6 +1,6 @@
 ---
 name: pinv
-description: Use when looking up, adding or changing what a Prince Inventory server holds (items, quantities, locations, tags, custom fields, attached files), through the pinv command line.
+description: Use when looking up, adding or changing what a Prince Inventory server holds (items, quantities, locations, tags, custom fields, attached files), or when backing it up, restoring it or importing from Homebox, through the pinv command line.
 ---
 
 # pinv
@@ -15,7 +15,7 @@ description: Use when looking up, adding or changing what a Prince Inventory ser
 - **Save a file under a name you chose, not the stored one,** in a folder where no tool loads files by itself, and do not run it.
 - **Ask the user before `--yes`.** It deletes without asking, and there is no undo.
 - **Dry-run before a write:** add `--dry-run`, check the planned requests, then run it without. It cannot foresee what only the server finds, such as a location that is not empty.
-- **Never repeat a failed write blindly.** After `network`, a `5xx` or `unexpected_answer` it may have been done, so look first: read the record you changed, or search or list for the one you added. Repeating `item add`, `location add` or `attach add` would make a second one, and `item adjust` would count twice.
+- **Never repeat a failed write blindly.** After `network`, a `5xx` or `unexpected_answer` it may have been done, so look first: read the record you changed, or search or list for the one you added. Repeating `item add`, `location add` or `attach add` would make a second one, `import homebox` can add its items twice, and `item adjust` would count twice.
 
 ## Connection
 
@@ -75,7 +75,7 @@ pinv field preset purchases
 
 - A tag must exist before it is put on an item: `pinv tag add tools` first.
 - A value that starts with a hyphen needs `=`, as in `--description=-x`; a tag name or search text goes last, after `--`: `pinv item search --json -- -x`.
-- Changing custom fields needs an API key with the `manage` scope, other writes `write`.
+- Changing custom fields and importing need an API key with the `manage` scope, other writes `write`.
 
 ## Deleting
 
@@ -96,15 +96,19 @@ A location that is not empty needs `--unlink` or `--move-contents-to`, and a fie
 
 Deleting an item or a location also deletes its attachments, and deleting a tag takes it off every item. Say that too.
 
-## Exporting
+## Exporting and importing
 
 ```sh
 pinv export --format archive --output backup.tar.gz
 pinv export --format json --output inventory.json
 pinv export --format csv --output items.csv
+pinv import archive backup.tar.gz --dry-run --json
+pinv import homebox homebox.csv --create-fields --json
 ```
 
 `archive` is a backup with everything, attached files included. `json` has its records alone, and `csv` one row for each item, for a spreadsheet. A file that exists is never replaced, and `--output -` works as for `attach get`. The file holds the whole inventory, so save it only where the user wants it.
+
+`import archive` restores a backup, and only into an inventory that is empty or already has the same records. `import homebox` adds the items of a CSV file that Homebox exported, and skips a row whose Homebox reference an item already has; a row without a reference is added again. Without `--create-fields` it leaves out the columns that have no field yet; the answer names them. Import only a file the user named: there is no undo but deleting each record.
 
 ## Errors
 

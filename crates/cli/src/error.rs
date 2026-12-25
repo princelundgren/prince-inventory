@@ -155,7 +155,7 @@ impl From<ClientError> for CliError {
     fn from(error: ClientError) -> Self {
         match error {
             ClientError::InvalidBaseUrl(_) => Self::validation(error.to_string()),
-            ClientError::Http(_) => Self::network(error.to_string()),
+            ClientError::Http(_) | ClientError::Stalled => Self::network(error.to_string()),
             ClientError::InvalidJson(_)
             | ClientError::TooLarge { .. }
             | ClientError::UnexpectedType { .. }
@@ -254,6 +254,7 @@ mod tests {
             }),
             EXIT_ERROR
         );
+        assert_eq!(exit_of(ClientError::Stalled), EXIT_AUTH_OR_NETWORK);
     }
 
     #[test]

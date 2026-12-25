@@ -6,6 +6,7 @@ mod exports;
 mod extra;
 mod fields;
 mod hidden;
+mod imports;
 mod items;
 mod locations;
 mod output;
@@ -25,6 +26,7 @@ use crate::context::Context;
 use crate::error::CliError;
 use crate::exports::ExportArgs;
 use crate::fields::FieldCommand;
+use crate::imports::ImportCommand;
 use crate::items::ItemCommand;
 use crate::locations::LocationCommand;
 use crate::output::{Format, is_standard_output};
@@ -74,6 +76,9 @@ enum Command {
     Attach(AttachmentCommand),
     /// Save the inventory to a new file, as a backup or for a spreadsheet
     Export(ExportArgs),
+    /// Restore a backup, or add the items of a Homebox
+    #[command(subcommand)]
+    Import(ImportCommand),
     /// Print instructions for agents
     Skill,
 }
@@ -114,7 +119,8 @@ impl Command {
                 | FieldCommand::Preset { .. },
             )
             | Self::Tag(TagCommand::Add { .. } | TagCommand::Delete { .. })
-            | Self::Attach(AttachmentCommand::Add(_) | AttachmentCommand::Delete { .. }) => true,
+            | Self::Attach(AttachmentCommand::Add(_) | AttachmentCommand::Delete { .. })
+            | Self::Import(ImportCommand::Archive { .. } | ImportCommand::Homebox(_)) => true,
         }
     }
 }
@@ -178,6 +184,7 @@ async fn run(cli: Cli, format: Format) -> Result<ExitCode, CliError> {
         Command::Tag(command) => tags::run(&context()?, command).await?,
         Command::Attach(command) => attachments::run(&context()?, command).await?,
         Command::Export(args) => exports::run(&context()?, args).await?,
+        Command::Import(command) => imports::run(&context()?, command).await?,
         Command::Skill => skill::print()?,
     }
     Ok(ExitCode::SUCCESS)
