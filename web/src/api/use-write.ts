@@ -20,7 +20,7 @@ export function isShowingOldData(queryClient: QueryClient): boolean {
 /** Says why a write failed, and whether it may have been done all the same. */
 export function writeFailure(error: Error): string {
   return isRefused(error)
-    ? `Not changed: ${error.message}`
+    ? `Refused: ${error.message}`
     : `The server did not confirm the change, so it may have been made: ${error.message}`;
 }
 
