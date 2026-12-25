@@ -18,6 +18,7 @@ import { itemFieldsQuery } from '../fields/fields-query';
 import { shownFields, type ShownValue } from '../items/field-values';
 import { inLocation, listAddress, readWholeNumber } from '../items/item-filter';
 import { itemQuery, itemTagsQuery } from '../items/item-query';
+import { QuantityControl } from '../items/QuantityControl';
 import { locationPath, locationsQuery } from '../locations/locations-query';
 import { useFocusIfLost } from './use-focus-if-lost';
 
@@ -120,7 +121,9 @@ function ItemDetails({ item, tags, fields }: ItemDetailsProps) {
         <Text style={{ whiteSpace: 'pre-line' }}>{item.description}</Text>
       )}
       <MetadataList>
-        <MetadataListItem label="Quantity">{item.quantity}</MetadataListItem>
+        <MetadataListItem label="Quantity">
+          <QuantityControl item={item} />
+        </MetadataListItem>
         {item.location_id !== null && (
           <MetadataListItem label="Location">
             <LocationTrail id={item.location_id} />
