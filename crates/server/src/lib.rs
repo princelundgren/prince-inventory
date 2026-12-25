@@ -24,6 +24,8 @@ use service::Service;
 
 /// The default of `max_upload_bytes`, 100 MiB.
 pub const DEFAULT_MAX_UPLOAD_BYTES: u64 = 100 * 1024 * 1024;
+/// The default of `max_import_bytes`, 10 GiB.
+pub const DEFAULT_MAX_IMPORT_BYTES: u64 = 10 * 1024 * 1024 * 1024;
 /// Astryx adds `<style>` elements at runtime and takes no nonce.
 const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; \
                                        object-src 'none'; base-uri 'none'; frame-ancestors 'none'; \
@@ -33,6 +35,8 @@ const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; style-src 'self' 'uns
 pub struct ServerOptions {
     /// The largest file an upload can have.
     pub max_upload_bytes: u64,
+    /// The most bytes an archive to restore can have, as sent and as unpacked.
+    pub max_import_bytes: u64,
     /// The token that lets first-run setup choose the password; without one, setup is refused.
     pub setup_token: Option<String>,
     /// The URLs whose host names the server answers to, besides `localhost` and IP addresses.
@@ -43,6 +47,7 @@ impl Default for ServerOptions {
     fn default() -> Self {
         Self {
             max_upload_bytes: DEFAULT_MAX_UPLOAD_BYTES,
+            max_import_bytes: DEFAULT_MAX_IMPORT_BYTES,
             setup_token: None,
             public_urls: Vec::new(),
         }

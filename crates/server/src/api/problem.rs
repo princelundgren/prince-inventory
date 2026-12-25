@@ -104,12 +104,17 @@ impl ApiError {
         )
     }
 
-    pub(super) fn export_running() -> Self {
+    pub(super) fn transfer_running() -> Self {
         Self::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "busy",
-            "an export is running; try again later",
+            "an export or import is running; try again later",
         )
+    }
+
+    pub(super) fn body_unreadable(error: &axum::Error) -> Self {
+        let detail = format!("the body could not be read: {error}");
+        Self::rejected(StatusCode::BAD_REQUEST, detail)
     }
 
     pub(super) fn body_too_slow() -> Self {
@@ -147,6 +152,7 @@ impl From<ServiceError> for ApiError {
             E::InvalidArchive(_) => (StatusCode::UNPROCESSABLE_ENTITY, "invalid_archive"),
             E::ArchiveTooLarge(_) => (StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large"),
             E::InventoryNotEmpty => (StatusCode::CONFLICT, "inventory_not_empty"),
+            E::CallerGone => return Self::unauthenticated(),
             E::Conflict(_) => (StatusCode::CONFLICT, "conflict"),
             E::Cycle { .. } => (StatusCode::CONFLICT, "cycle"),
             E::NotEmpty { .. } => (StatusCode::CONFLICT, "not_empty"),

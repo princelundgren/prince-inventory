@@ -15,7 +15,7 @@ use super::attachments::{mark_pending, run_to_completion};
 use super::export::{UntilStopped, go_on};
 use super::fields::insert_field;
 use super::unpack::{Inventory, Unpacked, check_inventory, unpack};
-use super::{Service, ServiceError, ServiceResult};
+use super::{Credential, Service, ServiceError, ServiceResult};
 
 /// How many records wait between reading and storing them.
 const QUEUED_RECORDS: usize = 64;
@@ -60,12 +60,26 @@ impl Service {
     /// Fails with [`ServiceError::InventoryNotEmpty`] unless the inventory is empty or has the
     /// records of the archive already. Then no record changes, and its files are put back.
     pub async fn restore_archive(&self, archive: IncomingArchive) -> ServiceResult<()> {
+        self.restore_archive_holding(archive, None, ()).await
+    }
+
+    /// As [`restore_archive`](Self::restore_archive), keeping `hold` for as long as the work runs,
+    /// which can be a moment past the drop of this future. Fails with
+    /// [`ServiceError::CallerGone`] if `caller` is no longer valid when the records are stored.
+    pub(crate) async fn restore_archive_holding(
+        &self,
+        archive: IncomingArchive,
+        caller: Option<Credential>,
+        hold: impl Send + 'static,
+    ) -> ServiceResult<()> {
         let stop = CancellationToken::new();
         let _stop_when_dropped = stop.clone().drop_guard();
         let service = self.clone();
         run_to_completion(async move {
+            // Dropped last, after the temporary files.
+            let _hold = hold;
             let unpacked = service.unpack_archive(archive, stop.clone()).await?;
-            service.restore(unpacked, stop).await
+            service.restore(unpacked, caller, stop).await
         })
         .await
     }
@@ -90,11 +104,15 @@ impl Service {
     async fn restore(
         &self,
         Unpacked { inventory, files }: Unpacked,
+        caller: Option<Credential>,
         stop: CancellationToken,
     ) -> ServiceResult<()> {
         // First, so that a restore of the same archive that is under way is seen once it is done.
         let _guard = self.blobs.lock().await;
-        let is_empty = is_empty(&mut *self.pool.acquire().await?).await?;
+        let mut conn = self.pool.acquire().await?;
+        require_valid(&mut conn, caller.as_ref()).await?;
+        let is_empty = is_empty(&mut conn).await?;
+        drop(conn);
         if !is_empty {
             self.require_same(&inventory, stop.clone()).await?;
         }
@@ -106,7 +124,7 @@ impl Service {
         let restored = async {
             self.blobs.place(files).await?;
             if is_empty {
-                self.store_records(&inventory, stop).await?;
+                self.store_records(&inventory, caller, stop).await?;
             }
             Ok(())
         }
@@ -154,9 +172,11 @@ impl Service {
     async fn store_records(
         &self,
         inventory: &Inventory,
+        caller: Option<Credential>,
         stop: CancellationToken,
     ) -> ServiceResult<()> {
         let mut tx = self.begin_write().await?;
+        require_valid(&mut tx, caller.as_ref()).await?;
         if !is_empty(&mut tx).await? {
             return Err(ServiceError::InventoryNotEmpty);
         }
@@ -200,6 +220,18 @@ impl Service {
             .await?;
         Ok(tx.commit().await?)
     }
+}
+
+async fn require_valid(
+    conn: &mut SqliteConnection,
+    caller: Option<&Credential>,
+) -> ServiceResult<()> {
+    if let Some(caller) = caller
+        && !caller.is_valid(conn).await?
+    {
+        return Err(ServiceError::CallerGone);
+    }
+    Ok(())
 }
 
 /// Whether there is none of what an archive holds.
@@ -347,7 +379,7 @@ async fn blocking<T: Send + 'static>(
 mod tests {
     use std::time::Duration;
 
-    use prince_inventory_core::{AttachmentTarget, ItemDraft, ItemId};
+    use prince_inventory_core::{ApiKeyDraft, AttachmentTarget, ItemDraft, ItemId, Scope};
     use tokio::io::AsyncReadExt;
 
     use super::*;
@@ -385,6 +417,51 @@ mod tests {
         items.await.unwrap().total
     }
 
+    // The route asks for the caller before this, so only here can it end in between.
+    #[tokio::test]
+    async fn a_caller_that_ended_while_the_archive_was_unpacked_restores_nothing() {
+        let (service, _dir) = service().await;
+        let session = service.start_session().await.unwrap();
+        let draft = ApiKeyDraft {
+            name: "backup".to_owned(),
+            scope: Scope::Manage,
+        };
+        let key = service.create_api_key(&draft).await.unwrap();
+        let archive = archive_of_one_item().await;
+        let restore = async |caller: &Credential| {
+            let archive = received(&service, &archive).await;
+            let caller = Some(caller.clone());
+            service.restore_archive_holding(archive, caller, ()).await
+        };
+        let by_session = Credential::Session(session.clone());
+        let by_key = Credential::ApiKey(key.token);
+        service.end_session(&session).await.unwrap();
+        service.revoke_api_key(key.key.id).await.unwrap();
+
+        for caller in [&by_session, &by_key] {
+            let refused = restore(caller).await.unwrap_err();
+
+            assert!(matches!(refused, ServiceError::CallerGone), "{refused}");
+            // Directly, as when it ends after `restore` has asked for it.
+            let incoming = received(&service, &archive).await;
+            let stop = CancellationToken::new();
+            let unpacked = service.unpack_archive(incoming, stop.clone()).await;
+            let inventory = unpacked.unwrap().inventory;
+            let caller = Some(caller.clone());
+            let refused = service.store_records(&inventory, caller, stop).await;
+            assert!(matches!(refused, Err(ServiceError::CallerGone)));
+            assert_eq!(items(&service).await, 0);
+        }
+        let session = service.start_session().await.unwrap();
+        restore(&Credential::Session(session)).await.unwrap();
+        assert_eq!(items(&service).await, 1);
+        let again = restore(&by_key).await.unwrap_err();
+        assert!(matches!(again, ServiceError::CallerGone), "{again}");
+        service.create_item(&ItemDraft::new("new")).await.unwrap();
+        let other = restore(&by_key).await.unwrap_err();
+        assert!(matches!(other, ServiceError::CallerGone), "{other}");
+    }
+
     #[tokio::test]
     async fn a_restore_that_is_to_stop_changes_nothing() {
         let (service, _dir) = service().await;
@@ -398,7 +475,7 @@ mod tests {
 
         let late = received(&service, &archive_of_one_item().await).await;
         let late = service.unpack_archive(late, stop.clone()).await;
-        let stopped = service.restore(unpacked, stop).await;
+        let stopped = service.restore(unpacked, None, stop).await;
         // The archive is not to blame.
         assert!(matches!(late.unwrap_err(), ServiceError::Storage(_)));
         assert!(matches!(stopped.unwrap_err(), ServiceError::Storage(_)));
@@ -415,7 +492,7 @@ mod tests {
         service.create_item(&ItemDraft::new("new")).await.unwrap();
 
         // Not through `restore`, which would find the item before the transaction.
-        let refused = service.store_records(&unpacked.inventory, stop).await;
+        let refused = service.store_records(&unpacked.inventory, None, stop).await;
 
         let refused = refused.unwrap_err();
         assert!(matches!(refused, ServiceError::InventoryNotEmpty));
@@ -433,11 +510,11 @@ mod tests {
         let again = service.unpack_archive(again, stop.clone()).await.unwrap();
 
         let storing = service.blobs.lock().await;
-        let mut again = std::pin::pin!(service.restore(again, stop.clone()));
+        let mut again = std::pin::pin!(service.restore(again, None, stop.clone()));
         // Long enough to look at the inventory, if it did so before its turn.
         let early = tokio::time::timeout(Duration::from_millis(200), &mut again).await;
         assert!(early.is_err());
-        let first = service.store_records(&first.inventory, stop).await;
+        let first = service.store_records(&first.inventory, None, stop).await;
         first.unwrap();
         drop(storing);
 

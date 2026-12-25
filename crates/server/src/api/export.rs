@@ -25,13 +25,19 @@ use crate::service::{Export, Service, ServiceError};
 const TIME_LIMIT: Duration = Duration::from_secs(60 * 60);
 const CHUNK_BYTES: usize = 64 * 1024;
 
-/// Lets one export run at a time.
+/// Lets one export or import run at a time.
 #[derive(Clone)]
-pub(super) struct Exports(Arc<Semaphore>);
+pub(super) struct Transfers(Arc<Semaphore>);
 
-impl Exports {
+impl Transfers {
     pub(super) fn new() -> Self {
         Self(Arc::new(Semaphore::new(1)))
+    }
+
+    /// Others are refused until the permit is dropped.
+    pub(super) fn begin(self) -> Result<OwnedSemaphorePermit, ApiError> {
+        let permit = self.0.try_acquire_owned();
+        permit.map_err(|_| ApiError::transfer_running())
     }
 }
 
@@ -54,8 +60,8 @@ pub(super) struct ExportQuery {
 
 /// Export the whole inventory
 ///
-/// The answer starts once the whole export is written. One export runs at a time, for at most an
-/// hour, until its answer is sent.
+/// The answer starts once the whole export is written. One export or import runs at a time, and an
+/// export for at most an hour, until its answer is sent.
 #[utoipa::path(
     post,
     path = "/export",
@@ -71,14 +77,11 @@ pub(super) struct ExportQuery {
 )]
 pub(super) async fn export(
     State(service): State<Service>,
-    Extension(exports): Extension<Exports>,
+    Extension(transfers): Extension<Transfers>,
     QueryParams(query): QueryParams<ExportQuery>,
 ) -> Result<Response, ApiError> {
     let deadline = Instant::now() + TIME_LIMIT;
-    let permit = exports
-        .0
-        .try_acquire_owned()
-        .map_err(|_| ApiError::export_running())?;
+    let permit = transfers.begin()?;
     let date = service.today().await?;
     let (content_type, extension) = match query.format {
         ExportFormat::Archive => ("application/gzip", "tar.gz"),

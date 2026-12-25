@@ -27,6 +27,7 @@ use crate::blob::BlobStore;
 pub use admin::reset_password;
 pub use export::Export;
 pub use restore::IncomingArchive;
+pub(crate) use sessions::Credential;
 
 /// The kind of record an error is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,6 +93,8 @@ pub enum ServiceError {
          locations, tags, custom fields and attachments"
     )]
     InventoryNotEmpty,
+    #[error("the session or API key of the request has ended")]
+    CallerGone,
     #[error("{0}")]
     Conflict(String),
     #[error("location {} is, or lies inside, location {}: that would create a cycle", parent.0, location.0)]

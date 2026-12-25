@@ -15,7 +15,7 @@ use utoipa::openapi::security::{
 use utoipa_axum::router::OpenApiRouter;
 
 use super::problem::ApiError;
-use crate::service::Service;
+use crate::service::{Credential, Service};
 
 pub(super) const SESSION_COOKIE: &str = "pinv_session";
 const SESSION_SCHEME: &str = "session";
@@ -100,23 +100,41 @@ pub(super) async fn require_caller(service: &Service, headers: &HeaderMap) -> Re
     caller.map(drop).ok_or_else(ApiError::unauthenticated)
 }
 
-/// A bearer token is judged alone: a cookie beside a wrong one does not help.
 async fn caller(service: &Service, headers: &HeaderMap) -> Result<Option<Caller>, ApiError> {
+    Ok(match credential(headers) {
+        Some(Credential::ApiKey(token)) => {
+            let scope = service.scope_of_api_key(&token).await?;
+            scope.map(Caller::Key)
+        }
+        Some(Credential::Session(token)) => {
+            let is_valid = service.session_is_valid(&token).await?;
+            is_valid.then_some(Caller::Session)
+        }
+        None => None,
+    })
+}
+
+/// What the request is to be let in with. A bearer token is judged alone: a cookie beside a wrong
+/// one does not help.
+pub(super) fn credential(headers: &HeaderMap) -> Option<Credential> {
     if let Some(token) = bearer_token(headers) {
-        let scope = service.scope_of_api_key(token).await?;
-        return Ok(scope.map(Caller::Key));
+        return Some(Credential::ApiKey(token.to_owned()));
     }
-    let signed_in = has_session(service, headers).await?;
-    Ok(signed_in.then_some(Caller::Session))
+    session_token(headers).map(Credential::Session)
+}
+
+fn session_token(headers: &HeaderMap) -> Option<String> {
+    let cookies = CookieJar::from_headers(headers);
+    let cookie = cookies.get(SESSION_COOKIE)?;
+    Some(cookie.value().to_owned())
 }
 
 /// Whether the request carries the cookie of a valid session.
 pub(super) async fn has_session(service: &Service, headers: &HeaderMap) -> Result<bool, ApiError> {
-    let cookies = CookieJar::from_headers(headers);
-    let Some(cookie) = cookies.get(SESSION_COOKIE) else {
+    let Some(token) = session_token(headers) else {
         return Ok(false);
     };
-    Ok(service.session_is_valid(cookie.value()).await?)
+    Ok(service.session_is_valid(&token).await?)
 }
 
 /// The token of the first `Bearer` authorization; empty, so never valid, if it cannot be read.

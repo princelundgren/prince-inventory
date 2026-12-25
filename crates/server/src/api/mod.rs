@@ -10,6 +10,7 @@ mod extract;
 mod fields;
 mod gate;
 mod health;
+mod import;
 mod item_filter;
 mod items;
 mod locations;
@@ -110,7 +111,8 @@ fn documented_routes() -> OpenApiRouter<Service> {
             fields::create_field,
             fields::update_field,
             fields::delete_field
-        ));
+        ))
+        .routes(routes!(import::import_archive));
     let admin = OpenApiRouter::new()
         .routes(routes!(auth::log_out))
         .routes(routes!(api_keys::list_api_keys, api_keys::create_api_key))
@@ -146,7 +148,8 @@ pub(crate) fn router(service: Service, options: ServerOptions) -> Router {
         .layer(Extension(attachments::Uploads::new(
             options.max_upload_bytes,
         )))
-        .layer(Extension(export::Exports::new()))
+        .layer(Extension(export::Transfers::new()))
+        .layer(Extension(import::MaxImportBytes(options.max_import_bytes)))
         .layer(Extension(SignIn::new(service.clone(), options.setup_token)))
         .layer(Extension(service.clone()))
         .with_state(service)
