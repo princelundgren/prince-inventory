@@ -4,8 +4,8 @@ import { ApiError } from './request';
 import { sessionQuery } from './session';
 import { isShowingOldData, readAgain, writeFailure } from './use-write';
 
-test('says that a refused write was not done', () => {
-  expect(writeFailure(new ApiError(404, 'not_found', 'no item 7'))).toBe('Not changed: no item 7');
+test('says that a write was refused', () => {
+  expect(writeFailure(new ApiError(404, 'not_found', 'no item 7'))).toBe('Refused: no item 7');
 });
 
 test.each([

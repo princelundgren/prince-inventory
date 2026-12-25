@@ -12,5 +12,8 @@ export function itemTagsQuery(id: number) {
   return queryOptions({
     queryKey: ['item', id, 'tags'],
     queryFn: ({ signal }) => listItemTags(id, { signal }),
+    // On a phone, tags are chosen in a sheet and then compared with these. If these changed while
+    // it is open, saving would undo what was changed elsewhere.
+    refetchOnWindowFocus: false,
   });
 }

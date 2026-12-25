@@ -15,6 +15,7 @@ import { shownFields, type ShownValue } from '../items/field-values';
 import { ItemActions } from '../items/ItemActions';
 import { inLocation, listAddress, readWholeNumber } from '../items/item-filter';
 import { itemQuery, itemTagsQuery } from '../items/item-query';
+import { ItemTags } from '../items/ItemTags';
 import { QuantityControl } from '../items/QuantityControl';
 import { locationPath, locationsQuery } from '../locations/locations-query';
 import { ItemNotFound, NotLoaded } from './missing-data';
@@ -76,11 +77,9 @@ function ItemDetails({ item, tags, fields }: ItemDetailsProps) {
             <LocationTrail id={item.location_id} />
           </MetadataListItem>
         )}
-        {tags.length > 0 && (
-          <MetadataListItem label="Tags">
-            <Tokens labels={tags.map(({ name }) => name)} />
-          </MetadataListItem>
-        )}
+        <MetadataListItem label="Tags">
+          <ItemTags itemId={item.id} tags={tags} />
+        </MetadataListItem>
         {shownFields(item.extra, fields).map(({ key, name, value }) => (
           <MetadataListItem key={key} label={name}>
             <FieldValue value={value} />
@@ -125,16 +124,12 @@ function FieldValue({ value }: { value: ShownValue }) {
         </Link>
       );
     case 'choices':
-      return <Tokens labels={value.choices} />;
+      return (
+        <HStack gap={1} wrap="wrap">
+          {value.choices.map((choice) => (
+            <Token key={choice} label={choice} />
+          ))}
+        </HStack>
+      );
   }
-}
-
-function Tokens({ labels }: { labels: string[] }) {
-  return (
-    <HStack gap={1} wrap="wrap">
-      {labels.map((label) => (
-        <Token key={label} label={label} />
-      ))}
-    </HStack>
-  );
 }
