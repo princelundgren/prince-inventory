@@ -7,7 +7,9 @@ use common::mcp::{
     request,
 };
 use common::{HeldRequest, define, http, serve};
-use prince_inventory_core::{EntityType, FieldType, LocationDraft, Scope};
+use prince_inventory_core::{
+    AttachmentTarget, EntityType, FieldType, ItemDraft, LocationDraft, Scope,
+};
 use reqwest::Client;
 use serde_json::{Value, json};
 
@@ -99,6 +101,52 @@ async fn the_lists_of_locations_tags_and_fields_are_answered() {
     );
     assert_eq!(fields[0]["key"], "floor");
     assert_eq!(fields[0]["field_type"], "integer");
+}
+
+#[tokio::test]
+async fn an_item_and_a_location_say_where_they_are_and_what_belongs_to_them() {
+    let (base, service, _dir) = serve().await;
+    let garage = service.create_location(&LocationDraft::new("garage")).await;
+    let mut shelf = LocationDraft::new("shelf");
+    shelf.parent_id = Some(garage.unwrap().id);
+    shelf.description = "left wall".to_owned();
+    let shelf = service.create_location(&shelf).await.unwrap().id;
+    let mut drill = ItemDraft::new("drill");
+    drill.location_id = Some(shelf);
+    drill.description = "18 V".to_owned();
+    let drill = service.create_item(&drill).await.unwrap().id;
+    let tag = service.create_tag("tools").await.unwrap().id;
+    service.add_item_tag(drill, tag).await.unwrap();
+    for (target, name) in [
+        (AttachmentTarget::Item(drill), "manual.pdf"),
+        (AttachmentTarget::Location(shelf), "photo.jpg"),
+    ] {
+        let bytes = name.as_bytes().to_vec();
+        service
+            .attach(target, name, "text/plain", bytes)
+            .await
+            .unwrap();
+    }
+
+    let item = data(&base, "get_item", json!({"id": drill.0})).await;
+    let location = data(&base, "get_location", json!({"id": shelf.0})).await;
+
+    assert_eq!(item["description"], "18 V");
+    assert_eq!(item["location_path"], json!(["garage", "shelf"]));
+    assert_eq!(item["tags"], json!([{"id": tag.0, "name": "tools"}]));
+    assert_eq!(item["files"], json!(["manual.pdf"]));
+    assert_eq!(location["description"], "left wall");
+    assert_eq!(location["path"], json!(["garage", "shelf"]));
+    assert_eq!(location["files"], json!(["photo.jpg"]));
+}
+
+#[tokio::test]
+async fn a_record_that_does_not_exist_is_not_found() {
+    let (base, _service, _dir) = serve().await;
+
+    for tool in ["get_item", "get_location"] {
+        assert_eq!(refusal(&base, tool, json!({"id": 7})).await, "not_found");
+    }
 }
 
 #[tokio::test]

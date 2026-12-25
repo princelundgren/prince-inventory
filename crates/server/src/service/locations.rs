@@ -171,7 +171,10 @@ impl Service {
     }
 }
 
-async fn fetch_location(conn: &mut SqliteConnection, id: LocationId) -> ServiceResult<Location> {
+pub(super) async fn fetch_location(
+    conn: &mut SqliteConnection,
+    id: LocationId,
+) -> ServiceResult<Location> {
     let row = sqlx::query(select_locations!("WHERE id = ?"))
         .bind(id.0)
         .fetch_optional(conn)
