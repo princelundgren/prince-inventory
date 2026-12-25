@@ -48,31 +48,37 @@ function SignOutButton() {
   );
 }
 
-function Layout() {
+function Frame() {
   return (
     <LinkProvider component={Link}>
       <Theme theme={themes[defaultThemeSlug]}>
         <SessionGate>
-          <AppShell
-            contentPadding={0}
-            sideNav={<LocationNav />}
-            topNav={
-              <TopNav
-                heading={<TopNavHeading heading="Prince Inventory" headingHref="/" />}
-                endContent={
-                  <>
-                    <Button label="Settings" variant="ghost" href="/settings/fields" />
-                    <SignOutButton />
-                  </>
-                }
-              />
-            }
-          >
-            <Outlet />
-          </AppShell>
+          <Outlet />
         </SessionGate>
       </Theme>
     </LinkProvider>
+  );
+}
+
+function Layout() {
+  return (
+    <AppShell
+      contentPadding={0}
+      sideNav={<LocationNav />}
+      topNav={
+        <TopNav
+          heading={<TopNavHeading heading="Prince Inventory" headingHref="/" />}
+          endContent={
+            <>
+              <Button label="Settings" variant="ghost" href="/settings/fields" />
+              <SignOutButton />
+            </>
+          }
+        />
+      }
+    >
+      <Outlet />
+    </AppShell>
   );
 }
 
@@ -88,28 +94,33 @@ function PageNotFound() {
 
 const router = createBrowserRouter([
   {
-    element: <Layout />,
+    element: <Frame />,
     children: [
-      { path: '/', element: <ItemsPage /> },
-      { path: '/items/new', element: <NewItemPage /> },
-      { path: '/items/:id', element: <ItemPage /> },
-      { path: '/items/:id/edit', element: <EditItemPage /> },
-      { path: '/locations/new', element: <NewLocationPage /> },
-      { path: '/locations/:id', element: <LocationPage /> },
-      { path: '/locations/:id/edit', element: <EditLocationPage /> },
-      { path: '/settings/api-keys', element: <ApiKeysPage /> },
-      { path: '/settings/fields', element: <FieldSettingsPage /> },
-      ...(['item', 'location'] as const).flatMap((entityType) => [
-        {
-          path: `/settings/fields/${entityType}/new`,
-          element: <NewFieldPage key={entityType} entityType={entityType} />,
-        },
-        {
-          path: `/settings/fields/${entityType}/:key/edit`,
-          element: <EditFieldPage key={entityType} entityType={entityType} />,
-        },
-      ]),
-      { path: '*', element: <PageNotFound /> },
+      {
+        element: <Layout />,
+        children: [
+          { path: '/', element: <ItemsPage /> },
+          { path: '/items/new', element: <NewItemPage /> },
+          { path: '/items/:id', element: <ItemPage /> },
+          { path: '/items/:id/edit', element: <EditItemPage /> },
+          { path: '/locations/new', element: <NewLocationPage /> },
+          { path: '/locations/:id', element: <LocationPage /> },
+          { path: '/locations/:id/edit', element: <EditLocationPage /> },
+          { path: '/settings/api-keys', element: <ApiKeysPage /> },
+          { path: '/settings/fields', element: <FieldSettingsPage /> },
+          ...(['item', 'location'] as const).flatMap((entityType) => [
+            {
+              path: `/settings/fields/${entityType}/new`,
+              element: <NewFieldPage key={entityType} entityType={entityType} />,
+            },
+            {
+              path: `/settings/fields/${entityType}/:key/edit`,
+              element: <EditFieldPage key={entityType} entityType={entityType} />,
+            },
+          ]),
+          { path: '*', element: <PageNotFound /> },
+        ],
+      },
     ],
   },
 ]);
