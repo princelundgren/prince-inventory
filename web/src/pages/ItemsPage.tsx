@@ -7,7 +7,7 @@ import { Link } from '@astryxdesign/core/Link';
 import { Pagination } from '@astryxdesign/core/Pagination';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { StackItem } from '@astryxdesign/core/Stack';
-import { proportional, Table, type TableColumn } from '@astryxdesign/core/Table';
+import { pixel, proportional, Table, type TableColumn } from '@astryxdesign/core/Table';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { VStack } from '@astryxdesign/core/VStack';
@@ -19,6 +19,7 @@ import { isRefused } from '../api/query-client';
 import { FilterError, listAddress, tryReadFilter, type ItemFilter } from '../items/item-filter';
 import { ItemFilterBar } from '../items/ItemFilterBar';
 import { itemsQuery, PAGE_SIZE } from '../items/items-query';
+import { QuantityControl } from '../items/QuantityControl';
 import { locationNames, locationsQuery } from '../locations/locations-query';
 import { useFocusIfLost } from './use-focus-if-lost';
 
@@ -29,7 +30,7 @@ const columns = (locationName: LocationName): TableColumn<PageItemItemsItem>[] =
   {
     key: 'name',
     header: 'Name',
-    width: proportional(2),
+    width: proportional(1.7),
     renderCell: ({ id, name, description }) => (
       <VStack>
         <Link href={`/items/${id}`} hasUnderline>
@@ -52,7 +53,12 @@ const columns = (locationName: LocationName): TableColumn<PageItemItemsItem>[] =
     key: 'quantity',
     header: 'Quantity',
     align: 'end',
-    renderCell: ({ quantity }) => <Text hasTabularNumbers>{quantity}</Text>,
+    width: pixel(124),
+    renderCell: (item) => (
+      <HStack hAlign="end">
+        <QuantityControl item={item} />
+      </HStack>
+    ),
   },
 ];
 
@@ -73,7 +79,7 @@ export function ItemsPage() {
         {location === undefined ? 'Items' : `Items in ${location}`}
       </Heading>
       {filter instanceof FilterError ? (
-        <FilterProblem message={filter.message} />
+        <FilterProblem message={filter.message} heading={heading} />
       ) : (
         <>
           <FilterControls filter={filter} />
@@ -162,14 +168,15 @@ function ItemList({ filter, locationName, heading }: ItemListProps) {
   const items = useQuery(itemsQuery(filter));
   useFocusIfLost(heading);
 
-  if (items.data !== undefined) {
+  const isListRefused = items.error !== null && isRefused(items.error);
+  if (items.data !== undefined && !isListRefused) {
     return <ItemTable filter={filter} locationName={locationName} page={items.data} />;
   }
   if (items.isPending) {
     return <Loading heading={heading} />;
   }
-  if (isRefused(items.error) && listAddress(filter) !== '/') {
-    return <FilterProblem message={items.error.message} />;
+  if (isListRefused && listAddress(filter) !== '/') {
+    return <FilterProblem message={items.error.message} heading={heading} />;
   }
   return (
     <EmptyState
@@ -240,7 +247,12 @@ function ItemTable({ filter, locationName, page }: ItemTableProps) {
   );
 }
 
-function FilterProblem({ message }: { message: string }) {
+interface FilterProblemProps extends Pick<ItemListProps, 'heading'> {
+  message: string;
+}
+
+function FilterProblem({ message, heading }: FilterProblemProps) {
+  useFocusIfLost(heading);
   return (
     <EmptyState
       headingLevel={2}

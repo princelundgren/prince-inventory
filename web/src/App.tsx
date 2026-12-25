@@ -6,7 +6,8 @@ import { Theme } from '@astryxdesign/core/theme';
 import { useToast } from '@astryxdesign/core/Toast';
 import { TopNav, TopNavHeading } from '@astryxdesign/core/TopNav';
 import { QueryClientProvider, useMutation, useQueryClient } from '@tanstack/react-query';
-import { BrowserRouter, Link, Route, Routes } from 'react-router';
+import { createBrowserRouter, Link, Outlet } from 'react-router';
+import { RouterProvider } from 'react-router/dom';
 import { logOut } from './api/generated/client';
 import { createQueryClient } from './api/query-client';
 import { hasCode } from './api/request';
@@ -41,42 +42,54 @@ function SignOutButton() {
   );
 }
 
+function Layout() {
+  return (
+    <LinkProvider component={Link}>
+      <Theme theme={themes[defaultThemeSlug]}>
+        <SessionGate>
+          <AppShell
+            contentPadding={0}
+            sideNav={<LocationNav />}
+            topNav={
+              <TopNav
+                heading={<TopNavHeading heading="Prince Inventory" headingHref="/" />}
+                endContent={<SignOutButton />}
+              />
+            }
+          >
+            <Outlet />
+          </AppShell>
+        </SessionGate>
+      </Theme>
+    </LinkProvider>
+  );
+}
+
+function PageNotFound() {
+  return (
+    <EmptyState
+      headingLevel={1}
+      title="Page not found"
+      description="The requested page does not exist."
+    />
+  );
+}
+
+const router = createBrowserRouter([
+  {
+    element: <Layout />,
+    children: [
+      { path: '/', element: <ItemsPage /> },
+      { path: '/items/:id', element: <ItemPage /> },
+      { path: '*', element: <PageNotFound /> },
+    ],
+  },
+]);
+
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <LinkProvider component={Link}>
-          <Theme theme={themes[defaultThemeSlug]}>
-            <SessionGate>
-              <AppShell
-                contentPadding={0}
-                sideNav={<LocationNav />}
-                topNav={
-                  <TopNav
-                    heading={<TopNavHeading heading="Prince Inventory" headingHref="/" />}
-                    endContent={<SignOutButton />}
-                  />
-                }
-              >
-                <Routes>
-                  <Route path="/" element={<ItemsPage />} />
-                  <Route path="/items/:id" element={<ItemPage />} />
-                  <Route
-                    path="*"
-                    element={
-                      <EmptyState
-                        headingLevel={1}
-                        title="Page not found"
-                        description="The requested page does not exist."
-                      />
-                    }
-                  />
-                </Routes>
-              </AppShell>
-            </SessionGate>
-          </Theme>
-        </LinkProvider>
-      </BrowserRouter>
+      <RouterProvider router={router} />
     </QueryClientProvider>
   );
 }
