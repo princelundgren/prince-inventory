@@ -5,23 +5,36 @@ use std::fs;
 use std::io::Read;
 #[cfg(unix)]
 use std::io::Write;
-#[cfg(unix)]
 use std::time::Duration;
 
-use common::{define, service};
+use axum::body::{Body, to_bytes};
+use axum::http::{Request, header};
+use common::{TEST_KEY, define, problem, serve, service};
 use flate2::read::GzDecoder;
 #[cfg(unix)]
 use prince_inventory_core::DeleteMode;
 use prince_inventory_core::{
     AttachmentTarget, EntityType, FieldType, ItemDraft, LocationDraft, LocationPatch, PageRequest,
+    ProblemDetails,
 };
-use prince_inventory_server::db;
+#[cfg(unix)]
+use prince_inventory_server::ConnectionLimits;
 use prince_inventory_server::service::{Export, Service, ServiceError};
+use prince_inventory_server::{ServerOptions, build_router, db};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
 use tempfile::TempDir;
 use tokio::io::AsyncReadExt;
+#[cfg(unix)]
+use tokio::io::AsyncWriteExt;
+#[cfg(unix)]
+use tokio::net::{TcpListener, TcpStream};
+#[cfg(unix)]
+use tokio::sync::oneshot;
+#[cfg(unix)]
+use tokio::task::JoinHandle;
+use tower::ServiceExt;
 
 /// A second way into the database, for what the service would not write.
 async fn database(dir: &TempDir) -> SqlitePool {
@@ -532,6 +545,247 @@ async fn an_export_nobody_waits_for_stops_within_a_file() {
     assert!(export.await.unwrap_err().is_cancelled());
     // The file has no end while the pipe is open. Fails if the export has stopped already.
     let _ = writer.write_all(b"more");
+
+    ended_without_reaching(&last, || temporary_files(&dir) == 0).await;
+}
+
+async fn post(base: &str, query: &str) -> reqwest::Response {
+    let url = format!("{base}/export{query}");
+    common::http().post(url).send().await.unwrap()
+}
+
+#[tokio::test]
+async fn each_format_is_answered_as_a_file_to_save() {
+    let (base, service, dir) = serve().await;
+    service.create_item(&ItemDraft::new("drill")).await.unwrap();
+    let pool = database(&dir).await;
+    let today = async || -> String {
+        let today = sqlx::query_scalar("SELECT date('now')");
+        today.fetch_one(&pool).await.unwrap()
+    };
+
+    for (format, content_type, extension) in [
+        ("archive", "application/gzip", "tar.gz"),
+        ("json", "application/json", "json"),
+    ] {
+        let before = today().await;
+        let answer = post(&base, &format!("?format={format}")).await;
+        let after = today().await;
+
+        assert_eq!(answer.status(), 200);
+        assert_eq!(answer.headers()["content-type"], content_type);
+        let name = answer.headers()["content-disposition"].to_str().unwrap();
+        let on = |day| format!("attachment; filename=\"prince-inventory-{day}.{extension}\"");
+        // Midnight can pass in between.
+        assert!(name == on(before) || name == on(after), "{name}");
+        let length = answer.content_length().unwrap();
+        let content = answer.bytes().await.unwrap();
+        assert_eq!(content.len() as u64, length);
+        let json = match format {
+            "archive" => entries(&content).remove(0).1,
+            _ => content.to_vec(),
+        };
+        let document: Value = serde_json::from_slice(&json).unwrap();
+        assert_eq!(document["items"][0]["name"], "drill");
+    }
+}
+
+#[tokio::test]
+async fn a_format_is_required_and_no_other_parameter_is_taken() {
+    let (base, _service, _dir) = serve().await;
+
+    for query in ["", "?format=csv", "?format=json&compress=1"] {
+        problem(post(&base, query).await, 400, "invalid_request").await;
+    }
+}
+
+#[tokio::test]
+async fn an_export_for_another_site_is_refused() {
+    let (base, service, _dir) = serve().await;
+    let session = service.start_session().await.unwrap();
+
+    let request = reqwest::Client::new()
+        .post(format!("{base}/export?format=json"))
+        .header("cookie", format!("pinv_session={session}"))
+        .header("sec-fetch-site", "cross-site");
+
+    problem(request.send().await.unwrap(), 403, "cross_site_request").await;
+}
+
+#[tokio::test]
+async fn damaged_data_is_refused_by_the_name_of_the_record() {
+    let (base, service, dir) = serve().await;
+    let item = service.create_item(&ItemDraft::new("drill")).await.unwrap();
+    let target = AttachmentTarget::Item(item.id);
+    let attached = service.attach(target, "a", "text/plain", "manual".into());
+    attached.await.unwrap();
+    fs::remove_file(dir.path().join("attachments").join(sha256("manual"))).unwrap();
+
+    let answer = post(&base, "?format=archive").await;
+
+    let refused = problem(answer, 409, "damaged_data").await;
+    assert_eq!(refused.detail, "attachment 1: its file is missing");
+}
+
+fn export_request(format: &str) -> Request<Body> {
+    Request::post(format!("/api/v1/export?format={format}"))
+        .header(header::HOST, "localhost")
+        .header(header::AUTHORIZATION, format!("Bearer {TEST_KEY}"))
+        .body(Body::empty())
+        .unwrap()
+}
+
+#[tokio::test]
+async fn the_next_export_waits_until_the_answer_of_the_last_is_gone() {
+    let (service, dir) = service().await;
+    let router = build_router(service, ServerOptions::default());
+    let export = || router.clone().oneshot(export_request("json"));
+
+    let first = export().await.unwrap();
+    let second = export().await.unwrap();
+
+    assert_eq!(second.status(), 503);
+    assert_eq!(second.headers()["retry-after"], "5");
+    let body = to_bytes(second.into_body(), usize::MAX).await.unwrap();
+    let refused: ProblemDetails = serde_json::from_slice(&body).unwrap();
+    assert_eq!(refused.code, "busy");
+    drop(first);
+    assert_eq!(temporary_files(&dir), 0);
+    assert_eq!(export().await.unwrap().status(), 200);
+}
+
+const HOUR: Duration = Duration::from_secs(60 * 60);
+
+#[tokio::test]
+async fn an_answer_not_taken_within_the_hour_is_cut_off() {
+    let (service, dir) = service().await;
+    let router = build_router(service, ServerOptions::default());
+    let export = || router.clone().oneshot(export_request("json"));
+    let slow = export().await.unwrap();
+
+    // Paused any sooner, the clock would also run past the database's time limits.
+    tokio::time::pause();
+    tokio::time::sleep(HOUR - Duration::from_secs(60)).await;
+    assert_eq!(temporary_files(&dir), 1);
+    tokio::time::sleep(Duration::from_secs(61)).await;
+    assert_eq!(temporary_files(&dir), 0);
+    tokio::time::resume();
+
+    assert_eq!(export().await.unwrap().status(), 200);
+    to_bytes(slow.into_body(), usize::MAX).await.unwrap_err();
+}
+
+#[test]
+fn a_reader_that_waits_for_the_disk_is_told_that_the_hour_is_over() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(1)
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let (service, _dir) = service().await;
+        let router = build_router(service, ServerOptions::default());
+        let answer = router.oneshot(export_request("json")).await.unwrap();
+        // Takes the only thread that files are read on.
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        tokio::task::spawn_blocking(move || released.recv());
+        let reader = tokio::spawn(to_bytes(answer.into_body(), usize::MAX));
+        tokio::task::yield_now().await;
+
+        tokio::time::pause();
+        tokio::time::advance(HOUR + Duration::from_secs(1)).await;
+        tokio::time::resume();
+
+        let read = tokio::time::timeout(Duration::from_secs(10), reader).await;
+        drop(release);
+        read.expect("the reader to be woken").unwrap().unwrap_err();
+    });
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "current_thread")]
+async fn an_export_not_written_within_the_hour_is_given_up() {
+    let (service, dir) = service().await;
+    let (first, last) = two_pipes(&service, &dir).await;
+    let router = build_router(service, ServerOptions::default());
+    let mut answer = tokio::spawn(router.clone().oneshot(export_request("archive")));
+    let writer = reached(&first).await;
+
+    tokio::time::pause();
+    tokio::time::advance(HOUR + Duration::from_secs(1)).await;
+    tokio::time::resume();
+    let answered = tokio::time::timeout(Duration::from_secs(10), &mut answer).await;
+    if answered.is_err() {
+        // Ends the work before the pipe lets it go on to the next, where the test would hang.
+        answer.abort();
+        let _ = answer.await;
+    }
+    let next = router.oneshot(export_request("json")).await.unwrap();
+    drop(writer);
+
+    assert_eq!(answered.unwrap().unwrap().unwrap().status(), 500);
+    assert_eq!(next.status(), 503, "the work given up still runs");
+    ended_without_reaching(&last, || temporary_files(&dir) == 0).await;
+}
+
+/// Serves the API and sends an export request, whose answer the test can stop waiting for.
+#[cfg(unix)]
+async fn request_of_a_server(
+    service: &Service,
+) -> (TcpStream, oneshot::Sender<()>, JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let router = build_router(service.clone(), ServerOptions::default());
+    let limits = ConnectionLimits {
+        shutdown_timeout: Duration::from_millis(100),
+        ..ConnectionLimits::default()
+    };
+    let (stop, stopped) = oneshot::channel::<()>();
+    let server = tokio::spawn(prince_inventory_server::serve(
+        listener,
+        router,
+        limits,
+        async {
+            let _ = stopped.await;
+        },
+    ));
+    let mut connection = TcpStream::connect(address).await.unwrap();
+    let request = format!(
+        "POST /api/v1/export?format=archive HTTP/1.1\r\nHost: localhost\r\n\
+         Authorization: Bearer {TEST_KEY}\r\nContent-Length: 0\r\n\r\n"
+    );
+    connection.write_all(request.as_bytes()).await.unwrap();
+    (connection, stop, server)
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_export_ends_when_its_client_hangs_up() {
+    let (service, dir) = service().await;
+    let (first, last) = two_pipes(&service, &dir).await;
+    let (mut connection, _stop, _server) = request_of_a_server(&service).await;
+    let writer = reached(&first).await;
+
+    connection.shutdown().await.unwrap();
+    // The server closes too, once it has dropped the request.
+    let mut answer = Vec::new();
+    connection.read_to_end(&mut answer).await.unwrap();
+    drop(writer);
+
+    ended_without_reaching(&last, || temporary_files(&dir) == 0).await;
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_export_ends_when_the_server_stops() {
+    let (service, dir) = service().await;
+    let (first, last) = two_pipes(&service, &dir).await;
+    let (_connection, stop, server) = request_of_a_server(&service).await;
+    let writer = reached(&first).await;
+
+    stop.send(()).unwrap();
+    server.await.unwrap();
+    drop(writer);
 
     ended_without_reaching(&last, || temporary_files(&dir) == 0).await;
 }

@@ -104,6 +104,14 @@ impl ApiError {
         )
     }
 
+    pub(super) fn export_running() -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "busy",
+            "an export is running; try again later",
+        )
+    }
+
     pub(super) fn body_too_slow() -> Self {
         Self::new(
             StatusCode::REQUEST_TIMEOUT,

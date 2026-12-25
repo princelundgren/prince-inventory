@@ -400,6 +400,64 @@
         }
       }
     },
+    "/api/v1/export": {
+      "post": {
+        "summary": "Export the whole inventory",
+        "description": "The answer starts once the whole export is written. One export runs at a time, for at most an\nhour, until its answer is sent.",
+        "operationId": "export",
+        "parameters": [
+          {
+            "name": "format",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "archive",
+                "json"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file, named in `Content-Disposition`",
+            "content": {
+              "application/gzip": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileContent"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ]
+      }
+    },
     "/api/v1/fields/presets": {
       "post": {
         "summary": "Add the item fields of a preset",
@@ -2727,6 +2785,11 @@
           "url",
           "choice"
         ]
+      },
+      "FileContent": {
+        "type": "string",
+        "format": "binary",
+        "description": "Any file, as raw bytes."
       },
       "Filename": {
         "type": "string",

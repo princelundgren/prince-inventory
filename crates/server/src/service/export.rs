@@ -85,6 +85,15 @@ impl Service {
     ///
     /// Fails with [`ServiceError::DamagedData`] if a record or file is one a restore would refuse.
     pub async fn export_archive(&self) -> ServiceResult<Export> {
+        Ok(self.export_archive_holding(()).await?.0)
+    }
+
+    /// As [`export_archive`](Self::export_archive), keeping `hold` for as long as the work runs,
+    /// which can be a moment past the drop of this future, and handing it back with the result.
+    pub(crate) async fn export_archive_holding<H: Send + 'static>(
+        &self,
+        hold: H,
+    ) -> ServiceResult<(Export, H)> {
         let stop = CancellationToken::new();
         let _stop_when_dropped = stop.clone().drop_guard();
         let service = self.clone();
@@ -95,9 +104,15 @@ impl Service {
             // On a task of its own, so that a panic in it cannot leave the files kept for good.
             let archive = run_to_completion(async move { writer.write_archive(stop).await }).await;
             service.stop_keeping_files().await;
-            Ok(Export::open(archive?)?)
+            Ok((Export::open(archive?)?, hold))
         })
         .await
+    }
+
+    /// Today in UTC, as `YYYY-MM-DD`.
+    pub(crate) async fn today(&self) -> ServiceResult<String> {
+        let today = sqlx::query_scalar("SELECT date('now')");
+        Ok(today.fetch_one(&self.pool).await?)
     }
 
     async fn keep_files(&self) {
@@ -128,12 +143,21 @@ impl Service {
     ///
     /// Fails with [`ServiceError::DamagedData`] if a record is one a restore would refuse.
     pub async fn export_inventory(&self) -> ServiceResult<Export> {
+        Ok(self.export_inventory_holding(()).await?.0)
+    }
+
+    /// As [`export_inventory`](Self::export_inventory), with `hold` as in
+    /// [`export_archive_holding`](Self::export_archive_holding).
+    pub(crate) async fn export_inventory_holding<H: Send + 'static>(
+        &self,
+        hold: H,
+    ) -> ServiceResult<(Export, H)> {
         let stop = CancellationToken::new();
         let _stop_when_dropped = stop.clone().drop_guard();
         let service = self.clone();
         run_to_completion(async move {
             let (inventory, _) = service.write_inventory(&stop).await?;
-            Ok(Export::open(inventory)?)
+            Ok((Export::open(inventory)?, hold))
         })
         .await
     }
