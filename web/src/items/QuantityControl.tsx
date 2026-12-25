@@ -3,10 +3,10 @@ import { HStack } from '@astryxdesign/core/HStack';
 import { Icon } from '@astryxdesign/core/Icon';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Text } from '@astryxdesign/core/Text';
-import type { SVGProps } from 'react';
 import { adjustQuantity } from '../api/generated/client';
 import type { Item } from '../api/generated/model';
 import { useWrite } from '../api/use-write';
+import { MinusIcon, PlusIcon } from '../icons';
 
 /** The quantity of an item between buttons that take one away and add one. */
 export function QuantityControl({ item }: { item: Pick<Item, 'id' | 'name' | 'quantity'> }) {
@@ -39,21 +39,5 @@ export function QuantityControl({ item }: { item: Pick<Item, 'id' | 'name' | 'qu
         onClick={() => adjust.mutate(1)}
       />
     </HStack>
-  );
-}
-
-function MinusIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} {...props}>
-      <path strokeLinecap="round" d="M5 12h14" />
-    </svg>
-  );
-}
-
-function PlusIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} {...props}>
-      <path strokeLinecap="round" d="M5 12h14M12 5v14" />
-    </svg>
   );
 }

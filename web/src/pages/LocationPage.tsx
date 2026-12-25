@@ -45,6 +45,7 @@ function LocationDetails({ location, fields }: LocationDetailsProps) {
   return (
     <RecordPage title={location.name}>
       <HStack gap={2}>
+        <Button label="Edit" href={`/locations/${location.id}/edit`} />
         <Button label="Show items" href={listAddress(inLocation({}, location.id))} />
       </HStack>
       {location.description !== '' && (

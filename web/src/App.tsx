@@ -17,6 +17,7 @@ import { LocationNav } from './locations/LocationNav';
 import { EditItemPage, NewItemPage } from './pages/ItemFormPage';
 import { ItemPage } from './pages/ItemPage';
 import { ItemsPage } from './pages/ItemsPage';
+import { EditLocationPage, NewLocationPage } from './pages/LocationFormPage';
 import { LocationPage } from './pages/LocationPage';
 import { SessionGate } from './SessionGate';
 
@@ -85,7 +86,9 @@ const router = createBrowserRouter([
       { path: '/items/new', element: <NewItemPage /> },
       { path: '/items/:id', element: <ItemPage /> },
       { path: '/items/:id/edit', element: <EditItemPage /> },
+      { path: '/locations/new', element: <NewLocationPage /> },
       { path: '/locations/:id', element: <LocationPage /> },
+      { path: '/locations/:id/edit', element: <EditLocationPage /> },
       { path: '*', element: <PageNotFound /> },
     ],
   },
