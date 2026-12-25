@@ -65,7 +65,7 @@ function LocationDetails({ location, fields, files }: LocationDetailsProps) {
           ))}
         </MetadataList>
       )}
-      <FileList files={files} />
+      <FileList entityType="location" id={location.id} files={files} />
     </RecordPage>
   );
 }
