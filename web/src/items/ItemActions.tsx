@@ -2,13 +2,11 @@ import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Button } from '@astryxdesign/core/Button';
 import { useAnnounce } from '@astryxdesign/core/hooks';
 import { HStack } from '@astryxdesign/core/HStack';
-import { useToast } from '@astryxdesign/core/Toast';
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
 import { deleteItem, patchItem } from '../api/generated/client';
 import type { Item } from '../api/generated/model';
 import { useWrite } from '../api/use-write';
-import { useIsMounted } from '../pages/use-is-mounted';
+import { useLeaveDeleted } from '../pages/use-leave-deleted';
 
 export function ItemActions({ item }: { item: Item }) {
   const announce = useAnnounce();
@@ -32,19 +30,8 @@ export function ItemActions({ item }: { item: Item }) {
 
 function DeleteButton({ item }: { item: Item }) {
   const [isAsking, setIsAsking] = useState(false);
-  const isOnPage = useIsMounted();
-  const navigate = useNavigate();
-  const showToast = useToast();
-  const remove = useWrite(
-    () => deleteItem(item.id),
-    async () => {
-      // Before the data is read again, or this page would show that the item is not found.
-      if (isOnPage.current) {
-        await navigate('/', { replace: true, flushSync: true });
-      }
-      showToast({ body: `Deleted ${item.name}` });
-    },
-  );
+  const leave = useLeaveDeleted(item.name);
+  const remove = useWrite(() => deleteItem(item.id), leave);
 
   return (
     <>
