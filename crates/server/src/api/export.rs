@@ -48,6 +48,8 @@ enum ExportFormat {
     Archive,
     /// The archive's `inventory.json` alone
     Json,
+    /// One row for each item, for a spreadsheet and not to restore from
+    Csv,
 }
 
 #[derive(Deserialize, IntoParams)]
@@ -58,7 +60,7 @@ pub(super) struct ExportQuery {
     format: ExportFormat,
 }
 
-/// Export the whole inventory
+/// Export the inventory
 ///
 /// The answer starts once the whole export is written. One export or import runs at a time, and an
 /// export for at most an hour, until its answer is sent.
@@ -70,7 +72,11 @@ pub(super) struct ExportQuery {
         (
             status = 200,
             description = "The file, named in `Content-Disposition`",
-            content((FileContent = "application/gzip"), (Object = "application/json"))
+            content(
+                (FileContent = "application/gzip"),
+                (Object = "application/json"),
+                (String = "text/csv")
+            )
         ),
         Problems
     )
@@ -86,11 +92,13 @@ pub(super) async fn export(
     let (content_type, extension) = match query.format {
         ExportFormat::Archive => ("application/gzip", "tar.gz"),
         ExportFormat::Json => ("application/json", "json"),
+        ExportFormat::Csv => ("text/csv; charset=utf-8", "csv"),
     };
     let work = async {
         match query.format {
             ExportFormat::Archive => service.export_archive_holding(permit).await,
             ExportFormat::Json => service.export_inventory_holding(permit).await,
+            ExportFormat::Csv => service.export_csv_holding(permit).await,
         }
     };
     let (export, permit) = timeout_at(deadline, work).await.map_err(|_| {

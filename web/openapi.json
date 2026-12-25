@@ -402,7 +402,7 @@
     },
     "/api/v1/export": {
       "post": {
-        "summary": "Export the whole inventory",
+        "summary": "Export the inventory",
         "description": "The answer starts once the whole export is written. One export or import runs at a time, and an\nexport for at most an hour, until its answer is sent.",
         "operationId": "export",
         "parameters": [
@@ -414,7 +414,8 @@
               "type": "string",
               "enum": [
                 "archive",
-                "json"
+                "json",
+                "csv"
               ]
             }
           }
@@ -431,6 +432,11 @@
               "application/json": {
                 "schema": {
                   "type": "object"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }

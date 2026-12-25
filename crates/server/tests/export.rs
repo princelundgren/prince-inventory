@@ -491,6 +491,7 @@ async fn each_format_is_answered_as_a_file_to_save() {
     for (format, content_type, extension) in [
         ("archive", "application/gzip", "tar.gz"),
         ("json", "application/json", "json"),
+        ("csv", "text/csv; charset=utf-8", "csv"),
     ] {
         let before = today().await;
         let answer = post(&base, &format!("?format={format}")).await;
@@ -507,7 +508,12 @@ async fn each_format_is_answered_as_a_file_to_save() {
         assert_eq!(content.len() as u64, length);
         let json = match format {
             "archive" => entries(&content).remove(0).1,
-            _ => content.to_vec(),
+            "json" => content.to_vec(),
+            _ => {
+                let csv = String::from_utf8(content.to_vec()).unwrap();
+                assert!(csv.contains("\r\n1,drill,"), "{csv}");
+                continue;
+            }
         };
         let document: Value = serde_json::from_slice(&json).unwrap();
         assert_eq!(document["items"][0]["name"], "drill");
@@ -518,7 +524,7 @@ async fn each_format_is_answered_as_a_file_to_save() {
 async fn a_format_is_required_and_no_other_parameter_is_taken() {
     let (base, _service, _dir) = serve().await;
 
-    for query in ["", "?format=csv", "?format=json&compress=1"] {
+    for query in ["", "?format=xml", "?format=json&compress=1"] {
         problem(post(&base, query).await, 400, "invalid_request").await;
     }
 }

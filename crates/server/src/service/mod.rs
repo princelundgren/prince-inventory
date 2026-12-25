@@ -4,6 +4,7 @@ mod admin;
 mod api_keys;
 mod attachments;
 mod export;
+mod export_csv;
 mod fields;
 mod item_filter;
 mod items;
@@ -80,7 +81,8 @@ pub enum ServiceError {
     },
     #[error(transparent)]
     Validation(#[from] ValidationError),
-    /// A stored record or file is one that no restore would take.
+    /// A stored record or file cannot be exported: no restore would take it, it cannot be read,
+    /// or the export would pass its size limit.
     #[error(transparent)]
     DamagedData(#[from] ArchiveError),
     /// An archive to restore that cannot be read, or has something it should not have.

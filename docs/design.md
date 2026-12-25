@@ -191,7 +191,7 @@ The server accepts connections itself, on `hyper`, because `axum::serve` cannot 
 
 ## Export and import
 
-This section is the plan for M4. The server exports `format=archive` and `format=json` and restores an archive; `format=csv`, the Homebox import and `pinv` follow.
+This section is the plan for M4. The server exports all three formats and restores an archive; the Homebox import and `pinv` follow.
 
 | Request | Scope | Does |
 | --- | --- | --- |
@@ -227,7 +227,11 @@ It is a `.tar.gz` with `inventory.json` first and then `attachments/<sha256>`, e
 
 ### CSV
 
-It has the item's own columns, its location as a path (`Home / Garage`), its tags, and a column `field.<key>` for each custom field. Several values are separated by `; `. A text gets a `'` in front when it starts with a tab, a line break, or `=`, `+`, `-` or `@`, full-width ones included, since a spreadsheet could run it as a formula. It is for reading, not for importing again.
+It has the item's own columns, its location as a path (`Home / Garage`), its tags, and a column `field.<key>` for each custom field. Several values are separated by `; `. It is for reading, not for importing again.
+
+- **Formulas**: a text gets a `'` in front when it starts with a tab, a line break, or `=`, `+`, `-` or `@`, full-width ones included, since a spreadsheet could run it as a formula. Numbers stay as they are. A program that splits the file at another character than the comma could still find a formula inside a text. Excel can do so where the decimal separator is a comma; there the file is best imported with the comma chosen as its delimiter. That is accepted, since preventing it would change ordinary texts.
+- **Encoding**: UTF-8 with a byte order mark, which Excel [needs to open the file correctly](https://support.microsoft.com/en-us/office/opening-csv-utf-8-files-correctly-in-excel-8a935af5-3416-4edd-ba7e-3dfd2bc4a032).
+- **Limits**: the file is at most 256 MiB, as `inventory.json` is, and an inventory that needs more gets `409` (`damaged_data`). A record that cannot be read refuses the export and is named, but the file is not held to the rules of a restore.
 
 ### Homebox
 
