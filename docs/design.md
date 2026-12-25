@@ -194,7 +194,7 @@ For `export` and `import`, see [Export and import](#export-and-import).
 
 ## AI clients (MCP)
 
-Of the tools below, `add_tag`, `edit_item_tags`, `add_location` and `edit_location` are not built yet. AI apps that cannot run `pinv`, such as those on a phone or on the web, use the inventory through the [Model Context Protocol](https://modelcontextprotocol.io) at `POST /api/v1/mcp`, with the same API keys as `pinv`.
+Of the tools below, `add_tag` and `edit_item_tags` are not built yet. AI apps that cannot run `pinv`, such as those on a phone or on the web, use the inventory through the [Model Context Protocol](https://modelcontextprotocol.io) at `POST /api/v1/mcp`, with the same API keys as `pinv`.
 
 **Approach**: the endpoint is part of the server and calls the service layer, as the API does. The protocol comes from [`rmcp`](https://github.com/modelcontextprotocol/rust-sdk), its official Rust SDK, without sessions and with plain JSON answers.
 
