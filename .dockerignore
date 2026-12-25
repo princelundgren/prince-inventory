@@ -1,0 +1,9 @@
+*
+!Cargo.toml
+!Cargo.lock
+!crates
+!web
+web/.env*
+web/dist
+web/node_modules
+web/src/api/generated

@@ -354,6 +354,11 @@ The top bar leads to the settings, the item list to a new item and to the page o
 
 **Phones**: Every page works at 390 pixels wide.
 
+## Container image
+
+- **Contents**: The server with the web app embedded, on Distroless `cc`, which has the C library but no shell and no package manager. It runs as an unprivileged user and writes only to `/data`. There is no `HEALTHCHECK`, since the image has no program to ask with; `GET /api/v1/health` is for the orchestrator.
+- **Base images**: The `Dockerfile` names them by tag, not digest, so that a release gets the security fixes of its day without a pull request for each.
+
 ## Milestones
 
 | Milestone | Scope |

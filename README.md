@@ -16,7 +16,18 @@ See [docs/design.md](docs/design.md) for the alternatives comparison and archite
 
 ## Getting Started
 
-Prerequisites: Rust stable toolchain (`rust-toolchain.toml`), Node.js, and `pnpm`.
+To build from source: Rust stable toolchain (`rust-toolchain.toml`), Node.js, and `pnpm`.
+
+### Run it in a container
+
+```bash
+docker build -t ghcr.io/princelundgren/prince-inventory .
+docker run -d --name prince-inventory -p 127.0.0.1:8080:8080 -v prince-inventory:/data \
+  ghcr.io/princelundgren/prince-inventory
+docker logs prince-inventory # shows the setup token
+```
+
+The image holds the server and the web UI; the database and the attachments are in `/data`. The server runs as user 65532, so a folder mounted there instead of a volume must belong to that user. It needs no other writable path and no capabilities: `--read-only --cap-drop ALL` works. The options below are set as environment variables, and `docker exec -it prince-inventory prince-inventory reset-password` changes the password.
 
 ### Run the server
 
