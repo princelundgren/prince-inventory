@@ -2,7 +2,7 @@ import { HStack } from '@astryxdesign/core/HStack';
 import { Heading } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
 import { useRef, type ReactNode } from 'react';
-import { useFocusIfLost } from './use-focus-if-lost';
+import { useFocusIfLost, useFocusIfRemoved } from './use-focus-if-lost';
 
 interface RecordPageProps {
   title: string;
@@ -11,13 +11,15 @@ interface RecordPageProps {
   children: ReactNode;
 }
 
-/** The frame of the page of one item or location. */
+/** The frame of a page that shows what is stored. */
 export function RecordPage({ title, badge, children }: RecordPageProps) {
+  const page = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   useFocusIfLost(heading);
+  useFocusIfRemoved(heading, page);
 
   return (
-    <VStack padding={6} gap={4}>
+    <VStack ref={page} padding={6} gap={4}>
       <HStack gap={3} vAlign="center" wrap="wrap">
         <Heading
           level={1}
