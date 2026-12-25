@@ -59,6 +59,11 @@ async fn a_json_body_not_received_within_a_minute_is_refused() {
 }
 
 #[tokio::test]
+async fn an_mcp_body_not_received_within_a_minute_is_refused() {
+    refuses_a_body_that_never_comes("mcp").await;
+}
+
+#[tokio::test]
 async fn a_sign_in_body_not_received_within_a_minute_is_refused() {
     refuses_a_body_that_never_comes("auth/login").await;
 }

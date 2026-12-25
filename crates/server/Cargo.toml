@@ -29,8 +29,10 @@ mime_guess = { workspace = true, optional = true }
 password-auth.workspace = true
 percent-encoding.workspace = true
 prince-inventory-core = { workspace = true, features = ["openapi"] }
+rmcp = { workspace = true, features = ["macros", "server", "transport-streamable-http-server"] }
 rpassword.workspace = true
 rust-embed = { workspace = true, optional = true }
+schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

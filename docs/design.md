@@ -14,7 +14,7 @@ Prince Inventory is a self-hosted, single-household inventory system built in Ru
 
 - Multi-tenant SaaS, user teams, or role-based access control beyond single-household admin + scoped API keys.
 - Enterprise procurement, ERP, accounting, or depreciation ledgers.
-- OIDC/reverse-proxy SSO, built-in MCP server, desktop GUI, and mobile companion apps (tracked on milestone `M5: Post-v1 Roadmap`).
+- OIDC/reverse-proxy SSO, desktop GUI, and mobile companion apps (tracked on milestone `M5: Post-v1 Roadmap`).
 
 ## Comparison of Existing Alternatives
 
@@ -65,7 +65,7 @@ SQLite runs with `WAL` journal mode, `foreign_keys = ON`, and a connection `busy
 
 ## API, Auth, and CLI Contract
 
-- **REST API**: Versioned under `/api/v1/*` (`health`, `auth`, `api-keys`, `items` including atomic `POST /api/v1/items/{id}/adjust`, `locations` with tree endpoint, `tags`, `fields`, `attachments`, `search`, `export`, `import`).
+- **REST API**: Versioned under `/api/v1/*` (`health`, `auth`, `api-keys`, `items` including atomic `POST /api/v1/items/{id}/adjust`, `locations` with tree endpoint, `tags`, `fields`, `attachments`, `search`, `export`, `import`, and `mcp`, see [AI clients](#ai-clients-mcp)).
 - **Requests**: A JSON body is at most 2 MiB, and one not received within a minute gets `408`. An upload is the raw file as the request body, with `?filename=` and its media type in `Content-Type`, at most `--max-upload-bytes` (100 MiB by default). Four uploads run at once (the next gets `503` with `Retry-After`), and a body not received within 5 minutes gets `408`. Its name, type and target are checked before the file is read. A refused write has its body read and dropped, for at most 5 seconds, so the client gets the answer rather than a connection reset. A download sends `nosniff`, and only PNG, JPEG, GIF, WebP, AVIF and PDF are `inline`, under their type without parameters; everything else is an `attachment` sent as `application/octet-stream`, the stored type staying in its record. A create answers `201` with a `Location` header, a delete `204`; deleting a field answers `200` with `{"discarded": n}`. An endpoint that takes a query refuses parameters it does not know. Deleting a location takes `?mode=refuse_if_not_empty` (default), `unlink` or `reassign_to` with `target={id}`; deleting a field takes `?mode=refuse_if_used` (default) or `discard_values`. `PUT /api/v1/fields/{entity_type}` takes `{"keys": […]}`, every field of the entity type in its new order, and answers `409` when one is missing, unknown or named twice. `POST /api/v1/fields/presets` takes `{"preset": "hardware"}` as JSON, so a cross-site form cannot send it.
 - **Updates**: `PATCH` follows JSON Merge Patch (RFC 7396): a member left out is unchanged, so editing an item never undoes a concurrent quantity adjustment. `null` clears a location or parent and, inside `extra`, removes one key of a defined field (clearing an undefined one is an error); elsewhere it is an error, as is an unknown member.
 - **Paging**: Lists of items, search results, locations, tags and attachments take `limit` (1 to 200, default 50) and `offset` (default 0) and report the `total`; a value out of range is refused, not clamped. Fields, the location tree and an item's tags are not paged. The item list and search leave out archived items unless `archived` is `include` or `only`.
@@ -97,6 +97,7 @@ One admin password signs in browsers; API keys sign in `pinv` and automation.
 | `write` | create, change and delete items, locations, tags and attachments | session, `write` or `manage` key |
 | `manage` | create, change and delete custom fields, apply presets, import | session, `manage` key |
 | admin | `POST auth/logout`, `GET` and `POST api-keys`, `DELETE api-keys/{id}` | session only |
+| any key | `POST mcp` | any key, not a session |
 
 - **Scopes**: A key has one scope, and each includes the one before it. Scopes are not per resource, so an attachment and its content always need the same scope as its item or location.
 - **Refusals**: `401` (`unauthenticated`, with `WWW-Authenticate: Bearer`) without a valid session or key, for an unknown path or method under `/api` too; `403` (`insufficient_scope`) when the key's scope is too low, or for any key on an `admin` route. A wrong password or setup token is a `401` with its own code, `wrong_password` or `wrong_setup_token`, so the web app can tell it from an ended session. A request with a `Bearer` token is judged by that alone, never by its cookie; other `Authorization` schemes, as a proxy may add, are ignored. Public routes answer whatever key or cookie comes with the request. A write asks for the caller again once its body has arrived, so a request held open does not outlive a reset or a revoked key. A change in the few milliseconds between that check and the write is accepted.
@@ -193,7 +194,7 @@ For `export` and `import`, see [Export and import](#export-and-import).
 
 ## AI clients (MCP)
 
-Not built yet. AI apps that cannot run `pinv`, such as those on a phone or on the web, will use the inventory through the [Model Context Protocol](https://modelcontextprotocol.io) at `POST /api/v1/mcp`, with the same API keys as `pinv`.
+The tools are not built yet. AI apps that cannot run `pinv`, such as those on a phone or on the web, use the inventory through the [Model Context Protocol](https://modelcontextprotocol.io) at `POST /api/v1/mcp`, with the same API keys as `pinv`.
 
 **Approach**: the endpoint is part of the server and calls the service layer, as the API does. The protocol comes from [`rmcp`](https://github.com/modelcontextprotocol/rust-sdk), its official Rust SDK, without sessions and with plain JSON answers.
 
@@ -216,7 +217,7 @@ Not built yet. AI apps that cannot run `pinv`, such as those on a phone or on th
 | `add_tag` | `write` | creates a tag |
 
 - **Access**: the endpoint gets an access level of its own, which any API key opens and a session does not. Each tool then looks the key up again and checks its scope. That is after the body has arrived, so a request held open does not outlive a revoked key. The list of tools has only those the key may use, so a `read` key makes a client that can only look. There is no switch to turn the endpoint on: it gives a key nothing that the API does not.
-- **Limits**: a request has those of a JSON body of the API, 2 MiB and a minute to arrive. The specification asks servers to limit the rate of tool calls; this one does not, as the API does not, since only the holder of a key can call one.
+- **Limits**: a request is at most 256 KiB, room for the largest record sent as UTF-8, and has a minute to arrive. That is less than the 2 MiB of the API, since a `read` key can send one here and parsing it can take many times its size in memory. The specification asks servers to limit the rate of tool calls; this one does not, as the API does not, since only the holder of a key can call one.
 - **Host names and other sites**: the endpoint is behind the same two checks as the API. The list of allowed hosts in `rmcp` is turned off, since it would refuse a `--public-url`.
 - **Lists**: `search_items` and `list_tags` take `limit` and `offset` and report the `total`, as the API does. Found items come without descriptions and custom fields, which `get_item` has, to keep an answer short.
 - **Errors**: a tool that fails answers with a result marked as an error, holding the `code` and message the API would give, so the model can correct itself. Errors of the protocol are those of `rmcp`, not problem documents.
