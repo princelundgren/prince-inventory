@@ -12,7 +12,7 @@ use prince_inventory_server::{
 use reqwest::{Response, header};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 
 /// A `manage` API key that every database of [`service`] knows, under the name `test suite`.
@@ -150,5 +150,16 @@ impl HeldRequest {
         let mut status = String::new();
         self.connection.read_line(&mut status).await.unwrap();
         status.trim_end().to_owned()
+    }
+
+    /// Sends the body and returns the whole answer to a request that closes its connection.
+    pub async fn send_body_for_answer(mut self) -> String {
+        self.connection
+            .write_all(self.body.as_bytes())
+            .await
+            .unwrap();
+        let mut answer = String::new();
+        self.connection.read_to_string(&mut answer).await.unwrap();
+        answer
     }
 }
