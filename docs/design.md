@@ -361,6 +361,13 @@ The top bar leads to the settings, the item list to a new item and to the page o
 - **Publishing**: `.github/workflows/image.yml` builds each architecture on a runner of its own, without emulation, starts the image and checks it. For a version tag, a second job publishes those same images as one and signs an attestation of the workflow run and commit that built them. Only that job can write to the registry, and it runs none of the project's code. A version with a `-`, such as `1.0.0-rc.1`, does not become `latest`; any other does, so a fix for an older version would move `latest` back. Each architecture also keeps a tag of its own, such as `1.0.0-arm64`.
 - **Tools**: `docker buildx` as the runners have it was chosen over Docker's reusable workflow `docker/github-builder` and Docker's own actions. The repository allows only actions it has named, and the reusable workflow also uses those of several cloud vendors.
 
+## `pinv` binaries
+
+- **Tool**: `dist` builds `pinv` for macOS and Linux, on ARM64 and x64, each on a runner of that system, and attaches the archives with their SHA-256 checksums to a GitHub Release when a version tag, such as `v1.0.0`, is pushed. The `v` is needed for the container image to be published too. It was chosen over a workflow of our own, and over `taiki-e/upload-rust-binary-action`, which needs another allowed action. It releases `pinv` only: the server comes as the [container image](#container-image).
+- **Linux**: Linked statically against musl, so that the age of a distribution's C library does not matter.
+- **Accepted risks**: The generated workflow is kept as `dist` writes it, although a workflow of our own could be stricter. It downloads `dist` by version, not by a commit or checksum, and relies on that release being immutable on GitHub. Its token can write to the repository in every job but those that compile `pinv`, also for a pull request from a branch of this repository, though not from a fork. The build jobs can sign attestations while they compile. Tag names go into shell commands as they are, so whoever can push a tag can run code there.
+- **Upkeep**: `dist generate` writes `.github/workflows/release.yml` from `dist-workspace.toml`, so changes go there, also the commits its actions are pinned to. A pull request fails when the two differ. Dependabot leaves the file alone, so a new version of `dist` or of those actions is entered by hand.
+
 ## Milestones
 
 | Milestone | Scope |
