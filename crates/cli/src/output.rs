@@ -1,4 +1,5 @@
 use std::io::{ErrorKind, Write as _};
+use std::path::Path;
 
 use serde::Serialize;
 
@@ -67,6 +68,11 @@ fn json_escape(c: char) -> String {
         .iter()
         .map(|unit| format!("\\u{unit:04x}"))
         .collect()
+}
+
+/// Whether `--output` asks for standard output.
+pub fn is_standard_output(output: &Path) -> bool {
+    output == Path::new("-")
 }
 
 /// Writes `text` and a line break to standard output. A reader that has gone away, as `head`

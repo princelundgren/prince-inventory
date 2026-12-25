@@ -1,4 +1,5 @@
 mod attachments;
+mod exports;
 mod fields;
 mod items;
 mod locations;
@@ -10,6 +11,8 @@ use reqwest::{RequestBuilder, Response, header};
 use serde::de::DeserializeOwned;
 use thiserror::Error;
 use url::{Host, Url};
+
+pub use exports::{Export, ExportFormat};
 
 const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -33,6 +36,12 @@ pub enum ClientError {
     /// A successful answer over the size allowed for it. The rest of it was not read.
     #[error("the answer is larger than the {limit} bytes allowed for it")]
     TooLarge { limit: u64 },
+    /// A successful answer of another type than the one asked for, as from a proxy.
+    #[error("the answer is not {expected}")]
+    UnexpectedType { expected: &'static str },
+    /// A successful answer that ends where the connection does, as from an old proxy.
+    #[error("the answer does not say where it ends, so it could be cut short unnoticed")]
+    UnknownEnd,
     /// The server refused the request and said why.
     #[error("{} (HTTP {status}): {}", problem.title, problem.detail)]
     Problem {
@@ -156,17 +165,16 @@ async fn body_within(mut response: Response, limit: u64) -> Result<Vec<u8>, Clie
     Ok(body)
 }
 
+/// The media type of the answer, without its parameters.
+fn media_type(response: &Response) -> Option<&str> {
+    let content_type = response.headers().get(header::CONTENT_TYPE)?;
+    Some(content_type.to_str().ok()?.split(';').next()?.trim())
+}
+
 async fn refusal(response: Response, body_timeout: Duration) -> ClientError {
     let status = response.status().as_u16();
-    let is_problem = response
-        .headers()
-        .get(header::CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok()?.split(';').next())
-        .is_some_and(|media_type| {
-            media_type
-                .trim()
-                .eq_ignore_ascii_case("application/problem+json")
-        });
+    let is_problem = media_type(&response)
+        .is_some_and(|sent| sent.eq_ignore_ascii_case("application/problem+json"));
     // A transfer has no timeout of its own, and its refusal must not stall the caller.
     let body = tokio::time::timeout(body_timeout, error_body(response))
         .await
@@ -331,7 +339,8 @@ mod tests {
                 std::thread::sleep(delay);
                 let _ = write!(
                     connection,
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/csv\r\nContent-Length: {}\r\n\
+                     Connection: close\r\n\r\n{body}",
                     body.len()
                 );
             }
@@ -514,10 +523,12 @@ mod tests {
         let uploaded = client.upload_attachment(target, &name, &kind, b"a".to_vec());
         let file = record(answer.len() as i64);
         let downloaded = client.download_attachment(&file);
+        let exported = client.export(ExportFormat::Csv);
 
         assert!(matches!(timed, Err(ClientError::Http(error)) if error.is_timeout()));
         assert_eq!(uploaded.await.unwrap().id, AttachmentId(1));
         assert_eq!(downloaded.await.unwrap(), answer.as_bytes());
+        assert!(exported.await.unwrap().chunk().await.unwrap().is_some());
     }
 
     #[tokio::test]

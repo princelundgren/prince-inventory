@@ -96,6 +96,16 @@ A location that is not empty needs `--unlink` or `--move-contents-to`, and a fie
 
 Deleting an item or a location also deletes its attachments, and deleting a tag takes it off every item. Say that too.
 
+## Exporting
+
+```sh
+pinv export --format archive --output backup.tar.gz
+pinv export --format json --output inventory.json
+pinv export --format csv --output items.csv
+```
+
+`archive` is a backup with everything, attached files included. `json` has its records alone, and `csv` one row for each item, for a spreadsheet. A file that exists is never replaced, and `--output -` works as for `attach get`. The file holds the whole inventory, so save it only where the user wants it.
+
 ## Errors
 
 With `--json`, a failure is `{"code", "detail"}` on standard error. `status` is the HTTP status of a request the server refused; `pinv`'s own errors have none. The command `pinv status` is an exception: for an unhealthy server it prints the health on standard output and exits with `1`. Mistakes in the arguments themselves are plain text with exit code `2`, even with `--json`.

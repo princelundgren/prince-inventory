@@ -2,6 +2,7 @@ mod attachments;
 mod connection;
 mod context;
 mod error;
+mod exports;
 mod extra;
 mod fields;
 mod hidden;
@@ -18,14 +19,15 @@ use std::process::ExitCode;
 use clap::error::ErrorKind;
 use clap::{CommandFactory, Parser, Subcommand};
 
-use crate::attachments::{AttachmentCommand, is_standard_output};
+use crate::attachments::AttachmentCommand;
 use crate::connection::ConnectionOptions;
 use crate::context::Context;
 use crate::error::CliError;
+use crate::exports::ExportArgs;
 use crate::fields::FieldCommand;
 use crate::items::ItemCommand;
 use crate::locations::LocationCommand;
-use crate::output::Format;
+use crate::output::{Format, is_standard_output};
 use crate::tags::TagCommand;
 
 #[derive(Debug, Parser)]
@@ -70,6 +72,8 @@ enum Command {
     /// List, add, save and delete the files of items and locations
     #[command(subcommand)]
     Attach(AttachmentCommand),
+    /// Save the inventory to a new file, as a backup or for a spreadsheet
+    Export(ExportArgs),
     /// Print instructions for agents
     Skill,
 }
@@ -80,6 +84,7 @@ impl Command {
         match self {
             Self::Status
             | Self::Skill
+            | Self::Export(_)
             | Self::Item(
                 ItemCommand::List { .. } | ItemCommand::Get { .. } | ItemCommand::Search { .. },
             )
@@ -121,7 +126,10 @@ fn refusal(cli: &Cli, stdout_is_terminal: bool) -> Option<&'static str> {
     }
     match &cli.command {
         Command::Skill if cli.json => Some("skill prints Markdown, so it takes no --json"),
-        Command::Attach(AttachmentCommand::Get { output, .. }) if is_standard_output(output) => {
+        Command::Attach(AttachmentCommand::Get { output, .. })
+        | Command::Export(ExportArgs { output, .. })
+            if is_standard_output(output) =>
+        {
             if cli.json {
                 Some("--json and --output - would both write to standard output")
             } else if stdout_is_terminal {
@@ -169,6 +177,7 @@ async fn run(cli: Cli, format: Format) -> Result<ExitCode, CliError> {
         Command::Field(command) => fields::run(&context()?, command).await?,
         Command::Tag(command) => tags::run(&context()?, command).await?,
         Command::Attach(command) => attachments::run(&context()?, command).await?,
+        Command::Export(args) => exports::run(&context()?, args).await?,
         Command::Skill => skill::print()?,
     }
     Ok(ExitCode::SUCCESS)
@@ -206,14 +215,16 @@ mod tests {
 
     #[test]
     fn a_file_does_not_go_to_a_terminal() {
-        let refused = |output: &str, terminal| {
-            let args = ["pinv", "attach", "get", "1", "--output", output];
-            refusal(&Cli::try_parse_from(args).unwrap(), terminal).is_some()
-        };
+        for command in [&["attach", "get", "1"][..], &["export", "--format", "csv"]] {
+            let refused = |output: &str, terminal| {
+                let args = [&["pinv"], command, &["--output", output]].concat();
+                refusal(&Cli::try_parse_from(args).unwrap(), terminal).is_some()
+            };
 
-        assert!(refused("-", true));
-        assert!(!refused("-", false));
-        assert!(!refused("a.pdf", true));
+            assert!(refused("-", true), "{command:?}");
+            assert!(!refused("-", false), "{command:?}");
+            assert!(!refused("a.pdf", true), "{command:?}");
+        }
     }
 
     #[test]

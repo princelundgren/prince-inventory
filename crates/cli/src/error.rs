@@ -156,9 +156,10 @@ impl From<ClientError> for CliError {
         match error {
             ClientError::InvalidBaseUrl(_) => Self::validation(error.to_string()),
             ClientError::Http(_) => Self::network(error.to_string()),
-            ClientError::InvalidJson(_) | ClientError::TooLarge { .. } => {
-                Self::unexpected_answer(error.to_string())
-            }
+            ClientError::InvalidJson(_)
+            | ClientError::TooLarge { .. }
+            | ClientError::UnexpectedType { .. }
+            | ClientError::UnknownEnd => Self::unexpected_answer(error.to_string()),
             ClientError::Problem { status, problem } => Self {
                 exit: match status {
                     400 | 422 => EXIT_USAGE,
