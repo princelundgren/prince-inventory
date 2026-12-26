@@ -408,6 +408,18 @@ The top bar leads to the settings, the item list to a new item and to the page o
 - **Accepted risks**: The generated workflow is kept as `dist` writes it, although a workflow of our own could be stricter. It downloads `dist` by version, not by a commit or checksum, and relies on that release being immutable on GitHub. Its token can write to the repository in every job but those that compile `pinv`, also for a pull request from a branch of this repository, though not from a fork. The build jobs can sign attestations while they compile. Tag names go into shell commands as they are, so whoever can push a tag can run code there.
 - **Upkeep**: `dist generate` writes `.github/workflows/release.yml` from `dist-workspace.toml`, so changes go there, also the commits its actions are pinned to. A pull request fails when the two differ. Dependabot leaves the file alone, so a new version of `dist` or of those actions is entered by hand.
 
+## Third-party licenses
+
+- **Rust**: `THIRD-PARTY-LICENSES.txt` has the notices of the crates in `pinv` and the server. It is in the container image and in each archive of `pinv`. [`cargo-about`](https://github.com/EmbarkStudios/cargo-about) writes it, from `about.toml` and `about.hbs`.
+- **Standard library and musl**: `cargo-about` sees only crates, so their notices are part of `about.hbs`. The libraries inside the standard library are left out: the Rust toolchain lists them in a file of 400 KB, `COPYRIGHT-library.html`.
+- **Web app**: The build writes `third-party-licenses.md` for the JavaScript it bundles. It takes a license only from a file in the root of a package, so the texts for the font, Astryx and StyleX are in `web/public/font-and-ui-licenses.txt`. The server serves both with the app.
+- **Upkeep**: The file is in the repository, so that neither the release nor the image build has to install `cargo-about`. It is written again for each release, with the command below, and can be behind in between. A warning that a checksum does not match means that a crate changed its license file: read that file, then enter its new SHA-256 in `about.toml`. A license file that `cargo-about` does not recognize gives no warning, only a general text without the copyright line. The second command lists the crates with such a text; their own files must have no copyright line, or they need an entry in `about.toml`. In `third-party-licenses.md`, a package with a heading and no text needs its license in `font-and-ui-licenses.txt`, as does a new font.
+
+```bash
+cargo about generate --workspace --all-features --locked --fail about.hbs -o THIRD-PARTY-LICENSES.txt
+cargo about generate --workspace --all-features --locked --fail --format json | jq -r '.licenses[] | select(.source_path == null) | .used_by[].crate.name'
+```
+
 ## Milestones
 
 | Milestone | Scope |

@@ -133,4 +133,4 @@ pnpm --dir web exec astryx doctor --built dist
 
 This project is under early development (see [GitHub Issues](https://github.com/princelundgren/prince-inventory/issues) for M1–M5 milestones). Pull requests and bug reports are welcome.
 
-Licensed under the [MIT License](LICENSE).
+Licensed under the [MIT License](LICENSE). The licenses of the Rust crates it uses are in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt), and those of the web app's packages at `/third-party-licenses.md` and `/font-and-ui-licenses.txt` on a running server.
