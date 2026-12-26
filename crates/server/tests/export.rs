@@ -298,15 +298,36 @@ fn make_pipe(path: &std::path::Path) {
     assert!(made.unwrap().success());
 }
 
-/// Returns once the export has opened the pipe to read it.
+/// Returns once the export has come to its files and something has opened the pipe to read it.
+// Not the opening alone: another program that looks at new files opens the pipe too.
 #[cfg(unix)]
 async fn reached(pipe: &std::path::Path) -> fs::File {
+    let attachments = pipe.parent().unwrap();
+    let packing = async {
+        while !packs_files(attachments) {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    };
+    let waited = tokio::time::timeout(Duration::from_secs(20), packing).await;
+    waited.expect("the export to come to its files");
     let pipe = pipe.to_owned();
     let (opened, open) = tokio::sync::oneshot::channel();
     // Not a task: the runtime waits for its blocking tasks, and nobody may ever read the pipe.
     std::thread::spawn(move || opened.send(fs::File::options().write(true).open(pipe)));
     let waited = tokio::time::timeout(Duration::from_secs(20), open).await;
     waited.expect("the export to read").unwrap().unwrap()
+}
+
+/// Whether the archive is begun and the `inventory.json` that goes into it first is gone.
+#[cfg(unix)]
+fn packs_files(attachments: &std::path::Path) -> bool {
+    let entries = fs::read_dir(attachments).unwrap();
+    let paths = entries.map(|entry| entry.unwrap().path());
+    let temporary: Vec<_> = paths
+        .filter(|path| path.extension().is_some_and(|extension| extension == "tmp"))
+        .collect();
+    // Either file can be gone by the time it is read.
+    matches!(&temporary[..], [only] if fs::read(only).is_ok_and(|read| read.starts_with(b"\x1f\x8b")))
 }
 
 /// Content whose file an archive holds after the empty one, as files are in digest order.
