@@ -24,6 +24,11 @@ pub async fn static_or_spa(method: Method, uri: Uri) -> Response {
         return asset_response(&method, path, asset.data);
     }
 
+    // A client that looks for metadata there would take the page for it.
+    if path.starts_with(".well-known/") {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+
     match WebAssets::get("index.html") {
         Some(index) => asset_response(&method, "index.html", index.data),
         None => StatusCode::NOT_FOUND.into_response(),

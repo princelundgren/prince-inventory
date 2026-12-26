@@ -213,6 +213,13 @@ async fn embedded_web_serves_spa_and_rejects_missing_api_or_post() {
         "application/problem+json"
     );
 
+    let missing_metadata = http
+        .get(format!("{base}/.well-known/oauth-protected-resource"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(missing_metadata.status(), 404);
+
     let head_root = http.head(format!("{base}/")).send().await.unwrap();
     assert_eq!(head_root.status(), 200);
     assert!(
