@@ -79,6 +79,11 @@ impl ApiError {
         )
     }
 
+    /// The stable `code` and the message, for an answer that is no problem document.
+    pub(super) fn into_code_and_detail(self) -> (&'static str, String) {
+        (self.code, self.detail)
+    }
+
     /// A request an extractor refused.
     pub(super) fn rejected(status: StatusCode, detail: String) -> Self {
         let code = match status {
