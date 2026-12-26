@@ -1491,7 +1491,6 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "clap",
- "icu_properties",
  "mime_guess",
  "prince-inventory-client",
  "prince-inventory-core",
@@ -1526,6 +1525,7 @@ name = "prince-inventory-core"
 version = "0.1.0"
 dependencies = [
  "csv",
+ "icu_properties",
  "jiff",
  "serde",
  "serde_json",

@@ -1,11 +1,11 @@
 use std::io::Write as _;
 
 use prince_inventory_client::ClientError;
-use prince_inventory_core::ValidationError;
+use prince_inventory_core::{ValidationError, json_text};
 use serde::Serialize;
 
 use crate::context::PlannedWrite;
-use crate::output::{Format, escape_line, json_text};
+use crate::output::{Format, escape_line};
 
 const EXIT_ERROR: u8 = 1;
 const EXIT_USAGE: u8 = 2;

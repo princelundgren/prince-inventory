@@ -2,6 +2,7 @@ use std::fmt;
 use std::io::{BufRead, IsTerminal as _, Write};
 
 use prince_inventory_client::InventoryClient;
+use prince_inventory_core::json_text;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -56,7 +57,7 @@ impl fmt::Display for PlannedWrite {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{} {}", self.method, self.path)?;
         if let Some(body) = &self.body {
-            for line in output::json_text(body).lines() {
+            for line in json_text(body).lines() {
                 write!(f, "\n  {line}")?;
             }
         }
@@ -68,7 +69,7 @@ impl Context {
     /// Prints `value` as JSON, or else `text`. Empty text prints nothing.
     pub fn answer<T: Serialize>(&self, value: &T, text: &str) -> Result<(), CliError> {
         match self.format {
-            Format::Json => output::print(&output::json_text(value)),
+            Format::Json => output::print(&json_text(value)),
             Format::Text if text.is_empty() => Ok(()),
             Format::Text => output::print(text),
         }
