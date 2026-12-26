@@ -23,6 +23,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 
 FROM gcr.io/distroless/cc-debian13:nonroot
 COPY --from=server /out/prince-inventory /usr/local/bin/
+COPY LICENSE THIRD-PARTY-LICENSES.txt /
 # A new volume takes its owner from this directory.
 COPY --from=server --chown=nonroot:nonroot /out/data /data
 ENV PRINCE_INVENTORY_BIND=0.0.0.0:8080 \
