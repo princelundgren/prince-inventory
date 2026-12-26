@@ -172,7 +172,7 @@ impl Service {
     }
 }
 
-async fn fetch_item(conn: &mut SqliteConnection, id: ItemId) -> ServiceResult<Item> {
+pub(super) async fn fetch_item(conn: &mut SqliteConnection, id: ItemId) -> ServiceResult<Item> {
     let row = sqlx::query(select_items!("WHERE id = ?"))
         .bind(id.0)
         .fetch_optional(conn)
