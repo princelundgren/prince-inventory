@@ -1,3 +1,5 @@
+<img src="web/public/logo.svg" alt="" width="96" height="96">
+
 # PrinceInventory
 
 [![CI](https://github.com/princelundgren/prince-inventory/actions/workflows/ci.yml/badge.svg)](https://github.com/princelundgren/prince-inventory/actions/workflows/ci.yml)

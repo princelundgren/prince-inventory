@@ -5,6 +5,7 @@ What changes for those who use PrinceInventory. Versions before 0.3.0 are on the
 ## Unreleased
 
 - The app is called PrinceInventory, in one word. The commands and the names of the downloads stay as they are.
+- The app has a logo, which is also its icon in the browser and on a phone's home screen.
 
 ## v0.3.0
 

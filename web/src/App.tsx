@@ -13,6 +13,7 @@ import { createQueryClient } from './api/query-client';
 import { hasCode } from './api/request';
 import { renewSession } from './api/session';
 import { defaultThemeSlug, themes } from './astryx-themes';
+import { Logo } from './Logo';
 import { LocationNav } from './locations/LocationNav';
 import { ApiKeysPage } from './pages/ApiKeysPage';
 import { EditFieldPage, NewFieldPage } from './pages/FieldFormPage';
@@ -74,7 +75,9 @@ function Layout() {
         sideNav={<LocationNav />}
         topNav={
           <TopNav
-            heading={<TopNavHeading heading="PrinceInventory" headingHref="/" />}
+            heading={
+              <TopNavHeading logo={<Logo size={24} />} heading="PrinceInventory" headingHref="/" />
+            }
             endContent={
               <>
                 <Button label="Settings" variant="ghost" href="/settings/fields" />

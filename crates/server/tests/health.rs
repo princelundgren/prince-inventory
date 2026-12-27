@@ -198,6 +198,12 @@ async fn embedded_web_serves_spa_and_rejects_missing_api_or_post() {
             .is_some_and(|v| v.contains("javascript"))
     );
 
+    let logo = http.get(format!("{base}/logo.svg")).send().await.unwrap();
+    assert_eq!(
+        logo.headers()[reqwest::header::CONTENT_TYPE],
+        "image/svg+xml"
+    );
+
     let spa_route = http.get(format!("{base}/items/42")).send().await.unwrap();
     assert_eq!(spa_route.status(), 200);
     assert!(spa_route.text().await.unwrap().contains("PrinceInventory"));

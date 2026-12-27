@@ -7,6 +7,7 @@ import { Heading } from '@astryxdesign/core/Heading';
 import { Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
 import type { ReactNode } from 'react';
+import { Logo } from '../Logo';
 
 interface WelcomePageProps {
   title: string;
@@ -34,6 +35,7 @@ export function WelcomePage(props: WelcomePageProps) {
           }}
         >
           <VStack gap={4}>
+            <Logo size={48} />
             <VStack gap={1}>
               <Heading level={1}>{props.title}</Heading>
               <Text type="body" color="secondary">
