@@ -59,7 +59,9 @@ SQLite runs with `WAL` journal mode, `foreign_keys = ON`, and a connection `busy
 - **`tags` / `item_tags`**: Flat many-to-many tagging.
 - **`attachments`**: `id`, `entity_type` (`item` | `location`), `entity_id`, `filename`, `mime_type`, `sha256`, `size_bytes`. A file name cannot hold the characters that reorder text (U+202A to U+202E and U+2066 to U+2069), which can make an `.exe` look like a `.pdf`. Blobs are stored deduplicated on disk by SHA-256 digest with path-traversal checks, in a directory one process at a time holds through a lock file. An upload of content that is stored already writes the file again, so uploading a damaged file once more mends it; unlinking a blob requires confirming zero remaining rows reference that `sha256`, and item/location deletes explicitly clean up polymorphic attachment rows in the service layer (since SQLite `FOREIGN KEY` constraints cannot enforce polymorphic targets). `pending_blobs` lists the files that may be on disk without a row, each entered before its file is written or orphaned. A sweep at startup removes temporary files and the pending files no row uses, so it removes no attachment file this database did not record. It also warns, with a count, of files that attachments name and the directory lacks, and of files there that the database does not know, either of which can mean the wrong directory.
 - **`extra_field_definitions`**: Per-entity (`item` | `location`) schema for `text`, `integer`, `float`, `boolean`, `date`, `url`, and `choice` (single or multi) with `unit`, `default_value`, `choices`, and `sort_order`. Each entity type has at most 100 fields, a choice field 1 to 100 choices, and a text or URL value at most 4096 characters. A record's `extra` is at most 64 KiB as JSON, checked on create and when a patch changes it. Writes to `extra` refuse unknown keys and values that do not fit; a default is filled in only when a record is created. Starter presets (Purchases, Product, Hardware/SBCs, Consumables) are ordinary item field definitions, added all or none. A field's key and entity type never change; the rest changes only if every stored value still fits. Deleting a field with values is refused, reporting how many records hold one, unless told to discard them.
-- **`admin`, `sessions`, `api_keys`**: The Argon2id hash of the one admin password, and the SHA-256 hashes of session tokens and API keys. A key also has a name, a scope and its creation time. None of the three is part of an export.
+- **`admin`, `sessions`, `api_keys`**: The Argon2id hash of the one admin password, the passkey user ID, and the SHA-256 hashes of session tokens and API keys. A key also has a name, a scope and its creation time. None of the three is part of an export.
+- **`codes`, `recovery_codes`**: While codes are on, the one row of `codes` holds the unhashed secret, the step of the last code used and the count of wrong ones in a row; `recovery_codes` holds SHA-256 hashes. Neither is part of an export.
+- **`passkeys`**: Name, host name, credential ID, WebAuthn credential JSON, counter, creation time and last-use time. Not part of an export.
 - **Search**: FTS5 virtual table indexing item `name`, `description`, tag names, and custom-field text and number values. A query is at most 100 characters.
 - **Backups**: See [Export and import](#export-and-import).
 
@@ -84,7 +86,7 @@ SQLite runs with `WAL` journal mode, `foreign_keys = ON`, and a connection `busy
 
 ## Authentication
 
-One admin password signs in browsers; API keys sign in `pinv` and automation.
+One admin signs in browsers, with a passkey or with a password and, once turned on, a code; API keys sign in `pinv` and automation.
 
 **Approach**: one gate in front of `/api` turns a session cookie or a bearer key into a caller, before the body is read or an upload slot is taken. `password-auth` (RustCrypto) hashes the password with Argon2id. `axum-login` with `tower-sessions` was the alternative: its SQLite store keeps session IDs unhashed, so a copied database would hold working sessions, and API keys and scopes would still need a second path.
 
@@ -92,26 +94,81 @@ One admin password signs in browsers; API keys sign in `pinv` and automation.
 
 | Level | Routes | Who |
 | --- | --- | --- |
-| public | `GET health`, `GET auth/session`, `POST auth/setup`, `POST auth/login` | anyone |
+| public | `GET health`, `GET auth/session`, `POST auth/setup`, `POST auth/login`, `POST auth/login/passkey/start`, `POST auth/login/passkey` | anyone |
 | `read` | every `GET` not listed in another row, export | session, any key |
 | `write` | create, change and delete items, locations, tags and attachments | session, `write` or `manage` key |
 | `manage` | create, change and delete custom fields, apply presets, import | session, `manage` key |
-| admin | `POST auth/logout`, `GET` and `POST api-keys`, `DELETE api-keys/{id}` | session only |
+| admin | `POST auth/logout`, `GET` and `POST api-keys`, `DELETE api-keys/{id}`, everything under `auth/codes` and `auth/passkeys` | session only |
 | any key | `POST mcp` | any key, not a session |
 
 - **Scopes**: A key has one scope, and each includes the one before it. Scopes are not per resource, so an attachment and its content always need the same scope as its item or location.
 - **Refusals**: `401` (`unauthenticated`, with `WWW-Authenticate: Bearer`) without a valid session or key, for an unknown path or method under `/api` too, and for a session on the `any key` route; `403` (`insufficient_scope`) when the key's scope is too low, or for any key on an `admin` route. A wrong password or setup token is a `401` with its own code, `wrong_password` or `wrong_setup_token`, so the web app can tell it from an ended session. A request with a `Bearer` token is judged by that alone, never by its cookie; other `Authorization` schemes, as a proxy may add, are ignored. Public routes answer whatever key or cookie comes with the request. A write asks for the caller again once its body has arrived, so a request held open does not outlive a reset or a revoked key. A change in the few milliseconds between that check and the write is accepted.
 - **First run**: While no password is set, `PRINCE_INVENTORY_ADMIN_PASSWORD` sets it at startup. It is read from the environment only, not a command-line option, which would show it in process lists and `--help`. Without it, the server prints a random 256-bit setup token to standard error, whatever the log level, new at each start and kept only in memory. `POST auth/setup` takes the token with the new password and signs the browser in. Once a password is set, the variable is ignored and setup answers `409` (`already_set_up`); until then, signing in answers `409` (`setup_required`). Neither takes a turn.
-- **Passwords**: 12 characters to 1024 bytes; one outside that in the variable stops the server from starting. `prince-inventory reset-password` reads the new one from the terminal, or as one line of standard input without its line ending, never from an argument. It works while the server runs and refuses a database that does not exist. It ends every session and lists the names of the API keys, which stay valid. It is also how a password is changed, so the API has no route for that.
-- **Guessing**: Passwords and setup tokens are checked one at a time, and a wrong one holds its turn for a second. Setup and sign-in take bodies of at most 8 KiB, since they stay in memory while they queue. The check and the wait run to their end in a task of their own, also when the client hangs up, or hanging up would skip the wait. A request that waits 5 seconds for its turn gets `503` (`busy`). At most five are being checked or waiting, and another gets that answer at once, so clients that hang up cannot pile up work. Someone who keeps sending wrong passwords can therefore keep sign-in and setup at `503` while they do; sessions and API keys keep working. That is accepted: a limit per address does not help behind a proxy, where all clients share one.
+- **Passwords**: 12 characters to 1024 bytes; one outside that in the variable stops the server from starting. `prince-inventory reset-password` reads the new one from the terminal, or as one line of standard input without its line ending, never from an argument. It works while the server runs and refuses a database that does not exist. It ends every session, turns codes off, removes every passkey and lists the names of the API keys, which stay valid. It is also how a password is changed, so the API has no route for that.
+- **Guessing**: Passwords and setup tokens are checked one at a time, and a wrong one holds its turn for a second. Setup and sign-in take bodies of at most 8 KiB, since they stay in memory while they queue. The check and the wait run to their end in a task of their own, also when the client hangs up, or hanging up would skip the wait. A request that waits 5 seconds for its turn gets `503` (`busy`). At most five are being checked or waiting, and another gets that answer at once, so clients that hang up cannot pile up work. Someone who keeps sending wrong passwords can therefore keep signing in, setup and changes to how to sign in at `503` while they do; passkeys, sessions and API keys keep working. That is accepted: a limit per address does not help behind a proxy, where all clients share one.
 - **Security log**: A wrong password or setup token is a warning, written only while that guess holds its turn, so a stranger gets about one a second into the log, and a `503` writes nothing. Each sign-in, the first password and each API key created or revoked are logged, a key with its name, escaped onto one line, and its scope. No password or token is written.
 - **Sessions**: A random 256-bit token in the cookie `pinv_session` (`Path=/api`, `HttpOnly`, `SameSite=Lax`), valid for 30 days from signing in. The cookie is `Secure` when the `Origin` of the sign-in or setup request is `https`, which holds behind a TLS proxy too. Signing out deletes the session on the server and clears the cookie; signing in deletes expired ones. Browsers share cookies between the ports of a host, so the server should have a host name of its own.
 - **API keys**: `pinv_` and a random 256-bit token, shown once. Names are unique and follow the rules for item names. Keys do not expire; revoking one deletes it. A key is created only while the session asking for it is still valid, so one that `reset-password` ended leaves none behind.
-- **`GET auth/session`** answers `{"state": …}` with `setup_required`, `signed_out` or `signed_in`, for the web app to choose its first page. Only a session counts as signed in, not an API key.
+- **`GET auth/session`** answers `{"state": …, "passkeys": …}`, for the web app to choose its first page. The state is `setup_required`, `signed_out` or `signed_in`, and `passkeys` says whether one can sign in at this `Host`. Only a session counts as signed in, not an API key.
 - **Host names**: A request is refused with `403` (`unknown_host`) unless its `Host`, without the port, is `localhost`, an IP address, which DNS rebinding cannot use, or the host of a `--public-url` (`PRINCE_INVENTORY_PUBLIC_URL`, several separated by commas).
 - **Headers**: API answers and downloads carry `Cache-Control: no-store`. Every answer carries `nosniff` and the policy `default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`; Astryx adds `<style>` elements at runtime and takes no nonce. The web app's files are public, since the sign-in page is one of them; they hold no data.
-- **Files**: The database is created with mode `0600` before SQLite opens it, which gives `-wal` and `-shm` the same. The modes of existing files are corrected at startup, and the server does not start if that fails. A restored database brings back the password, sessions and keys it held, so reset the password and check the keys after restoring one.
-- **OpenAPI**: The document describes both ways to sign in and, for each operation, the scope it needs.
+- **Files**: The database is created with mode `0600` before SQLite opens it, which gives `-wal` and `-shm` the same. The modes of existing files are corrected at startup, and the server does not start if that fails. A restored database brings back the password, sessions, codes, passkeys and keys it held, removed ones too, so reset the password and check the keys after restoring one.
+- **OpenAPI**: The document describes the session cookie and the API key and, for each operation, the scope it needs.
+
+### Codes and passkeys
+
+> Not implemented yet: codes follow in #147, passkeys in #148. This also applies to what the data model, the rest of Authentication and the web app section say about codes, passkeys, and the password asked for when creating an API key.
+
+A code from an authenticator app is a second step after the password. A passkey replaces both: the device has it, and unlocks it with a fingerprint, a face or a PIN. A fake site can trick someone out of a password and a code, but a passkey works only at the address it was made for. While codes are off, the password alone still signs in, also when there are passkeys, so the settings page advises turning codes on too.
+
+**Libraries**: [`webauthn-rs`](https://github.com/kanidm/webauthn-rs) checks passkeys and always asks the device to verify its user. It is MPL-2.0, which asks for its source to stay available, not for this project's license to change. [`totp-rs`](https://github.com/constantoine/totp-rs) checks codes. Neither needs a C library. The browser's own functions read and write the JSON of a passkey, so the web app needs no library. Leaving both to an identity provider was the alternative (#12), but a household would have to run one.
+
+| Route | Does |
+| --- | --- |
+| `POST auth/login` | takes `code` beside `password` |
+| `POST auth/login/passkey/start`, `POST auth/login/passkey` | sign in with a passkey |
+| `GET auth/codes` | whether codes are on, and how many recovery codes are left |
+| `POST auth/codes/start`, `POST auth/codes` | make a secret, and turn codes on with a first code from it |
+| `POST auth/codes/recovery` | replaces the recovery codes |
+| `POST auth/codes/off` | turns codes off |
+| `POST auth/passkeys/start`, `POST auth/passkeys` | add a passkey |
+| `GET auth/passkeys`, `DELETE auth/passkeys/{id}` | list the passkeys, remove one |
+
+**Changes to how to sign in**
+
+- **They take the password again**, and a code while codes are on, so that a browser left open, or a stolen session, cannot add a way in. That covers starting codes, new recovery codes, turning codes off, adding a passkey and creating an API key. Removing a passkey and revoking a key take the session only, since they open nothing.
+- **The turn, the wait and the limits** are those of signing in, and so is the body limit of 8 KiB. The session is checked again once the turn has come.
+- **Turning codes on, and removing a passkey, end every session**, and this browser gets a new one, which ends when the old one would have. Its cookie is `Secure` by the same rule as at sign-in. A thief may have a copy of its cookie, and a lost phone may still be signed in.
+- **Turning codes on** answers with the recovery codes, and with the names of the passkeys and API keys that still work, for the page to ask about any that are unknown. Someone who knew the password may have added one.
+
+**Codes**
+
+- **Form**: RFC 6238 with what every authenticator app supports: SHA-1, 6 digits, 30 seconds. The code before and the one after count too, for clocks that differ.
+- **A code works once**: the step of the last one used is stored, and only a later one is taken. An earlier one is a `wrong_code` that does not count towards the limit, since it is most often the admin's own.
+- **Signing in with codes on**: the right password without a code answers `401` (`code_required`), and the web app then asks for one. That tells someone who guessed the password that it is right; they still need the code. A wrong code is a `401` (`wrong_code`) and holds its turn for a second, as a wrong password does.
+- **Guessing**: Three of a million codes are right at any time, so one guess a second would succeed within days. After 10 wrong codes in a row, wherever they are asked for, the server takes none (`401`, `codes_locked`) until a recovery code or a passkey signs in, codes are turned off or on again with a new secret, or the password is reset. A recovery code used for a change works while locked, resets the count only when not locked, and does not unlock codes. The count is stored, so a restart does not clear it. Only someone with the right password gets that far, so a stranger cannot lock the admin out, and the log says that the password is known.
+- **Recovery codes**: 10 codes of 80 random bits in base32, shown once, in groups. Each works once in place of a code, wherever one is asked for, also while codes are locked. Case, spaces and hyphens do not matter. A wrong one holds its turn and does not count towards the limit. They are stored as SHA-256, like tokens. What is given as a code is one from the app if it is six digits, spaces and hyphens aside, and only those count towards the limit; anything else is compared with the recovery codes.
+- **A new secret** waits in memory for 5 minutes, for the session that asked. The one in use, and its recovery codes, stay until a first code from the new one is right. That code counts as used. A first code for a new secret is checked while codes are locked too, takes no password, and a wrong one is not counted.
+- **The secret** is stored as it is, since the server must compute with it. A copy of the database therefore gives the codes away, but not the password.
+
+**Passkeys**
+
+- **Where they work**: at an `https` public URL, and at `localhost`. Browsers have none for IP addresses or plain `http`. The origin of the request must be that public URL, port included; at `localhost` any port will do, since the server cannot know a mapped one. A passkey belongs to the host name it was made at, which is stored with it, and only those of the host in use are taken. After a change of address the password still works.
+- **Challenges** are kept in memory, for 5 minutes, each for one use and known by a random ID. At most 4096 are open for signing in, and a new one takes the place of the oldest, so a stranger who keeps asking can get in the way of passkeys, as with passwords. A session has one for adding a passkey, the newest.
+- **Nothing outlives a removal or a reset**: the transaction that starts a session requires that the passkey is still stored, and saves its counter and last use. The one that adds a passkey requires the session that asked. The library checks a copy of the passkey made with the challenge, and `reset-password` is another process, so neither would notice by itself.
+- **What a stranger sees**: whether there are passkeys for the host, how many, and their credential IDs, which open nothing. Hiding them needs passkeys that the device can find by itself, for which security keys have few places.
+- **Names** are unique and follow the rules for item names. At most 20 passkeys are kept. Both are checked before the browser is asked to make one, and again when it is stored.
+- **The device's own list** shows the passkey under the user name `admin` at PrinceInventory. All of them have the same random user ID, stored with the password.
+- **Limits**: both sign-in requests take at most 8 KiB. They take no turn, so that wrong passwords cannot block them. An answer whose challenge is unknown or used is refused before any signature is checked.
+- **A refused passkey** is a `401` (`passkey_refused`), whatever the reason.
+
+**Starting a session** is one transaction. With a password, it checks that the password is still the one given, that codes are still off when no code was given, and that the code or recovery code can still be used, and uses it up. With a passkey, it checks that the passkey is still stored. So a sign-in that began before a change does not get past it.
+
+**Security log**: also codes turned on, off or locked, wrong codes, recovery codes used and made, and passkeys added, removed and used. A refused passkey is not logged, since a stranger can cause one at will, except when a signed answer's counter did not rise although it or the stored one is above 0 (which requires the passkey's private key and may mean a copied one; synced passkeys always send 0, which is accepted), and the messages of `webauthn-rs`, which quote what was sent, are off by default. No code, secret or challenge is written.
+
+**Lost everything**: `prince-inventory reset-password`. It needs access to the server, as before. Removing codes and passkeys with it keeps recovery to one command, and shuts out whoever added one of theirs.
+
+**Left out**: turning the password off, since a lost device would then need the server; remembering a browser, since a session lasts 30 days; codes by text message or mail.
 
 ## Connections
 
@@ -253,7 +310,7 @@ AI apps that cannot run `pinv`, such as those on a phone or on the web, use the 
 
 ### The archive
 
-It is a `.tar.gz` with `inventory.json` first and then `attachments/<sha256>`, each file once. `inventory.json` has a `format` name and `version`, the custom field definitions, locations, tags, items with the IDs of their tags, and attachments, with their IDs and timestamps. It also has the last ID given out for each kind of record, so that an ID deleted before the export is not given out again after a restore, when a printed label may still carry it. The password, sessions and API keys are left out.
+It is a `.tar.gz` with `inventory.json` first and then `attachments/<sha256>`, each file once. `inventory.json` has a `format` name and `version`, the custom field definitions, locations, tags, items with the IDs of their tags, and attachments, with their IDs and timestamps. It also has the last ID given out for each kind of record, so that an ID deleted before the export is not given out again after a restore, when a printed label may still carry it. The password, sessions, codes, passkeys and API keys are left out.
 
 **Exporting**
 
@@ -371,6 +428,7 @@ The first version signs in, browses, searches and filters. What [Changing things
 | `/settings/fields` | Custom fields of items and locations, and starter presets |
 | `/settings/fields/{entity_type}/new`, `/settings/fields/{entity_type}/{key}/edit` | Custom field form |
 | `/settings/api-keys` | API keys |
+| `/settings/sign-in` | Codes and passkeys |
 
 The top bar leads to the settings, the item list to a new item and to the page of the location it shows, and the sidebar to a new location. A new item starts in the location that the list shows (`/items/new?location={id}`).
 
@@ -396,7 +454,11 @@ The top bar leads to the settings, the item list to a new item and to the page o
 - **Order**: buttons move a field up or down. One request sends the keys of all fields of the entity type in their new order, stored in one transaction. Several `PUT`s of single fields could stop halfway and would write back everything else about each field.
 - **Editing** replaces the definition, so the later of two edits wins, as with `pinv`, but the field keeps the place it has when the form is saved. Key and entity type cannot be changed. A change that stored values do not fit is refused with the server's message. A field the form would change by itself cannot be edited here, such as one whose default is a whole number outside ±(2^53 − 1) or that has a choice of more than one line.
 
-**API keys**: A key is created with a name and a scope and shown once, in a dialog that closes only by its button; leaving the page while it is open asks first. The Clipboard API works only in a secure context, `https` or `localhost`, so elsewhere the key is selected for copying by hand.
+**API keys**: A key is created with a name, a scope, the password and, while codes are on, a code, and shown once, in a dialog that closes only by its button; leaving the page while it is open asks first. The Clipboard API works only in a secure context, `https` or `localhost`, so elsewhere the key is selected for copying by hand.
+
+> Not implemented yet: the password and code asked for when creating an API key, and the next paragraph. See [Codes and passkeys](#codes-and-passkeys).
+
+**Codes and passkeys**: The page shows what is on and advises codes while they are off. Turning codes on shows the secret as a QR code and as text, and asks for the first code. The recovery codes appear in a dialog that closes only by its button, as a new API key does. The sign-in page asks for the code after the password, in a field that phones fill in (`one-time-code`) and that takes a recovery code too. It offers a passkey first when `GET auth/session` says there is one, and starts only on a click. The browser's functions for passkeys exist since Safari 18.4, Chrome 129 and Firefox 119. Where the browser or the address has none, the settings page says why.
 
 **Files**: PNG, JPEG, GIF, WebP and AVIF are shown small on the page and large in Astryx's `Lightbox`. The small ones are the full files, since the server makes no thumbnails. A PDF opens in a new tab, in the browser's own viewer: a PDF library in the app was the alternative, but it makes the app larger and is one more thing to update. Other files are downloaded. Files are uploaded as soon as they are chosen, one after the other. The first that fails stops the rest, and a message names it. An upload goes on when its page is left for another one of the app, and closing the browser tab asks first until it is done. When the session ends, the remaining files are not sent, and no message names them: the sign-in page shows instead. Each file is sent with its own type, or `application/octet-stream` when the browser knows none.
 
