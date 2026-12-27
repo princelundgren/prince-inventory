@@ -51,6 +51,15 @@ impl Service {
             _ => error.into(),
         })?;
         let key = row.as_ref().map(key_from_row).transpose()?;
+        if let Some(key) = &key {
+            // `?` keeps a line break in the name from starting a line of its own.
+            tracing::info!(
+                id = key.id.0,
+                name = ?key.name,
+                scope = %key.scope.as_str(),
+                "API key created"
+            );
+        }
         Ok(key.map(|key| NewApiKey { key, token }))
     }
 
@@ -64,13 +73,17 @@ impl Service {
 
     /// Deletes the key, so that its token stops working.
     pub async fn revoke_api_key(&self, id: ApiKeyId) -> ServiceResult<()> {
-        let deleted = sqlx::query("DELETE FROM api_keys WHERE id = ?")
+        // All rows are fetched, so that the statement ends and a failure to commit is seen.
+        let deleted = sqlx::query("DELETE FROM api_keys WHERE id = ? RETURNING name, scope")
             .bind(id.0)
-            .execute(&self.pool)
+            .fetch_all(&self.pool)
             .await?;
-        if deleted.rows_affected() == 0 {
+        let Some(key) = deleted.first() else {
             return Err(ServiceError::not_found(Entity::ApiKey, id.0));
-        }
+        };
+        let name: String = key.try_get("name")?;
+        let scope: String = key.try_get("scope")?;
+        tracing::info!(id = id.0, ?name, %scope, "API key revoked");
         Ok(())
     }
 

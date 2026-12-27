@@ -70,7 +70,9 @@ impl SignIn {
             let hash = hash.ok_or(SignInError::WrongPassword)?;
             // A reset since the check has ended every session, so it gets none.
             let session = service.start_session_for(&hash).await?;
-            session.ok_or(SignInError::WrongPassword)
+            let session = session.ok_or(SignInError::WrongPassword)?;
+            tracing::info!("signed in with the password");
+            Ok(session)
         })
         .await
     }
@@ -95,7 +97,9 @@ impl SignIn {
             let hash = hash.ok_or(SignInError::AlreadySetUp)?;
             // A reset since then has replaced this password, so its setter gets no session.
             let session = service.start_session_for(&hash).await?;
-            session.ok_or(SignInError::AlreadySetUp)
+            let session = session.ok_or(SignInError::AlreadySetUp)?;
+            tracing::info!("signed in by first-run setup");
+            Ok(session)
         })
         .await
     }
@@ -115,12 +119,13 @@ impl SignIn {
                 .await
                 .map_err(|_| SignInError::Busy)?;
             let outcome = attempt.await;
-            if matches!(
-                outcome,
-                Err(SignInError::WrongPassword | SignInError::WrongSetupToken)
-            ) {
-                tokio::time::sleep(WRONG_GUESS_WAIT).await;
+            // Written only while the turn is held, so a stranger cannot fill the log with these.
+            match &outcome {
+                Err(SignInError::WrongPassword) => tracing::warn!("wrong password"),
+                Err(SignInError::WrongSetupToken) => tracing::warn!("wrong setup token"),
+                _ => return outcome,
             }
+            tokio::time::sleep(WRONG_GUESS_WAIT).await;
             outcome
         });
         task.await

@@ -26,7 +26,11 @@ impl Service {
         .bind(&hash)
         .execute(&self.pool)
         .await?;
-        Ok((inserted.rows_affected() == 1).then_some(hash))
+        let stored = inserted.rows_affected() == 1;
+        if stored {
+            tracing::info!("the first password is set");
+        }
+        Ok(stored.then_some(hash))
     }
 
     /// Whether `password` is the admin password; `false` while none is set.
