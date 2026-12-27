@@ -1,10 +1,12 @@
 # AGENTS.md
 
-**`princelundgren/prince-inventory` is a public MIT repository.** Keep personal details, private infrastructure names, local paths, and employer/work context out of code, docs, commits, issues, and PR text.
+This is a **public** repository. Keep personal details, private infrastructure, local paths and work context out of code, docs, commits, issues and pull requests.
 
-## Verification Commands
+`docs/design.md` says how everything works and why. Read the section you are about to change, and update it in the same commit. `web/AGENTS.md` covers the web app.
 
-Rust (works without Node.js or `web/dist`):
+## Checks
+
+Rust, which needs neither Node.js nor `web/dist`:
 
 ```bash
 cargo fmt --all -- --check
@@ -12,7 +14,9 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-Web (`web/`):
+One crate or one test file: `cargo test -p prince-inventory-core`, `cargo test -p prince-inventory-server --test health`.
+
+Web app:
 
 ```bash
 pnpm --dir web install --frozen-lockfile
@@ -22,23 +26,34 @@ pnpm --dir web build
 pnpm --dir web exec astryx doctor --built dist
 ```
 
-Embedded web check (run after `pnpm --dir web build`):
+The server with the web app inside, after `pnpm --dir web build`:
 
 ```bash
 cargo clippy --workspace --all-targets --features prince-inventory-server/embed-web -- -D warnings
 cargo test --workspace --features prince-inventory-server/embed-web
 ```
 
-Single-crate or single-test checks: `cargo test -p prince-inventory-core`, `cargo test -p prince-inventory-server --test health`.
+## When you change
 
-## Architecture and Invariants
+- **The API or the version:** `cargo run -p prince-inventory-server -- openapi > web/openapi.json`. A test fails until you do. The client in `web/src/api/generated/` is made from it and not committed.
+- **`pinv`:** `crates/cli/SKILL.md` too, which `pinv skill` prints for agents.
+- **The database:** a new file in `crates/server/migrations/`. Released ones never change, since the server refuses a database whose migrations differ.
+- **What users notice:** a line under `## Unreleased` at the top of `CHANGELOG.md`; add the heading if it is missing.
 
-- See `docs/design.md` for the alternatives comparison, data model, API/auth/CLI contract, and milestones.
-- `crates/core` stays pure domain models and validation with zero DB or HTTP dependencies.
-- `crates/server`'s `embed-web` feature stays optional so `cargo test --workspace` passes without building `web/`.
-- `pinv` reads bearer tokens from `--token-file`, `PINV_TOKEN` or the config file's `token_file`; never add a raw `--token` argv flag.
-- After an API change, run `cargo run -p prince-inventory-server -- openapi > web/openapi.json`; the client in `web/src/api/generated/` is generated from it and not committed.
-- In `web/`, follow `web/AGENTS.md` for Astryx usage and CLI commands.
-- Keep all `@astryxdesign/*` packages pinned to the exact same version (no `^`).
-- Never hand-edit `web/src/astryx-themes.ts`; manage it with `astryx theme add|use|remove`.
-- Do not add Tailwind or `@stylexjs/unplugin` unless custom StyleX overrides are explicitly introduced.
+## Rules
+
+- `crates/core` has no database or HTTP dependency.
+- The server's `embed-web` feature stays optional, so that `cargo test --workspace` works without a built web app.
+- `pinv` never takes a token as an option, which process lists would show.
+- Every route is registered under an access level in `crates/server/src/api/mod.rs`. One outside them is open to anyone.
+- All `@astryxdesign/*` packages have the same exact version, without `^`.
+- `web/src/astryx-themes.ts` is changed only by `astryx theme add|use|remove`.
+- `.github/workflows/release.yml` is written by `dist generate`. Change `dist-workspace.toml` instead.
+- No Tailwind, and no `@stylexjs/unplugin` unless the app gets StyleX overrides of its own.
+
+## Release
+
+1. Set the version in `Cargo.toml` and `web/package.json`. Update `web/openapi.json`, which also updates `Cargo.lock`; commit both. Write `THIRD-PARTY-LICENSES.txt` again with the command in `docs/design.md`, "Third-party licenses". Rename `## Unreleased` in `CHANGELOG.md` to `## vX.Y.Z`: that section becomes the text of the release.
+2. Merge, then push the tag `vX.Y.Z` on the merge commit. It publishes the container image and `pinv`, with one version for both.
+
+A pushed tag cannot be moved or deleted. If a release fails and needs a fix, it gets the next version.
