@@ -1063,7 +1063,7 @@
     },
     "/api/v1/items": {
       "get": {
-        "summary": "List items, oldest first",
+        "summary": "List items, newest first",
         "operationId": "list_items",
         "parameters": [
           {

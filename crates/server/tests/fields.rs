@@ -584,14 +584,14 @@ async fn deleting_a_used_field_takes_an_explicit_discard() {
 
     assert_eq!(discarded.unwrap(), 2);
     for (id, before, left) in [
-        (used, &items[0], json!({"kept": "y"})),
+        (used, &items[2], json!({"kept": "y"})),
         (archived, &items[1], json!({})),
     ] {
         let after = service.get_item(id).await.unwrap();
         assert_eq!(after.extra, extra(left));
         assert!(after.updated_at > before.updated_at);
     }
-    assert_eq!(service.get_item(unused).await.unwrap(), items[2]);
+    assert_eq!(service.get_item(unused).await.unwrap(), items[0]);
     assert_eq!(
         service
             .list_locations(PageRequest::default())

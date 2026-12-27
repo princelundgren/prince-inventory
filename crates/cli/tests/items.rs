@@ -45,7 +45,7 @@ async fn archived_items_are_listed_and_searched_only_when_asked() {
         ),
         (
             &["--archived", "include"],
-            "#1 Hex key (quantity 1)\n#2 Hex bolt (quantity 1, archived)\n",
+            "#2 Hex bolt (quantity 1, archived)\n#1 Hex key (quantity 1)\n",
         ),
     ] {
         let list = pinv.run(&[&["item", "list"], archived].concat()).await;

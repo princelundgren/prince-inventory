@@ -53,7 +53,7 @@ impl Service {
         fetch_item(&mut *self.pool.acquire().await?, id).await
     }
 
-    /// Items that meet the filter, oldest first.
+    /// Items that meet the filter, newest first.
     pub async fn list_items(
         &self,
         filter: &ItemFilter,
@@ -71,7 +71,7 @@ impl Service {
         let select = select_items!(
             "WHERE ",
             meets_filter!(),
-            " ORDER BY items.id LIMIT ?6 OFFSET ?7"
+            " ORDER BY items.id DESC LIMIT ?6 OFFSET ?7"
         );
         let rows = conditions
             .bind(sqlx::query(select))

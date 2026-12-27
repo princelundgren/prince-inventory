@@ -46,7 +46,7 @@ async fn item_create_read_update_delete() {
             .await
             .unwrap()
             .items,
-        [updated, second.clone()]
+        [second.clone(), updated]
     );
 
     service.delete_item(created.id).await.unwrap();
