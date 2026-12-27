@@ -26,6 +26,8 @@ struct Server {
     lines: mpsc::Receiver<String>,
     /// The URL of the API.
     base: String,
+    /// What it logged before it said it was listening.
+    startup: Vec<String>,
 }
 
 impl Server {
@@ -53,6 +55,7 @@ impl Server {
             child,
             lines,
             base: String::new(),
+            startup: Vec::new(),
         };
         loop {
             let line = server
@@ -63,6 +66,7 @@ impl Server {
                 server.base = format!("http://{address}/api/v1");
                 return server;
             }
+            server.startup.push(line);
         }
     }
 
@@ -204,6 +208,30 @@ async fn a_created_and_a_revoked_api_key_are_logged_on_one_line_each() {
     assert!(!log.contains(created["token"].as_str().unwrap()), "{log}");
     let (_, session) = cookie.split_once('=').unwrap();
     assert!(!log.contains(session), "{log}");
+}
+
+#[tokio::test]
+async fn files_missing_at_startup_are_counted_in_a_warning() {
+    let (service, dir) = service().await;
+    let item = service.create_item(&ItemDraft::new("drill")).await.unwrap();
+    let target = AttachmentTarget::Item(item.id);
+    // The files are in the directory of `service`, not in the server's. Two share one.
+    for content in ["manual", "manual", "receipt"] {
+        service
+            .attach(target, "a.txt", "text/plain", content.into())
+            .await
+            .unwrap();
+    }
+
+    let server = Server::start(dir.path());
+
+    let said = server.startup.join("\n");
+    assert!(said.contains("WARN"), "{said}");
+    assert!(
+        said.contains("missing from the attachments directory"),
+        "{said}"
+    );
+    assert!(said.contains("files=2"), "{said}");
 }
 
 #[tokio::test]

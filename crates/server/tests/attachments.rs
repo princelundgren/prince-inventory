@@ -427,6 +427,20 @@ async fn a_file_that_cannot_be_unlinked_stays_pending() {
     assert!(pending(&pool).await.is_empty());
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn a_file_that_cannot_be_looked_up_does_not_stop_the_sweep() {
+    let (service, dir) = service().await;
+    let target = item(&service).await;
+    attach(&service, target, "abc").await;
+    // A link to itself makes the lookup fail, where a missing file would only be absent.
+    let blob = dir.path().join("attachments").join(ABC_SHA256);
+    fs::remove_file(&blob).unwrap();
+    std::os::unix::fs::symlink(&blob, &blob).unwrap();
+
+    service.sweep_attachments().await.unwrap();
+}
+
 /// Puts a file of each name in the attachments directory.
 fn plant(dir: &TempDir, names: &[&str]) {
     for name in names {

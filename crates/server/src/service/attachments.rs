@@ -170,7 +170,8 @@ impl Service {
     }
 
     /// Removes what an interrupted run left behind: pending files no attachment refers to, and
-    /// temporary files. Every other file stays, since another database may own it.
+    /// temporary files. Every other file stays, since another database may own it. Warns of files
+    /// this database does not know, and of those its attachments name that are not there.
     pub async fn sweep_attachments(&self) -> ServiceResult<()> {
         let _guard = self.blobs.lock().await;
         self.release_pending().await?;
@@ -192,6 +193,22 @@ impl Service {
                 "the attachments directory holds files this database does not know; \
                  is it the right database? They were left alone"
             );
+        }
+        let named: Vec<String> = sqlx::query_scalar("SELECT DISTINCT sha256 FROM attachments")
+            .fetch_all(&self.pool)
+            .await?;
+        let named = named
+            .iter()
+            .filter_map(|sha256| Sha256Digest::parse(sha256).ok())
+            .collect();
+        match self.blobs.missing(named).await {
+            Ok(missing) if missing.is_empty() => {}
+            Ok(missing) => tracing::warn!(
+                files = missing.len(),
+                "files of attachments are missing from the attachments directory; \
+                 is it the right one?"
+            ),
+            Err(error) => tracing::warn!(%error, "failed to look for the files of attachments"),
         }
         for path in temporaries {
             if let Err(error) = self.blobs.remove_path(path.clone()).await {
