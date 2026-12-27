@@ -23,23 +23,51 @@ impl Credential {
     }
 }
 
-const FIND_SESSION: &str = "SELECT 1 FROM sessions \
+const FIND_SESSION: &str = "SELECT expires_at FROM sessions \
     WHERE token_hash = ? AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
 
-/// Adds a session, deleting the expired ones, and returns its token.
-pub(super) async fn insert_session(conn: &mut SqliteConnection) -> ServiceResult<String> {
+/// The expiry time of a session that is still valid.
+pub(super) async fn session_expires_at(
+    conn: &mut SqliteConnection,
+    token: &str,
+) -> ServiceResult<Option<String>> {
+    sqlx::query_scalar(FIND_SESSION)
+        .bind(digest(token))
+        .fetch_optional(conn)
+        .await
+        .map_err(Into::into)
+}
+
+async fn add_session(
+    conn: &mut SqliteConnection,
+    expires_at: Option<&str>,
+) -> ServiceResult<String> {
     let token = new_token()?;
-    sqlx::query("DELETE FROM sessions WHERE expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')")
-        .execute(&mut *conn)
-        .await?;
     sqlx::query(
         "INSERT INTO sessions (token_hash, expires_at) \
-         VALUES (?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+30 days'))",
+         VALUES (?, coalesce(?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+30 days')))",
     )
     .bind(digest(&token))
+    .bind(expires_at)
     .execute(conn)
     .await?;
     Ok(token)
+}
+
+/// Adds a session, deleting the expired ones, and returns its token.
+pub(super) async fn insert_session(conn: &mut SqliteConnection) -> ServiceResult<String> {
+    sqlx::query("DELETE FROM sessions WHERE expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')")
+        .execute(&mut *conn)
+        .await?;
+    add_session(conn, None).await
+}
+
+/// Adds a session that ends at `expires_at`, and returns its token.
+pub(super) async fn insert_session_until(
+    conn: &mut SqliteConnection,
+    expires_at: &str,
+) -> ServiceResult<String> {
+    add_session(conn, Some(expires_at)).await
 }
 
 impl Service {

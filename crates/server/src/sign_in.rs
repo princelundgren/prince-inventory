@@ -4,8 +4,9 @@
 
 mod changes;
 
+use std::collections::HashMap;
 use std::io;
-use std::sync::Arc;
+use std::sync::{Arc, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use thiserror::Error;
@@ -38,10 +39,14 @@ pub enum SignInError {
     CodeRequired,
     #[error("the code is wrong or was used already")]
     WrongCode,
+    #[error("the code is wrong or was used already")]
+    WrongFirstCode,
     #[error(
         "too many wrong codes; sign in with a recovery code, or reset the password on the server"
     )]
     CodesLocked,
+    #[error("no new secret is waiting for a code; start again")]
+    CodesNotStarted,
     #[error(transparent)]
     Service(#[from] ServiceError),
 }
@@ -72,6 +77,8 @@ pub struct SignIn {
     setup_token_digest: Option<Arc<str>>,
     turn: Arc<Mutex<()>>,
     places: Arc<Semaphore>,
+    /// New secrets of the authenticator app, by the digest of the session that asked.
+    pending: Arc<std::sync::Mutex<HashMap<String, changes::PendingSecret>>>,
 }
 
 impl SignIn {
@@ -82,7 +89,13 @@ impl SignIn {
             setup_token_digest: setup_token.map(|token| digest(&token).into()),
             turn: Arc::default(),
             places: Arc::new(Semaphore::new(PLACES_IN_LINE)),
+            pending: Arc::default(),
         }
+    }
+
+    fn pending(&self) -> MutexGuard<'_, HashMap<String, changes::PendingSecret>> {
+        // Nothing can panic while the map is half changed.
+        self.pending.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The token of a new session.
@@ -156,6 +169,10 @@ impl SignIn {
                 Err(SignInError::WrongSetupToken) => tracing::warn!("wrong setup token"),
                 Err(SignInError::WrongCode) => {
                     tracing::warn!("wrong code, after the right password");
+                }
+                // The request had no password, so this is no sign that somebody knows it.
+                Err(SignInError::WrongFirstCode) => {
+                    tracing::warn!("wrong first code for a new secret");
                 }
                 Err(SignInError::CodesLocked) => {
                     tracing::warn!("codes are locked, and the password is known: reset it");

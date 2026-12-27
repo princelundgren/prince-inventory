@@ -1,15 +1,18 @@
 //! Codes from an authenticator app, and the recovery codes that stand in for them. Both are
 //! checked and used up in the transaction of what they are asked for.
 
+use prince_inventory_core::{CodeSecret, CodesState, CodesTurnedOn, RecoveryCodes};
 use sqlx::sqlite::SqliteConnection;
 use sqlx::{Row, Sqlite, Transaction};
-use totp_rs::{Builder, Totp};
+use totp_rs::{Builder, Secret, Totp};
 
-use super::{Credential, Service, ServiceResult};
+use super::sessions::{insert_session_until, session_expires_at};
+use super::{Credential, Service, ServiceError, ServiceResult};
 use crate::token::digest;
 
 /// After this many wrong codes from the app in a row, it takes none.
 const MAX_WRONG_CODES: i64 = 10;
+const RECOVERY_CODES: usize = 10;
 
 /// Why a sign-in, or a change to how to sign in, was turned down.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,6 +75,155 @@ impl Service {
         }
         use_code(tx, code, Purpose::Change, now()?).await
     }
+
+    pub(crate) async fn codes_state(&self) -> ServiceResult<CodesState> {
+        let row = sqlx::query(
+            "SELECT EXISTS (SELECT 1 FROM codes) AS is_on, \
+             (SELECT COUNT(*) FROM recovery_codes) AS recovery_codes_left",
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(CodesState {
+            on: row.try_get("is_on")?,
+            recovery_codes_left: row.try_get("recovery_codes_left")?,
+        })
+    }
+
+    /// Uses up the code of a change that writes nothing else.
+    pub(crate) async fn spend_code(&self, session_token: &str, code: Option<&str>) -> Outcome<()> {
+        match self.begin_change(session_token, code).await? {
+            Ok(change) => {
+                change.commit().await?;
+                Ok(Ok(()))
+            }
+            Err(refusal) => Ok(Err(refusal)),
+        }
+    }
+
+    /// Turns codes on with `secret`, whose code of `step` is thereby used. Every session ends;
+    /// the answer comes with the token of a new one that ends when the old one would have.
+    pub(crate) async fn turn_codes_on(
+        &self,
+        session_token: &str,
+        secret: &[u8],
+        step: i64,
+    ) -> Outcome<(CodesTurnedOn, String)> {
+        let mut tx = self.begin_write().await?;
+        let Some(expires_at) = session_expires_at(&mut tx, session_token).await? else {
+            return Ok(Err(Refusal::Stale));
+        };
+        sqlx::query("DELETE FROM codes").execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO codes (id, secret, last_step) VALUES (1, ?, ?)")
+            .bind(secret)
+            .bind(step)
+            .execute(&mut *tx)
+            .await?;
+        let recovery_codes = new_recovery_codes(&mut tx).await?;
+        sqlx::query("DELETE FROM sessions")
+            .execute(&mut *tx)
+            .await?;
+        let token = insert_session_until(&mut tx, &expires_at).await?;
+        let api_keys = sqlx::query_scalar("SELECT name FROM api_keys ORDER BY name")
+            .fetch_all(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        tracing::info!("codes turned on");
+        let on = CodesTurnedOn {
+            recovery_codes,
+            api_keys,
+        };
+        Ok(Ok((on, token)))
+    }
+
+    /// Fails with a conflict while codes are off.
+    pub(crate) async fn replace_recovery_codes(
+        &self,
+        session_token: &str,
+        code: Option<&str>,
+    ) -> Outcome<RecoveryCodes> {
+        let mut change = match self.begin_change(session_token, code).await? {
+            Ok(change) => change,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        let on = sqlx::query("SELECT 1 FROM codes")
+            .fetch_optional(&mut *change.tx)
+            .await?;
+        if on.is_none() {
+            return Err(ServiceError::Conflict("codes are off".to_owned()));
+        }
+        let recovery_codes = new_recovery_codes(&mut change.tx).await?;
+        change.commit().await?;
+        tracing::info!("recovery codes replaced");
+        Ok(Ok(RecoveryCodes { recovery_codes }))
+    }
+
+    pub(crate) async fn turn_codes_off(
+        &self,
+        session_token: &str,
+        code: Option<&str>,
+    ) -> Outcome<()> {
+        let mut change = match self.begin_change(session_token, code).await? {
+            Ok(change) => change,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        let removed = sqlx::query("DELETE FROM codes")
+            .execute(&mut *change.tx)
+            .await?;
+        sqlx::query("DELETE FROM recovery_codes")
+            .execute(&mut *change.tx)
+            .await?;
+        change.commit().await?;
+        if removed.rows_affected() > 0 {
+            tracing::info!("codes turned off");
+        }
+        Ok(Ok(()))
+    }
+}
+
+/// A secret of 160 random bits, as RFC 4226 recommends.
+pub(crate) fn new_secret() -> ServiceResult<Vec<u8>> {
+    let mut secret = vec![0; 20];
+    getrandom::fill(&mut secret)?;
+    Ok(secret)
+}
+
+/// `secret` as an authenticator app takes it.
+pub(crate) fn code_secret(secret: Vec<u8>) -> ServiceResult<CodeSecret> {
+    let base32 = Secret::from(secret.as_slice()).to_base32();
+    let url = authenticator(secret)?.to_url();
+    let url = url.map_err(|error| sqlx::Error::Decode(error.to_string().into()))?;
+    Ok(CodeSecret {
+        secret: base32,
+        url,
+    })
+}
+
+/// The step whose code `code` is, if it is one of the app's for `secret` now.
+pub(crate) fn step_of(secret: &[u8], code: &str) -> ServiceResult<Option<i64>> {
+    let totp = authenticator(secret.to_vec())?;
+    let now = now()?;
+    let step = normalized(code).and_then(|code| totp.check(&code, now));
+    Ok(step.and_then(|step| i64::try_from(step).ok()))
+}
+
+/// Replaces every recovery code, returning the new ones as they are shown.
+async fn new_recovery_codes(conn: &mut SqliteConnection) -> ServiceResult<Vec<String>> {
+    sqlx::query("DELETE FROM recovery_codes")
+        .execute(&mut *conn)
+        .await?;
+    let mut codes = Vec::with_capacity(RECOVERY_CODES);
+    for _ in 0..RECOVERY_CODES {
+        let mut bytes = [0; 10];
+        getrandom::fill(&mut bytes)?;
+        let code = Secret::from(bytes.as_slice()).to_base32();
+        sqlx::query("INSERT INTO recovery_codes (code_hash) VALUES (?)")
+            .bind(digest(&code))
+            .execute(&mut *conn)
+            .await?;
+        let groups = [&code[..4], &code[4..8], &code[8..12], &code[12..]];
+        codes.push(groups.join("-"));
+    }
+    Ok(codes)
 }
 
 /// Seconds since 1970.
@@ -83,7 +235,11 @@ pub(super) fn now() -> ServiceResult<u64> {
 /// RFC 6238 as every authenticator app has it, which is the library's default: SHA-1, 6 digits,
 /// 30 seconds, and one step either way.
 fn authenticator(secret: Vec<u8>) -> ServiceResult<Totp> {
-    let totp = Builder::new().with_secret(secret).build();
+    let totp = Builder::new()
+        .with_secret(secret)
+        .with_account_name("admin")
+        .with_issuer(Some("PrinceInventory"))
+        .build();
     Ok(totp.map_err(|error| sqlx::Error::Decode(error.to_string().into()))?)
 }
 
@@ -561,5 +717,109 @@ mod tests {
 
         assert!(taken.is_err());
         assert_eq!(give(&pool, RECOVERY, Purpose::SignIn, THEN).await, Ok(()));
+    }
+
+    #[tokio::test]
+    async fn an_ended_session_turns_codes_neither_on_nor_off() {
+        let Fixture {
+            service,
+            pool,
+            dir: _dir,
+        } = codes_on().await;
+        let session = service.start_session().await.unwrap();
+        service.end_session(&session).await.unwrap();
+
+        let on = service.turn_codes_on(&session, &[7; 20], 1).await.unwrap();
+        let off = service.turn_codes_off(&session, Some(RECOVERY)).await;
+        let new = service
+            .replace_recovery_codes(&session, Some(RECOVERY))
+            .await;
+
+        assert_eq!(on.unwrap_err(), Refusal::Stale);
+        assert_eq!(off.unwrap(), Err(Refusal::Stale));
+        assert_eq!(new.unwrap().unwrap_err(), Refusal::Stale);
+        let secret: Vec<u8> = sqlx::query_scalar("SELECT secret FROM codes")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(secret, SECRET);
+        assert_eq!(give(&pool, RECOVERY, Purpose::SignIn, THEN).await, Ok(()));
+    }
+
+    #[tokio::test]
+    async fn recovery_codes_are_stored_as_digests_only() {
+        let Fixture {
+            service,
+            pool,
+            dir: _dir,
+        } = fixture().await;
+        let session = service.start_session().await.unwrap();
+
+        let (on, _session) = service
+            .turn_codes_on(&session, &[7; 20], 1)
+            .await
+            .unwrap()
+            .unwrap();
+
+        let mut stored: Vec<String> = sqlx::query_scalar("SELECT code_hash FROM recovery_codes")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        let shown = on.recovery_codes.iter();
+        let mut expected: Vec<String> = shown.map(|code| digest(&code.replace('-', ""))).collect();
+        stored.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(stored, expected);
+    }
+
+    #[tokio::test]
+    async fn a_new_secret_starts_the_count_again() {
+        let Fixture {
+            service,
+            pool,
+            dir: _dir,
+        } = codes_on().await;
+        for _ in 0..MAX_WRONG_CODES {
+            let outcome = give(&pool, &wrong(THEN), Purpose::SignIn, THEN).await;
+            assert_eq!(outcome, Err(Refusal::WrongCode));
+        }
+        let session = service.start_session().await.unwrap();
+
+        let on = service.turn_codes_on(&session, SECRET, 1).await.unwrap();
+
+        assert!(on.is_ok());
+        assert_eq!(wrong_in_a_row(&pool).await, 0);
+    }
+
+    #[tokio::test]
+    async fn turning_codes_on_keeps_the_sessions_expiry() {
+        let Fixture {
+            service,
+            pool,
+            dir: _dir,
+        } = fixture().await;
+        let session = service.start_session().await.unwrap();
+        let expected: String = sqlx::query_scalar(
+            "UPDATE sessions SET expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+1 day') \
+             WHERE token_hash = ? RETURNING expires_at",
+        )
+        .bind(digest(&session))
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+        let (_, replacement) = service
+            .turn_codes_on(&session, SECRET, 1)
+            .await
+            .unwrap()
+            .unwrap();
+
+        let actual: String =
+            sqlx::query_scalar("SELECT expires_at FROM sessions WHERE token_hash = ?")
+                .bind(digest(&replacement))
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(actual, expected);
     }
 }

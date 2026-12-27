@@ -208,6 +208,30 @@ async fn codes_are_logged_as_events_without_the_codes() {
         created.push(request.send().await.unwrap().status());
     }
     assert_eq!(created, [StatusCode::CREATED, StatusCode::CONFLICT]);
+    let change = async |path: &str, body: serde_json::Value| {
+        let request = Client::new().post(format!("{}/{path}", server.base));
+        let request = request.header(header::COOKIE, &cookie).json(&body);
+        request.send().await.unwrap()
+    };
+    let with = |code: &str| json!({"password": PASSWORD, "code": code});
+    let replaced = change("auth/codes/recovery", with(typed[2])).await;
+    let replaced: serde_json::Value = replaced.json().await.unwrap();
+    let new_code = replaced["recovery_codes"][0].as_str().unwrap();
+    let off = change("auth/codes/off", with(new_code)).await;
+    assert_eq!(off.status(), StatusCode::NO_CONTENT);
+    let off_again = change("auth/codes/off", json!({"password": PASSWORD})).await;
+    assert_eq!(off_again.status(), StatusCode::NO_CONTENT);
+    let started = change("auth/codes/start", json!({"password": PASSWORD})).await;
+    let started: serde_json::Value = started.json().await.unwrap();
+    let base32 = started["secret"].as_str().unwrap();
+    let secret = totp_rs::Secret::try_from_base32(base32).unwrap();
+    let first_wrong = wrong_code(secret.as_bytes());
+    let first = app_code(secret.as_bytes(), 0);
+    let refused = change("auth/codes", json!({"code": first_wrong})).await;
+    assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+    let on = change("auth/codes", json!({"code": first})).await;
+    let on: serde_json::Value = on.json().await.unwrap();
+    let shown = on["recovery_codes"][0].as_str().unwrap();
 
     let log = server.stop();
     let count = |event: &str| log.iter().filter(|line| line.contains(event)).count();
@@ -215,7 +239,11 @@ async fn codes_are_logged_as_events_without_the_codes() {
         ("wrong code, after the right password", 1),
         ("codes locked after too many wrong codes", 1),
         ("codes are locked, and the password is known", 1),
-        ("recovery code used", 2),
+        ("recovery code used", 4),
+        ("recovery codes replaced", 1),
+        ("codes turned off", 1),
+        ("wrong first code for a new secret", 1),
+        ("codes turned on", 1),
     ] {
         assert_eq!(count(event), times, "{event}: {log:#?}");
     }
@@ -225,7 +253,16 @@ async fn codes_are_logged_as_events_without_the_codes() {
         .filter_map(|line| line.split_once(' '))
         .map(|(_, said)| said)
         .collect();
-    let secrets = [PASSWORD, &wrong, &right];
+    let secrets = [
+        PASSWORD,
+        &wrong,
+        &right,
+        &first_wrong,
+        &first,
+        base32,
+        new_code,
+        shown,
+    ];
     for secret in secrets
         .into_iter()
         .chain(typed)

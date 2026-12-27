@@ -13,7 +13,7 @@ use super::problem::{ApiError, Problems};
 use crate::service::Service;
 use crate::sign_in::SignIn;
 
-/// The lifetime the service gives a session.
+/// The longest a session lasts. One that replaces another ends earlier, on the server.
 const SESSION_DAYS: i64 = 30;
 /// The cookie is for the API, not for the pages of the web app.
 const COOKIE_PATH: &str = "/api";
@@ -97,7 +97,7 @@ pub(super) async fn log_out(
 
 /// `Secure` only for a page served over HTTPS, since a browser drops it otherwise. The
 /// cross-site check has already matched the `Origin` to this server.
-fn session_cookie(token: String, headers: &HeaderMap) -> Cookie<'static> {
+pub(super) fn session_cookie(token: String, headers: &HeaderMap) -> Cookie<'static> {
     let origin = headers.get(header::ORIGIN);
     let over_https = origin.is_some_and(|origin| origin.as_bytes().starts_with(b"https://"));
     Cookie::build((SESSION_COOKIE, token))

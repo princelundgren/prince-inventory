@@ -188,8 +188,9 @@ impl From<SignInError> for ApiError {
             E::AlreadySetUp => (StatusCode::CONFLICT, "already_set_up"),
             E::SessionEnded => return Self::unauthenticated(),
             E::CodeRequired => (StatusCode::UNAUTHORIZED, "code_required"),
-            E::WrongCode => (StatusCode::UNAUTHORIZED, "wrong_code"),
+            E::WrongCode | E::WrongFirstCode => (StatusCode::UNAUTHORIZED, "wrong_code"),
             E::CodesLocked => (StatusCode::UNAUTHORIZED, "codes_locked"),
+            E::CodesNotStarted => (StatusCode::CONFLICT, "codes_not_started"),
             E::Service(error) => return error.into(),
         };
         Self::new(status, code, error.to_string())

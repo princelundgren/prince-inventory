@@ -29,7 +29,7 @@ use thiserror::Error;
 use crate::blob::BlobStore;
 
 pub use admin::reset_password;
-pub(crate) use codes::{Outcome, Refusal};
+pub(crate) use codes::{Outcome, Refusal, code_secret, new_secret, step_of};
 pub(crate) use details::{ItemDetails, LocationDetails};
 pub use export::Export;
 pub use restore::IncomingArchive;
