@@ -152,6 +152,68 @@ async fn a_restored_inventory_is_the_exported_one() {
     assert_eq!(next.id.0, 3);
 }
 
+/// The archive is one that version 0.1.0 made. It stays as it is when the format changes.
+#[tokio::test]
+async fn a_backup_of_the_first_release_can_be_restored() {
+    let (service, _dir) = service().await;
+
+    restore(&service, include_bytes!("archives/v0.1.0.tar.gz"))
+        .await
+        .unwrap();
+
+    let item = service.get_item(ItemId(2)).await.unwrap();
+    assert_eq!(item.name, "Åsa's drill");
+    assert_eq!(item.description, "Two batteries");
+    assert_eq!(item.quantity.get(), 2);
+    assert_eq!(
+        serde_json::to_value(&item.extra).unwrap(),
+        json!({
+            "f_text": "GSR", "f_integer": 18, "f_float": 1.5, "f_boolean": true,
+            "f_date": "2026-01-31", "f_url": "https://example.com/drill",
+            "f_choice": ["red", "blue"], "f_size": "large",
+        })
+    );
+    assert!(!item.archived);
+    let old_saw = service.get_item(ItemId(3)).await.unwrap();
+    assert!(old_saw.archived);
+    let shelf = service
+        .get_location(item.location_id.unwrap())
+        .await
+        .unwrap();
+    assert_eq!(shelf.name, "Shelf");
+    let garage = service
+        .get_location(shelf.parent_id.unwrap())
+        .await
+        .unwrap();
+    assert_eq!(garage.name, "Garage");
+    assert_eq!(
+        serde_json::to_value(&garage.extra).unwrap(),
+        json!({"floor": 0})
+    );
+    let tags = service.item_tags(item.id).await.unwrap();
+    assert_eq!(
+        tags.iter().map(|tag| &tag.name).collect::<Vec<_>>(),
+        ["tools"]
+    );
+    let manuals = service
+        .list_attachments(AttachmentTarget::Item(item.id), PageRequest::default())
+        .await
+        .unwrap();
+    let file = service.read_attachment(manuals.items[0].id).await.unwrap();
+    assert_eq!(file, b"manual");
+    let shelf = AttachmentTarget::Location(shelf.id);
+    let plans = service
+        .list_attachments(shelf, PageRequest::default())
+        .await
+        .unwrap();
+    assert_eq!(plans.items[0].filename.as_str(), "plan.txt");
+    let plan = service.read_attachment(plans.items[0].id).await.unwrap();
+    assert_eq!(plan, b"plan");
+    // The item with ID 4 was deleted before the export.
+    let next = service.create_item(&ItemDraft::new("next")).await.unwrap();
+    assert_eq!(next.id, ItemId(5));
+}
+
 #[tokio::test]
 async fn an_empty_archive_keeps_the_last_ids_from_being_given_out() {
     let (original, _original_dir) = service().await;
