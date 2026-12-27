@@ -191,7 +191,9 @@ impl From<SignInError> for ApiError {
             E::WrongCode | E::WrongFirstCode => (StatusCode::UNAUTHORIZED, "wrong_code"),
             E::CodesLocked => (StatusCode::UNAUTHORIZED, "codes_locked"),
             E::CodesNotStarted => (StatusCode::CONFLICT, "codes_not_started"),
-            E::NoPasskeysHere => (StatusCode::CONFLICT, "passkeys_unavailable"),
+            E::NoPasskeysHere | E::NoPasskeyForHost => {
+                (StatusCode::CONFLICT, "passkeys_unavailable")
+            }
             E::PasskeyNotStarted => (StatusCode::CONFLICT, "passkey_not_started"),
             E::PasskeyRefused => (StatusCode::UNAUTHORIZED, "passkey_refused"),
             E::Service(error) => return error.into(),

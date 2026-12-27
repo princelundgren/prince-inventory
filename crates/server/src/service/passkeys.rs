@@ -3,7 +3,7 @@
 use prince_inventory_core::{Passkey, PasskeyId, validate_name};
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
-use webauthn_rs::prelude::{Passkey as Credential, Uuid};
+use webauthn_rs::prelude::{AuthenticationResult, Passkey as Credential, Uuid};
 
 use super::sessions::{insert_session, insert_session_until, session_expires_at};
 use super::{Credential as Caller, Entity, Outcome, Refusal, Service, ServiceError, ServiceResult};
@@ -30,6 +30,69 @@ impl Service {
             .collect::<Result<_, _>>()?)
     }
 
+    /// Whether any passkey was made at `host`.
+    pub(crate) async fn has_credentials(&self, host: &str) -> ServiceResult<bool> {
+        let has: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM passkeys WHERE host = ?)")
+            .bind(host)
+            .fetch_one(&self.pool)
+            .await?;
+        Ok(has)
+    }
+
+    /// The passkeys made at `host`, as `webauthn-rs` takes them.
+    pub(crate) async fn credentials(&self, host: &str) -> ServiceResult<Vec<Credential>> {
+        let mut conn = self.pool.acquire().await?;
+        credentials_of(&mut conn, host).await
+    }
+
+    /// Starts the session of a sign-in with a passkey, in one transaction: the passkey is still
+    /// stored and its counter has not been passed. Unlocks codes. `None` if refused.
+    pub(crate) async fn start_session_with_passkey(
+        &self,
+        result: &AuthenticationResult,
+    ) -> ServiceResult<Option<String>> {
+        let mut tx = self.begin_write().await?;
+        let stored = sqlx::query(
+            "SELECT id, name, credential, counter FROM passkeys WHERE credential_id = ?",
+        )
+        .bind(result.cred_id().as_slice())
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(stored) = stored else {
+            return Ok(None);
+        };
+        let (last, next) = (stored.try_get::<i64, _>("counter")?, result.counter());
+        // A device without a counter always says 0.
+        let (id, name): (i64, String) = (stored.try_get("id")?, stored.try_get("name")?);
+        if (last > 0 || next > 0) && i64::from(next) <= last {
+            tracing::warn!(
+                id,
+                ?name,
+                "passkey refused: its counter did not rise, so it may be copied"
+            );
+            return Ok(None);
+        }
+        let credential: String = stored.try_get("credential")?;
+        let mut credential: Credential = serde_json::from_str(&credential).map_err(decode_error)?;
+        credential.update_credential(result);
+        sqlx::query(
+            "UPDATE passkeys SET credential = ?, counter = ?, \
+             last_used_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
+        )
+        .bind(serde_json::to_string(&credential).map_err(decode_error)?)
+        .bind(next)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("UPDATE codes SET wrong_in_a_row = 0")
+            .execute(&mut *tx)
+            .await?;
+        let token = insert_session(&mut tx).await?;
+        tx.commit().await?;
+        tracing::info!(id, ?name, "signed in with a passkey");
+        Ok(Some(token))
+    }
+
     /// Checks that a passkey named `name` could be added for `host`, and uses up the code.
     pub(crate) async fn begin_passkey(
         &self,
@@ -51,7 +114,7 @@ impl Service {
         .fetch_one(&mut *change.tx)
         .await?;
         let user_id = Uuid::from_slice(&user_id).map_err(decode_error)?;
-        let present = credentials(&mut change.tx, host).await?;
+        let present = credentials_of(&mut change.tx, host).await?;
         change.commit().await?;
         Ok(Ok(Enrollment { user_id, present }))
     }
@@ -146,7 +209,7 @@ async fn require_room(conn: &mut SqliteConnection, name: &str) -> ServiceResult<
 }
 
 /// The passkeys made at `host`, as `webauthn-rs` takes them.
-async fn credentials(conn: &mut SqliteConnection, host: &str) -> ServiceResult<Vec<Credential>> {
+async fn credentials_of(conn: &mut SqliteConnection, host: &str) -> ServiceResult<Vec<Credential>> {
     let stored: Vec<String> = sqlx::query_scalar("SELECT credential FROM passkeys WHERE host = ?")
         .bind(host)
         .fetch_all(conn)
@@ -173,8 +236,66 @@ fn passkey_from_row(row: &SqliteRow) -> Result<Passkey, sqlx::Error> {
 
 #[cfg(test)]
 mod tests {
+    use url::Url;
+    use webauthn_authenticator_rs::WebauthnAuthenticator as _;
+    use webauthn_authenticator_rs::softpasskey::SoftPasskey;
+    use webauthn_rs::WebauthnBuilder;
+
     use super::*;
     use crate::db;
+
+    const PASSWORD: &str = "correct horse battery";
+
+    // The test device always counts, but synced passkeys say 0 each time.
+    #[tokio::test]
+    async fn a_passkey_without_a_counter_signs_in_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let url = format!("sqlite://{}", dir.path().join("inventory.db").display());
+        let pool = db::connect_sqlite(&url).await.unwrap();
+        db::migrate(&pool).await.unwrap();
+        let service = Service::open(pool.clone(), dir.path()).unwrap();
+        service.set_first_password(PASSWORD).await.unwrap();
+        let session = service.start_session().await.unwrap();
+        let (passkey, id) = new_passkey();
+        let added = service.add_passkey(&session, "phone", "localhost", &passkey);
+        added.await.unwrap().unwrap();
+        let signed = |counter: u32| -> AuthenticationResult {
+            serde_json::from_value(serde_json::json!({
+                "cred_id": id,
+                "needs_update": false,
+                "user_verified": true,
+                "backup_state": false,
+                "backup_eligible": false,
+                "counter": counter,
+                "extensions": {},
+            }))
+            .unwrap()
+        };
+
+        for counter in [0, 0, 7] {
+            let started = service.start_session_with_passkey(&signed(counter)).await;
+            assert!(started.unwrap().is_some(), "{counter}");
+        }
+        for counter in [7, 6, 0] {
+            let started = service.start_session_with_passkey(&signed(counter)).await;
+            assert!(started.unwrap().is_none(), "{counter}");
+        }
+    }
+
+    /// A passkey and its ID in base64, as the browser has it.
+    fn new_passkey() -> (Credential, serde_json::Value) {
+        let origin = Url::parse("http://localhost").unwrap();
+        let webauthn = WebauthnBuilder::new("localhost", &origin).unwrap();
+        let webauthn = webauthn.build().unwrap();
+        let (options, state) = webauthn
+            .start_passkey_registration(Uuid::new_v4(), "admin", "admin", None)
+            .unwrap();
+        let made = SoftPasskey::new(true).do_registration(origin, options);
+        let made = made.unwrap();
+        let passkey = webauthn.finish_passkey_registration(&made, &state);
+        let id = serde_json::to_value(&made).unwrap()["id"].clone();
+        (passkey.unwrap(), id)
+    }
 
     // Over HTTP the gate refuses an ended session first; this is one that ends after it.
     #[tokio::test]

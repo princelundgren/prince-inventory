@@ -117,8 +117,6 @@ One admin signs in browsers, with a passkey or with a password and, once turned 
 
 ### Codes and passkeys
 
-> Passkeys are not implemented yet: they follow in #148. This also applies to what the data model, the rest of Authentication and the web app section say about passkeys.
-
 A code from an authenticator app is a second step after the password. A passkey replaces both: the device has it, and unlocks it with a fingerprint, a face or a PIN. A fake site can trick someone out of a password and a code, but a passkey works only at the address it was made for. While codes are off, the password alone still signs in, also when there are passkeys, so the settings page advises turning codes on too.
 
 **Libraries**: [`webauthn-rs`](https://github.com/kanidm/webauthn-rs) checks passkeys and always asks the device to verify its user. It is MPL-2.0, which asks for its source to stay available, not for this project's license to change. [`totp-rs`](https://github.com/constantoine/totp-rs) checks codes. Neither needs a C library. The browser's own functions read and write the JSON of a passkey, so the web app needs no library. Leaving both to an identity provider was the alternative (#12), but a household would have to run one.
@@ -455,8 +453,6 @@ The top bar leads to the settings, the item list to a new item and to the page o
 - **Editing** replaces the definition, so the later of two edits wins, as with `pinv`, but the field keeps the place it has when the form is saved. Key and entity type cannot be changed. A change that stored values do not fit is refused with the server's message. A field the form would change by itself cannot be edited here, such as one whose default is a whole number outside ±(2^53 − 1) or that has a choice of more than one line.
 
 **API keys**: A key is created with a name, a scope, the password and, while codes are on, a code, and shown once, in a dialog that closes only by its button; leaving the page while it is open asks first. The Clipboard API works only in a secure context, `https` or `localhost`, so elsewhere the key is selected for copying by hand.
-
-> Passkeys are not implemented yet, see [Codes and passkeys](#codes-and-passkeys).
 
 **Codes and passkeys**: The page shows what is on and advises codes while they are off. Turning codes on shows the secret as a QR code and as text, and asks for the first code. The recovery codes appear in a dialog that closes only by its button, as a new API key does. The sign-in page asks for the code after the password, in a field that phones fill in (`one-time-code`) and that takes a recovery code too. It offers a passkey first when `GET auth/session` says there is one, and starts only on a click. The browser's functions for passkeys exist since Safari 18.4, Chrome 129 and Firefox 119. Where the browser or the address has none, the settings page says why.
 

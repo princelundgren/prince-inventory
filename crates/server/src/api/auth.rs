@@ -26,6 +26,7 @@ const COOKIE_PATH: &str = "/api";
 )]
 pub(super) async fn session(
     State(service): State<Service>,
+    Extension(sign_in): Extension<SignIn>,
     headers: HeaderMap,
 ) -> Result<axum::Json<SessionState>, ApiError> {
     let state = if !service.has_password().await? {
@@ -35,7 +36,14 @@ pub(super) async fn session(
     } else {
         SignInState::SignedOut
     };
-    Ok(axum::Json(SessionState { state }))
+    let host = headers
+        .get(header::HOST)
+        .and_then(|host| host.to_str().ok());
+    let passkeys = match host {
+        Some(host) if state != SignInState::SetupRequired => sign_in.offers_passkeys(host).await?,
+        _ => false,
+    };
+    Ok(axum::Json(SessionState { state, passkeys }))
 }
 
 /// Set the first password with the token the server printed, and sign in
@@ -99,7 +107,12 @@ pub(super) async fn log_out(
 /// cross-site check has already matched the `Origin` to this server.
 pub(super) fn session_cookie(token: String, headers: &HeaderMap) -> Cookie<'static> {
     let origin = headers.get(header::ORIGIN);
-    let over_https = origin.is_some_and(|origin| origin.as_bytes().starts_with(b"https://"));
+    let over_https = origin.is_some_and(|origin| {
+        origin
+            .as_bytes()
+            .get(..8)
+            .is_some_and(|scheme| scheme.eq_ignore_ascii_case(b"https://"))
+    });
     Cookie::build((SESSION_COOKIE, token))
         .path(COOKIE_PATH)
         .http_only(true)

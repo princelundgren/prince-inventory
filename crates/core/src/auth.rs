@@ -106,6 +106,8 @@ pub enum SignInState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionState {
     pub state: SignInState,
+    /// Whether one can sign in with a passkey at the `Host` asked.
+    pub passkeys: bool,
 }
 
 /// What a change to how to sign in takes: the admin password again and, while codes are on, a
@@ -258,6 +260,47 @@ pub struct NewPasskey {
 impl fmt::Debug for NewPasskey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("NewPasskey")
+            .field("credential", &"[REDACTED]")
+            .finish()
+    }
+}
+
+/// The challenge the browser signs with a passkey, and its options.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PasskeySignInOptions {
+    /// Names this challenge in the answer, for one use within 5 minutes.
+    pub id: String,
+    /// For `PublicKeyCredential.parseRequestOptionsFromJSON`.
+    #[cfg_attr(feature = "openapi", schema(value_type = Object))]
+    pub options: Map<String, Value>,
+}
+
+impl fmt::Debug for PasskeySignInOptions {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PasskeySignInOptions")
+            .field("id", &"[REDACTED]")
+            .field("options", &"[REDACTED]")
+            .finish()
+    }
+}
+
+/// What signing in with a passkey takes. Read from JSON, an unknown member is refused.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PasskeySignIn {
+    /// The `id` of the challenge.
+    pub id: String,
+    /// The `toJSON()` of the credential.
+    #[cfg_attr(feature = "openapi", schema(value_type = Object))]
+    pub credential: Map<String, Value>,
+}
+
+impl fmt::Debug for PasskeySignIn {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PasskeySignIn")
+            .field("id", &"[REDACTED]")
             .field("credential", &"[REDACTED]")
             .finish()
     }
@@ -428,6 +471,25 @@ mod tests {
                 options: map.clone(),
             },
             NewPasskey { credential: map },
+        );
+
+        assert!(!printed.contains(&secret), "{printed}");
+    }
+
+    #[test]
+    fn debug_output_omits_the_secrets_of_passkey_sign_in() {
+        let secret = "hunter2".to_owned();
+        let map = Map::from_iter([("k".to_owned(), Value::from(secret.clone()))]);
+        let printed = format!(
+            "{:?}{:?}",
+            PasskeySignInOptions {
+                id: secret.clone(),
+                options: map.clone(),
+            },
+            PasskeySignIn {
+                id: secret.clone(),
+                credential: map,
+            },
         );
 
         assert!(!printed.contains(&secret), "{printed}");

@@ -511,6 +511,65 @@
         }
       }
     },
+    "/api/v1/auth/login/passkey": {
+      "post": {
+        "summary": "Sign in with a passkey",
+        "operationId": "finish_sign_in",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeySignIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Signed in, with a session cookie"
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/login/passkey/start": {
+      "post": {
+        "summary": "Start signing in with a passkey at the address the page is on",
+        "operationId": "start_sign_in",
+        "responses": {
+          "200": {
+            "description": "What the browser signs, which waits 5 minutes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeySignInOptions"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/logout": {
       "post": {
         "summary": "Sign out: end the session and clear its cookie",
@@ -4105,6 +4164,43 @@
         },
         "additionalProperties": false
       },
+      "PasskeySignIn": {
+        "type": "object",
+        "description": "What signing in with a passkey takes. Read from JSON, an unknown member is refused.",
+        "required": [
+          "id",
+          "credential"
+        ],
+        "properties": {
+          "credential": {
+            "type": "object",
+            "description": "The `toJSON()` of the credential."
+          },
+          "id": {
+            "type": "string",
+            "description": "The `id` of the challenge."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PasskeySignInOptions": {
+        "type": "object",
+        "description": "The challenge the browser signs with a passkey, and its options.",
+        "required": [
+          "id",
+          "options"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Names this challenge in the answer, for one use within 5 minutes."
+          },
+          "options": {
+            "type": "object",
+            "description": "For `PublicKeyCredential.parseRequestOptionsFromJSON`."
+          }
+        }
+      },
       "PresetRequest": {
         "type": "object",
         "description": "Which preset to apply. Read from JSON, an unknown member is refused.",
@@ -4200,9 +4296,14 @@
         "type": "object",
         "description": "The answer to reading the session.",
         "required": [
-          "state"
+          "state",
+          "passkeys"
         ],
         "properties": {
+          "passkeys": {
+            "type": "boolean",
+            "description": "Whether one can sign in with a passkey at the `Host` asked."
+          },
           "state": {
             "$ref": "#/components/schemas/SignInState"
           }

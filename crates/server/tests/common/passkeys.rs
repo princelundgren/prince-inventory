@@ -10,7 +10,7 @@ use tempfile::TempDir;
 use url::Url;
 use webauthn_authenticator_rs::WebauthnAuthenticator as _;
 use webauthn_authenticator_rs::softpasskey::SoftPasskey;
-use webauthn_rs::prelude::CreationChallengeResponse;
+use webauthn_rs::prelude::{CreationChallengeResponse, RequestChallengeResponse};
 
 use crate::common::{PASSWORD, serve_with};
 
@@ -94,6 +94,41 @@ impl Device {
         let made = self.0.do_registration(origin, options).unwrap();
         serde_json::to_value(made).unwrap()
     }
+
+    /// The `credential` the browser signs `options` with at `site`.
+    pub fn sign(&mut self, site: &Site, options: &Value) -> Value {
+        let options: RequestChallengeResponse =
+            serde_json::from_value(json!({ "publicKey": options })).unwrap();
+        let origin = Url::parse(&site.origin).unwrap();
+        let signed = self.0.do_authentication(origin, options).unwrap();
+        serde_json::to_value(signed).unwrap()
+    }
+}
+
+pub async fn start_sign_in(base: &str, site: &Site) -> Response {
+    let request = post(base, "auth/login/passkey/start", site, "");
+    request.send().await.unwrap()
+}
+
+/// The `id` and `options` of a new challenge to sign in.
+pub async fn challenge(base: &str, site: &Site) -> (String, Value) {
+    let response = start_sign_in(base, site).await;
+    assert_eq!(response.status(), 200);
+    let answer: Value = response.json().await.unwrap();
+    let id = answer["id"].as_str().unwrap().to_owned();
+    (id, answer["options"].clone())
+}
+
+pub async fn finish_sign_in(base: &str, site: &Site, id: &str, credential: &Value) -> Response {
+    let body = json!({ "id": id, "credential": credential });
+    send(post(base, "auth/login/passkey", site, ""), &body).await
+}
+
+/// A whole sign-in with the passkey of `device`.
+pub async fn sign_in(base: &str, site: &Site, device: &mut Device) -> Response {
+    let (id, options) = challenge(base, site).await;
+    let signed = device.sign(site, &options);
+    finish_sign_in(base, site, &id, &signed).await
 }
 
 /// Starts adding a passkey named `name`.

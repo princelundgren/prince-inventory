@@ -1,10 +1,14 @@
-//! Passkeys, which only the admin's session manages.
+//! Passkeys: signing in with one, which anyone may try, and managing them, which only the admin's
+//! session may.
 
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::{Extension, Json};
 use axum_extra::extract::cookie::CookieJar;
-use prince_inventory_core::{NewPasskey, Passkey, PasskeyId, PasskeyOptions, PasskeyRequest};
+use prince_inventory_core::{
+    NewPasskey, Passkey, PasskeyId, PasskeyOptions, PasskeyRequest, PasskeySignIn,
+    PasskeySignInOptions,
+};
 
 use super::auth::session_cookie;
 use super::extract::{PathParam, SecretBody};
@@ -14,9 +18,48 @@ use super::{Created, created};
 use crate::service::Service;
 use crate::sign_in::SignIn;
 
-/// The `Origin` of the page that asks, which says where the browser is.
-pub(super) fn origin_of(headers: &HeaderMap) -> Option<&str> {
+/// The `Origin` of the page that asks, which says where the browser is. The cross-site check has
+/// refused a request with more than one.
+fn origin_of(headers: &HeaderMap) -> Option<&str> {
     headers.get(header::ORIGIN)?.to_str().ok()
+}
+
+/// Start signing in with a passkey at the address the page is on
+#[utoipa::path(
+    post,
+    path = "/auth/login/passkey/start",
+    responses((status = 200, description = "What the browser signs, which waits 5 minutes",
+        body = PasskeySignInOptions), Problems)
+)]
+pub(super) async fn start_sign_in(
+    Extension(sign_in): Extension<SignIn>,
+    headers: HeaderMap,
+) -> Result<Json<PasskeySignInOptions>, ApiError> {
+    Ok(Json(
+        sign_in.start_passkey_sign_in(origin_of(&headers)).await?,
+    ))
+}
+
+/// Sign in with a passkey
+#[utoipa::path(
+    post,
+    path = "/auth/login/passkey",
+    request_body = PasskeySignIn,
+    responses((status = 204, description = "Signed in, with a session cookie"), Problems)
+)]
+pub(super) async fn finish_sign_in(
+    Extension(sign_in): Extension<SignIn>,
+    headers: HeaderMap,
+    jar: CookieJar,
+    SecretBody(request): SecretBody<PasskeySignIn>,
+) -> Result<(StatusCode, CookieJar), ApiError> {
+    let token = sign_in
+        .log_in_with_passkey(origin_of(&headers), request)
+        .await?;
+    Ok((
+        StatusCode::NO_CONTENT,
+        jar.add(session_cookie(token, &headers)),
+    ))
 }
 
 /// List passkeys by name
@@ -63,10 +106,13 @@ pub(super) async fn start_passkey(
 )]
 pub(super) async fn add_passkey(
     Extension(sign_in): Extension<SignIn>,
+    headers: HeaderMap,
     jar: CookieJar,
     SecretBody(request): SecretBody<NewPasskey>,
 ) -> Result<Created<Passkey>, ApiError> {
-    let added = sign_in.add_passkey(session_of(&jar)?, request).await?;
+    let added = sign_in
+        .add_passkey(session_of(&jar)?, origin_of(&headers), request)
+        .await?;
     let path = format!("/api/v1/auth/passkeys/{}", added.id.0);
     Ok(created(path, added))
 }

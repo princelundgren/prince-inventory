@@ -46,6 +46,8 @@ fn openapi_prints_every_route_and_creates_no_files() {
         "get /api/v1/auth/session",
         "post /api/v1/auth/setup",
         "post /api/v1/auth/login",
+        "post /api/v1/auth/login/passkey/start",
+        "post /api/v1/auth/login/passkey",
         "post /api/v1/auth/logout",
         "get /api/v1/api-keys",
         "post /api/v1/api-keys",

@@ -44,13 +44,16 @@ pub enum SignInError {
     #[error("the code is wrong or was used already")]
     WrongFirstCode,
     #[error(
-        "too many wrong codes; sign in with a recovery code, or reset the password on the server"
+        "too many wrong codes; sign in with a passkey or a recovery code, or reset the password on \
+         the server"
     )]
     CodesLocked,
     #[error("no new secret is waiting for a code; start again")]
     CodesNotStarted,
     #[error("passkeys work only at localhost and at an https public URL")]
     NoPasskeysHere,
+    #[error("no passkey was made at this address")]
+    NoPasskeyForHost,
     #[error("no passkey is waiting to be added; start again")]
     PasskeyNotStarted,
     #[error("the passkey was refused")]
