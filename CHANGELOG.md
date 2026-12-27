@@ -1,0 +1,29 @@
+# Changelog
+
+What changes for those who use Prince Inventory. Versions before 0.3.0 are on the [releases page](https://github.com/princelundgren/prince-inventory/releases).
+
+## v0.3.0
+
+The database and the backup format are the same as in 0.2.0.
+
+### Breaking changes
+
+- **The list of items** starts with the newest, in the web app, `pinv`, the API and for AI apps. It started with the oldest. Search results keep their order.
+- **The starter fields "Hardware"** have only architecture, memory and connectivity. Manufacturer, model, serial number and product page are in the new "Product", with a field for the manual. Fields you already have stay as they are. If you added "Hardware" before, "Product" is refused, since some of its fields exist: add a field `manual_url` of the type URL instead.
+- **An import from Homebox** makes the fields it needs by itself. In `pinv`, `--create-fields` is gone and `--no-create-fields` turns it off; in the API, `create_fields=false` does.
+
+### New
+
+- `pinv` says where an item is by the names of its locations.
+- The web app shows where the location of each listed item is, and marks archived items.
+- Addresses in descriptions are links in the web app.
+- The server logs sign-ins, wrong passwords, and API keys that are created or revoked.
+- The README says how to back up a running server, and what a server on the internet needs.
+
+### Fixed
+
+- Creating an API key fails when the database cannot save it. Before, you got a key that did not work.
+- Uploading a file again repairs a damaged copy on the server.
+- The server warns at startup when files of attachments are missing, and says so when a newer version has changed its database.
+- The web app marks the field whose value the server refused, and returns to the same place in the list when you go back.
+- `pinv` says why it could not connect to the server.
