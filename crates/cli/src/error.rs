@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::io::Write as _;
 
 use prince_inventory_client::ClientError;
@@ -143,6 +144,18 @@ impl CliError {
     }
 }
 
+/// The error's message, then what caused it, which `reqwest` leaves out of its own.
+fn with_causes(error: &ClientError) -> String {
+    let mut text = error.to_string();
+    // The message already includes the source `ClientError` has, so this starts below it.
+    let mut cause = error.source().and_then(Error::source);
+    while let Some(error) = cause {
+        text.push_str(&format!(": {error}"));
+        cause = error.source();
+    }
+    text
+}
+
 fn exit_for_status(status: u16) -> u8 {
     match status {
         401 | 403 => EXIT_AUTH_OR_NETWORK,
@@ -155,7 +168,7 @@ impl From<ClientError> for CliError {
     fn from(error: ClientError) -> Self {
         match error {
             ClientError::InvalidBaseUrl(_) => Self::validation(error.to_string()),
-            ClientError::Http(_) | ClientError::Stalled => Self::network(error.to_string()),
+            ClientError::Http(_) | ClientError::Stalled => Self::network(with_causes(&error)),
             ClientError::InvalidJson(_)
             | ClientError::TooLarge { .. }
             | ClientError::UnexpectedType { .. }

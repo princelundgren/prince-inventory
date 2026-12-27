@@ -99,3 +99,41 @@ async fn the_config_file_supplies_the_url_and_token_file() {
     assert_eq!(without_key.status.code(), Some(2));
     assert_eq!(with_key.status.code(), Some(0));
 }
+
+#[tokio::test]
+async fn a_connection_failure_says_why() {
+    // A port that was free a moment ago, so nothing listens on it.
+    let closed = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    let refused = std::net::TcpStream::connect(closed)
+        .unwrap_err()
+        .to_string();
+    let (base, _service, _dir) = serve().await;
+    let without_tls = root(&base).replace("http://", "https://");
+
+    for (url, cause) in [
+        (format!("http://{closed}"), refused.as_str()),
+        ("http://inventory.invalid".to_owned(), "dns error: "),
+        (without_tls, "corrupt message"),
+    ] {
+        let mut text = Pinv::new(&url).command(&["status"]);
+        let mut json = Pinv::new(&url).command(&["status", "--json"]);
+        for command in [&mut text, &mut json] {
+            // A proxy would answer for the name that does not resolve.
+            command.env("NO_PROXY", "*");
+        }
+        let text = text.output().await.unwrap();
+        let json = json.output().await.unwrap();
+        let said = String::from_utf8(text.stderr).unwrap();
+        let error: serde_json::Value = serde_json::from_slice(&json.stderr).unwrap();
+
+        assert_eq!((text.status.code(), json.status.code()), (Some(4), Some(4)));
+        assert!(said.contains(cause), "{url}: {said}");
+        assert!(!said.contains(common::TEST_KEY), "{said}");
+        assert_eq!(said.matches("/api/v1/health").count(), 1, "{said}");
+        assert_eq!(error["code"], "network");
+        assert!(error["detail"].as_str().unwrap().contains(cause), "{error}");
+    }
+}

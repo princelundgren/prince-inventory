@@ -3,9 +3,9 @@ use std::fmt;
 use clap::{Args, Subcommand, ValueEnum};
 use prince_inventory_client::{ClientError, InventoryClient};
 use prince_inventory_core::{
-    ArchivedFilter, EntityType, FieldFilter, Item, ItemDraft, ItemFilter, ItemId, ItemPatch,
-    LocationFilter, LocationId, Quantity, QuantityAdjustment, Tag, TagId, check_extra_size,
-    validate_description, validate_name,
+    ArchivedFilter, AttachmentTarget, EntityType, FieldFilter, Item, ItemDraft, ItemFilter, ItemId,
+    ItemPatch, LocationFilter, LocationId, MAX_PAGE_LIMIT, Page, PageRequest, Quantity,
+    QuantityAdjustment, Tag, TagId, check_extra_size, validate_description, validate_name,
 };
 use serde::Serialize;
 use serde_json::json;
@@ -13,7 +13,8 @@ use serde_json::json;
 use crate::context::{Context, PlannedWrite};
 use crate::error::CliError;
 use crate::extra;
-use crate::output::{description_lines, escape_line, timestamp_lines};
+use crate::locations::LocationPaths;
+use crate::output::{Format, description_lines, escape_line, timestamp_lines};
 use crate::paging::{PageArgs, listing};
 use crate::tags::find_tags;
 
@@ -26,7 +27,7 @@ pub enum ItemCommand {
         #[command(flatten)]
         page: PageArgs,
     },
-    /// Show one item with its tags
+    /// Show one item with its tags, and in text output the names of its files
     Get { id: i64 },
     /// Search the items, best match first
     Search {
@@ -194,7 +195,7 @@ pub async fn run(context: &Context, command: ItemCommand) -> Result<(), CliError
             let page = page.request()?;
             let filter = filter.look_up(&context.client).await?;
             let items = context.client.list_items(&filter, page).await?;
-            context.answer(&items, &listing(&items, line))
+            answer_list(context, &items).await
         }
         ItemCommand::Get { id } => get(context, ItemId(id)).await,
         ItemCommand::Search {
@@ -205,7 +206,7 @@ pub async fn run(context: &Context, command: ItemCommand) -> Result<(), CliError
             let page = page.request()?;
             let filter = filter.look_up(&context.client).await?;
             let items = context.client.search_items(&query, &filter, page).await?;
-            context.answer(&items, &listing(&items, line))
+            answer_list(context, &items).await
         }
         ItemCommand::Add(args) => add(context, args).await,
         ItemCommand::Edit(args) => edit(context, args).await,
@@ -320,7 +321,7 @@ async fn move_to(
         return context.print_plan(&[write]);
     }
     let item = context.client.patch_item(id, &patch).await?;
-    let shown = context.answer(&item, &placed(&item));
+    let shown = answer_placed(context, &item).await;
     shown.map_err(|error| error.after(id.0, vec![write]))
 }
 
@@ -334,7 +335,7 @@ async fn adjust(context: &Context, id: ItemId, delta: i64) -> Result<(), CliErro
         return context.print_plan(&[write]);
     }
     let item = context.client.adjust_quantity(id, delta).await?;
-    let shown = context.answer(&item, &placed(&item));
+    let shown = answer_placed(context, &item).await;
     shown.map_err(|error| error.after(id.0, vec![write]))
 }
 
@@ -400,7 +401,7 @@ async fn finish(
         done.push(change.planned(id.0));
     }
     let shown = match tagged(&context.client, id, written).await {
-        Ok(tagged) => print_tagged(context, &tagged),
+        Ok(tagged) => print_tagged(context, &tagged, &[]).await,
         Err(error) => Err(error.into()),
     };
     shown.map_err(|error| error.after(id.0, done))
@@ -416,7 +417,28 @@ struct Tagged {
 
 async fn get(context: &Context, id: ItemId) -> Result<(), CliError> {
     let tagged = tagged(&context.client, id, None).await?;
-    print_tagged(context, &tagged)
+    let files = match context.format {
+        Format::Text => file_names(&context.client, id).await?,
+        Format::Json => Vec::new(),
+    };
+    print_tagged(context, &tagged, &files).await
+}
+
+/// The names of the item's files, escaped, and after a page of them how many more there are.
+async fn file_names(client: &InventoryClient, id: ItemId) -> Result<Vec<String>, CliError> {
+    let target = AttachmentTarget::Item(id);
+    let page = PageRequest::new(Some(MAX_PAGE_LIMIT), None)?;
+    let files = client.list_attachments(target, page).await?;
+    let mut names: Vec<String> = files
+        .items
+        .iter()
+        .map(|file| escape_line(file.filename.as_str()))
+        .collect();
+    let more = files.total - i64::try_from(names.len()).unwrap_or(i64::MAX);
+    if more > 0 {
+        names.push(format!("and {more} more"));
+    }
+    Ok(names)
 }
 
 /// The item with its tags, reading the item unless it is already `known`.
@@ -433,11 +455,31 @@ async fn tagged(
     Ok(Tagged { item, tags })
 }
 
-fn print_tagged(context: &Context, tagged: &Tagged) -> Result<(), CliError> {
-    context.answer(tagged, &details(&tagged.item, &tagged.tags))
+async fn print_tagged(
+    context: &Context,
+    tagged: &Tagged,
+    files: &[String],
+) -> Result<(), CliError> {
+    let paths = LocationPaths::read(context, tagged.item.location_id.is_some()).await;
+    context.answer(tagged, &details(&tagged.item, &tagged.tags, files, &paths))
 }
 
-/// The item on one line, for lists.
+async fn answer_list(context: &Context, items: &Page<Item>) -> Result<(), CliError> {
+    let placed = items.items.iter().any(|item| item.location_id.is_some());
+    let paths = LocationPaths::read(context, placed).await;
+    let text = listing(items, |item| match item.location_id {
+        Some(location) => format!("{} in {}", line(item), paths.named(location)),
+        None => line(item),
+    });
+    context.answer(items, &text)
+}
+
+async fn answer_placed(context: &Context, item: &Item) -> Result<(), CliError> {
+    let paths = LocationPaths::read(context, item.location_id.is_some()).await;
+    context.answer(item, &placed(item, &paths))
+}
+
+/// The item on one line, without its location.
 fn line(item: &Item) -> String {
     let archived = if item.archived { ", archived" } else { "" };
     format!(
@@ -449,22 +491,26 @@ fn line(item: &Item) -> String {
 }
 
 /// The item on one line, and its location on a second if it has one.
-fn placed(item: &Item) -> String {
+fn placed(item: &Item, paths: &LocationPaths) -> String {
     let mut text = line(item);
     if let Some(location) = item.location_id {
-        text.push_str(&format!("\nlocation: #{}", location.0));
+        text.push_str(&format!("\nlocation: {}", paths.named(location)));
     }
     text
 }
 
-/// The item with everything stored about it and these tags, the description last.
-fn details(item: &Item, tags: &[Tag]) -> String {
-    let mut text = placed(item);
+/// The item with everything stored about it, these tags and these file names, the description
+/// last.
+fn details(item: &Item, tags: &[Tag], files: &[String], paths: &LocationPaths) -> String {
+    let mut text = placed(item, paths);
     text.push_str(&timestamp_lines(&item.created_at, &item.updated_at));
     text.push_str(&extra::lines(&item.extra));
     if !tags.is_empty() {
         let names: Vec<String> = tags.iter().map(|tag| escape_line(&tag.name)).collect();
         text.push_str(&format!("\ntags: {}", names.join(", ")));
+    }
+    if !files.is_empty() {
+        text.push_str(&format!("\nfiles: {}", files.join(", ")));
     }
     text.push_str(&description_lines(&item.description));
     text

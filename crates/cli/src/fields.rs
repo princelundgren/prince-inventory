@@ -93,7 +93,7 @@ pub struct FieldOptions {
     #[arg(long, value_name = "VALUE", allow_negative_numbers = true)]
     default_value: Vec<String>,
 
-    /// Where the field stands among the others, smallest first
+    /// Where the field stands among the others, smallest first; `add` without it puts it last
     #[arg(long, allow_negative_numbers = true)]
     sort_order: Option<i64>,
 }
@@ -204,14 +204,24 @@ async fn add(context: &Context, args: AddArgs) -> Result<(), CliError> {
     let entity = EntityType::from(args.entity);
     let key = FieldKey::parse(&args.key)?;
     let mut draft = FieldDraft::new(args.name, args.field_type);
+    let is_placed = args.options.sort_order.is_some();
     args.options.apply(&mut draft)?;
     draft.validate()?;
+    if !is_placed {
+        draft.sort_order = after_last(&context.client.list_fields(entity).await?);
+    }
     if context.dry_run {
         let write = PlannedWrite::new("POST", field_path(entity, &key)).with_body(&draft);
         return context.print_plan(&[write]);
     }
     let field = context.client.create_field(entity, &key, &draft).await?;
     context.answer(&field, &line(&field))
+}
+
+/// The `sort_order` that puts a new field after `fields`.
+fn after_last(fields: &[FieldDefinition]) -> i64 {
+    let last = fields.iter().map(|definition| definition.field.sort_order);
+    last.fold(-1, i64::max).saturating_add(1)
 }
 
 async fn edit(context: &Context, args: EditArgs) -> Result<(), CliError> {

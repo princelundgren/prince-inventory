@@ -25,7 +25,7 @@ The URL comes from `--url`, `PINV_URL` or the config file, else it is `http://12
 
 ## Reading
 
-Add `--json` to get what the API answered. Items, locations and attachments are named by ID, tags by name.
+Add `--json` to get what the API answered. Items, locations and attachments are named by ID, tags by name. Text output also says where an item is by name, as in `Shed / Shelf (#2)`, and `item get` lists its files; with `--json`, look `location_id` up in `location tree` and list files with `attach list`.
 
 ```sh
 pinv item search 'drill' --json
