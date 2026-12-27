@@ -5,6 +5,7 @@ accepted = [
     "BSD-3-Clause",
     "CDLA-Permissive-2.0",
     "ISC",
+    "MPL-2.0",
     "Unicode-3.0",
     "Unicode-DFS-2016",
     "Zlib",
@@ -21,7 +22,15 @@ ignore-build-dependencies = true
 ignore-dev-dependencies = true
 private = { ignore = true }
 
-# cargo-about does not recognize the license files of the next four crates, and overlooks one in each of the rest.
+# cargo-about does not recognize the license files of the next five crates, and overlooks one in each of the rest.
+[md5.clarify]
+license = "MIT"
+
+[[md5.clarify.files]]
+path = "LICENSE.md"
+license = "MIT"
+checksum = "2096783a9b939ae2a3a4789d9696740cec1a72ac04ccf8a7972d436fd0e7b240"
+
 [aws-lc-rs.clarify]
 license = "ISC AND Apache-2.0"
 

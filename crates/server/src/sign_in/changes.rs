@@ -128,13 +128,17 @@ impl SignIn {
 }
 
 /// A change's refusal: what is gone is the session.
-fn changed(refusal: Refusal) -> SignInError {
+pub(super) fn changed(refusal: Refusal) -> SignInError {
     SignInError::refused(refusal, SignInError::SessionEnded)
 }
 
 /// Fails unless the session is still valid and `password` is the admin's. To be run in a turn:
 /// the session is asked for first, so that an ended one learns nothing about the password.
-async fn verify(service: &Service, session: &str, password: &str) -> Result<(), SignInError> {
+pub(super) async fn verify(
+    service: &Service,
+    session: &str,
+    password: &str,
+) -> Result<(), SignInError> {
     if !service.session_is_valid(session).await? {
         return Err(SignInError::SessionEnded);
     }
@@ -158,7 +162,7 @@ mod tests {
         let service = Service::open(pool, dir.path()).unwrap();
         service.set_first_password(PASSWORD).await.unwrap();
         let session = service.start_session().await.unwrap();
-        let sign_in = SignIn::new(service.clone(), None);
+        let sign_in = SignIn::new(service.clone(), None, Default::default());
         let confirmation = Confirmation {
             password: PASSWORD.to_owned(),
             code: None,

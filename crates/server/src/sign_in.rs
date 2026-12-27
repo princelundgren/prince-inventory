@@ -3,6 +3,7 @@
 //! waiting.
 
 mod changes;
+mod passkeys;
 
 use std::collections::HashMap;
 use std::io;
@@ -12,6 +13,7 @@ use std::time::Duration;
 use thiserror::Error;
 use tokio::sync::{Mutex, Semaphore};
 
+use crate::PublicUrl;
 use crate::service::{Refusal, Service, ServiceError};
 use crate::token::{digest, new_token};
 
@@ -47,6 +49,12 @@ pub enum SignInError {
     CodesLocked,
     #[error("no new secret is waiting for a code; start again")]
     CodesNotStarted,
+    #[error("passkeys work only at localhost and at an https public URL")]
+    NoPasskeysHere,
+    #[error("no passkey is waiting to be added; start again")]
+    PasskeyNotStarted,
+    #[error("the passkey was refused")]
+    PasskeyRefused,
     #[error(transparent)]
     Service(#[from] ServiceError),
 }
@@ -79,17 +87,27 @@ pub struct SignIn {
     places: Arc<Semaphore>,
     /// New secrets of the authenticator app, by the digest of the session that asked.
     pending: Arc<std::sync::Mutex<HashMap<String, changes::PendingSecret>>>,
+    /// The URLs whose hosts passkeys can work at.
+    public_urls: Arc<[PublicUrl]>,
+    challenges: Arc<std::sync::Mutex<passkeys::Challenges>>,
 }
 
 impl SignIn {
-    /// Without a `setup_token`, setup is refused.
-    pub fn new(service: Service, setup_token: Option<String>) -> Self {
+    /// Without a `setup_token`, setup is refused. Passkeys work at `localhost` and at the
+    /// `https` URLs of `public_urls`.
+    pub fn new(
+        service: Service,
+        setup_token: Option<String>,
+        public_urls: Arc<[PublicUrl]>,
+    ) -> Self {
         Self {
             service,
             setup_token_digest: setup_token.map(|token| digest(&token).into()),
             turn: Arc::default(),
             places: Arc::new(Semaphore::new(PLACES_IN_LINE)),
             pending: Arc::default(),
+            public_urls,
+            challenges: Arc::default(),
         }
     }
 
@@ -189,6 +207,7 @@ impl SignIn {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
     use std::time::Duration;
 
     use sqlx::SqlitePool;
@@ -203,7 +222,11 @@ mod tests {
     async fn a_guess_waits_5_seconds_for_its_turn() {
         let dir = tempfile::tempdir().unwrap();
         let pool = SqlitePool::connect_lazy("sqlite::memory:").unwrap();
-        let sign_in = SignIn::new(Service::open(pool, dir.path()).unwrap(), None);
+        let sign_in = SignIn::new(
+            Service::open(pool, dir.path()).unwrap(),
+            None,
+            Arc::default(),
+        );
         let _held = sign_in.turn.lock().await;
         let started = Instant::now();
 
@@ -225,7 +248,7 @@ mod tests {
         let service = Service::open(pool, dir.path()).unwrap();
         let password = "correct horse battery";
         service.set_first_password(password).await.unwrap();
-        let sign_in = SignIn::new(service, None);
+        let sign_in = SignIn::new(service, None, Arc::default());
         for taken in 1..=3 {
             let guessing = sign_in.clone();
             let guess = async move { guessing.log_in("incorrect horse".to_owned(), None).await };

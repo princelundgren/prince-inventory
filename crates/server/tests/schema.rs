@@ -56,6 +56,7 @@ async fn migrations_run_twice_and_create_the_tables() {
             "item_tags",
             "items",
             "locations",
+            "passkeys",
             "pending_blobs",
             "recovery_codes",
             "sessions",

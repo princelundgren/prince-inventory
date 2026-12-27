@@ -21,13 +21,17 @@ const TOKEN: &str = "the setup token";
 async fn set_up() -> (SignIn, Service, TempDir) {
     let (service, dir) = service().await;
     service.set_first_password(PASSWORD).await.unwrap();
-    (SignIn::new(service.clone(), None), service, dir)
+    (
+        SignIn::new(service.clone(), None, Default::default()),
+        service,
+        dir,
+    )
 }
 
 /// A sign-in on a database with no password, whose setup token is [`TOKEN`].
 async fn first_run() -> (SignIn, Service, TempDir) {
     let (service, dir) = service().await;
-    let sign_in = SignIn::new(service.clone(), Some(TOKEN.to_owned()));
+    let sign_in = SignIn::new(service.clone(), Some(TOKEN.to_owned()), Default::default());
     (sign_in, service, dir)
 }
 
@@ -113,7 +117,7 @@ async fn of_two_setups_at_once_one_loses() {
 #[tokio::test]
 async fn without_a_setup_token_setup_is_refused() {
     let (service, _dir) = service().await;
-    let sign_in = SignIn::new(service, None);
+    let sign_in = SignIn::new(service, None, Default::default());
 
     let refused = sign_in.set_up(String::new(), PASSWORD.to_owned()).await;
 

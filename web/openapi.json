@@ -537,6 +537,172 @@
         ]
       }
     },
+    "/api/v1/auth/passkeys": {
+      "get": {
+        "summary": "List passkeys by name",
+        "operationId": "list_passkeys",
+        "responses": {
+          "200": {
+            "description": "Every passkey",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Passkey"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Add the passkey the browser made",
+        "operationId": "add_passkey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPasskey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The passkey",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The path that removes the passkey"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Passkey"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/passkeys/start": {
+      "post": {
+        "summary": "Start adding a passkey at the address the page is on",
+        "operationId": "start_passkey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "What the browser makes the passkey from, which waits 5 minutes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyOptions"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/passkeys/{id}": {
+      "delete": {
+        "summary": "Remove a passkey",
+        "operationId": "remove_passkey",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The passkey",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The passkey no longer works, every earlier session has ended and this browser has a new session cookie"
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/auth/session": {
       "get": {
         "summary": "Whether the caller is signed in, or the server still needs its password",
@@ -2994,6 +3160,7 @@
         "description": "The answer to turning codes on; the recovery codes are in this answer only.",
         "required": [
           "recovery_codes",
+          "passkeys",
           "api_keys"
         ],
         "properties": {
@@ -3003,6 +3170,13 @@
               "type": "string"
             },
             "description": "The names of the API keys that still work."
+          },
+          "passkeys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The names of the passkeys that still work."
           },
           "recovery_codes": {
             "type": "array",
@@ -3578,6 +3752,20 @@
           }
         }
       },
+      "NewPasskey": {
+        "type": "object",
+        "description": "The new passkey the browser made. Read from JSON, an unknown member is refused.",
+        "required": [
+          "credential"
+        ],
+        "properties": {
+          "credential": {
+            "type": "object",
+            "description": "The `toJSON()` of the credential."
+          }
+        },
+        "additionalProperties": false
+      },
       "Page_Attachment": {
         "type": "object",
         "description": "Part of a list, with how many records the whole list has.",
@@ -3843,6 +4031,79 @@
             "format": "int64"
           }
         }
+      },
+      "Passkey": {
+        "type": "object",
+        "description": "What is known about a passkey. The timestamps are UTC RFC 3339.",
+        "required": [
+          "id",
+          "name",
+          "host",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string",
+            "description": "The host name the passkey was made at, the only one it works at."
+          },
+          "id": {
+            "$ref": "#/components/schemas/PasskeyId"
+          },
+          "last_used_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null until it has signed in."
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "PasskeyId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "Identifies a passkey; never reused."
+      },
+      "PasskeyOptions": {
+        "type": "object",
+        "description": "The options the browser makes a new passkey from.",
+        "required": [
+          "options"
+        ],
+        "properties": {
+          "options": {
+            "type": "object",
+            "description": "For `PublicKeyCredential.parseCreationOptionsFromJSON`."
+          }
+        }
+      },
+      "PasskeyRequest": {
+        "type": "object",
+        "description": "What adding a passkey starts with: its name, the admin password again and, while codes are\non, a code from the authenticator app or a recovery code. Read from JSON, an unknown member is\nrefused.",
+        "required": [
+          "name",
+          "password"
+        ],
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "PresetRequest": {
         "type": "object",

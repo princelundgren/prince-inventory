@@ -63,7 +63,8 @@ struct Args {
     max_import_bytes: u64,
 
     /// A URL the server is reached by, so that it answers to that host name besides `localhost`
-    /// and IP addresses; repeat it, or separate several with commas.
+    /// and IP addresses; repeat it, or separate several with commas. Passkeys work at it only if it
+    /// is `https` and has the port that browsers use.
     #[arg(
         long = "public-url",
         env = "PRINCE_INVENTORY_PUBLIC_URL",
@@ -77,8 +78,8 @@ struct Args {
 enum Command {
     /// Print the OpenAPI description of the API and exit, without touching any file.
     Openapi,
-    /// Set a new admin password, read from the terminal or standard input, turn codes off and end
-    /// every session.
+    /// Set a new admin password, read from the terminal or standard input, turn codes off, remove
+    /// every passkey and end every session.
     ResetPassword,
 }
 
@@ -94,10 +95,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         None => {}
     }
 
-    // The warnings of rmcp quote what a client sent, line breaks included.
+    // The warnings of rmcp and the messages of webauthn-rs quote what a client sent.
     tracing_subscriber::fmt()
         .with_env_filter(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,rmcp=error")),
+            EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| EnvFilter::new("info,rmcp=error,webauthn_rs=off")),
         )
         .init();
 
@@ -181,7 +183,9 @@ async fn reset_password(database_url: &str) -> Result<(), Box<dyn std::error::Er
         .map_err(|error| error.to_string())?;
     pool.close().await;
 
-    println!("The password is reset, codes are off and every session has ended.");
+    println!(
+        "The password is reset, codes are off, passkeys are removed and every session has ended."
+    );
     if keys.is_empty() {
         println!("There are no API keys.");
     } else {

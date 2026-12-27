@@ -40,6 +40,7 @@ pub struct ServerOptions {
     /// The token that lets first-run setup choose the password; without one, setup is refused.
     pub setup_token: Option<String>,
     /// The URLs whose host names the server answers to, besides `localhost` and IP addresses.
+    /// Passkeys work at one only if it is `https` and has the port that browsers use.
     pub public_urls: Vec<PublicUrl>,
 }
 
@@ -57,7 +58,7 @@ impl Default for ServerOptions {
 /// The API, and with the `embed-web` feature the web app, served from `service`.
 pub fn build_router(service: Service, mut options: ServerOptions) -> Router {
     let public_urls: Arc<[PublicUrl]> = std::mem::take(&mut options.public_urls).into();
-    let router = api::router(service, options);
+    let router = api::router(service, options, public_urls.clone());
 
     #[cfg(feature = "embed-web")]
     let router = router.fallback(web::static_or_spa);
