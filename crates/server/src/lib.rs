@@ -79,5 +79,7 @@ pub fn build_router(service: Service, mut options: ServerOptions) -> Router {
             header::CONTENT_SECURITY_POLICY,
             HeaderValue::from_static(CONTENT_SECURITY_POLICY),
         ))
-        .layer(TraceLayer::new_for_http())
+        // The default logs every 5xx answer, so a stranger could fill the log with refusals; a 500
+        // is logged with its cause where it happens.
+        .layer(TraceLayer::new_for_http().on_failure(()))
 }

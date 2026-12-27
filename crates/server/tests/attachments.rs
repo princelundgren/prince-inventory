@@ -82,6 +82,20 @@ async fn stores_content_once_under_its_digest_until_the_last_reference_goes() {
 }
 
 #[tokio::test]
+async fn uploading_a_file_again_mends_a_damaged_copy() {
+    let (service, dir) = service().await;
+    let target = item(&service).await;
+    let first = attach(&service, target, "abc").await;
+    fs::write(dir.path().join("attachments").join(ABC_SHA256), "a").unwrap();
+
+    let second = attach(&service, target, "abc").await;
+
+    for id in [first, second] {
+        assert_eq!(service.read_attachment(id).await.unwrap(), b"abc");
+    }
+}
+
+#[tokio::test]
 async fn rejects_path_like_filenames_without_storing_anything() {
     let (service, dir) = service().await;
     let target = item(&service).await;
@@ -411,6 +425,20 @@ async fn a_file_that_cannot_be_unlinked_stays_pending() {
     service.sweep_attachments().await.unwrap();
     assert!(blobs(&dir).is_empty());
     assert!(pending(&pool).await.is_empty());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_file_that_cannot_be_looked_up_does_not_stop_the_sweep() {
+    let (service, dir) = service().await;
+    let target = item(&service).await;
+    attach(&service, target, "abc").await;
+    // A link to itself makes the lookup fail, where a missing file would only be absent.
+    let blob = dir.path().join("attachments").join(ABC_SHA256);
+    fs::remove_file(&blob).unwrap();
+    std::os::unix::fs::symlink(&blob, &blob).unwrap();
+
+    service.sweep_attachments().await.unwrap();
 }
 
 /// Puts a file of each name in the attachments directory.

@@ -200,6 +200,27 @@ async fn what_a_key_name_would_hide_is_written_out() {
     }
 }
 
+#[tokio::test]
+async fn a_database_from_a_newer_version_is_refused_in_a_sentence() {
+    let (_service, dir) = service().await;
+    sqlx::query(
+        "INSERT INTO _sqlx_migrations \
+         (version, description, success, checksum, execution_time) \
+         VALUES (9999, 'from the future', TRUE, x'00', 0)",
+    )
+    .execute(&pool(dir.path()).await)
+    .await
+    .unwrap();
+    let started = finish(server(dir.path()).spawn().unwrap());
+
+    for output in [started, reset(dir.path(), &format!("{NEW}\n"))] {
+        assert!(!output.status.success(), "{output:?}");
+        let said = String::from_utf8(output.stderr).unwrap();
+        assert!(said.contains("made by a newer version"), "{said}");
+        assert!(!said.contains("VersionMissing"), "{said}");
+    }
+}
+
 #[test]
 fn a_missing_database_is_refused() {
     let dir = tempfile::tempdir().unwrap();

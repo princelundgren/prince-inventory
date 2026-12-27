@@ -1,0 +1,255 @@
+//! What the real server writes to its log.
+
+mod common;
+
+use std::io::{BufRead, BufReader};
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
+
+use common::{http, service};
+use prince_inventory_core::{AttachmentTarget, ItemDraft};
+use reqwest::{Client, StatusCode, header};
+use serde_json::json;
+use tokio::task::JoinSet;
+
+const PASSWORD: &str = "correct horse battery";
+const WRONG: &str = "incorrect horse";
+const DEADLINE: Duration = Duration::from_secs(20);
+
+/// The binary on the database of [`service`], with `server-attachments` as its directory; killed
+/// when dropped.
+struct Server {
+    child: Child,
+    lines: mpsc::Receiver<String>,
+    /// The URL of the API.
+    base: String,
+    /// What it logged before it said it was listening.
+    startup: Vec<String>,
+}
+
+impl Server {
+    fn start(dir: &Path) -> Self {
+        let url = format!("sqlite://{}", dir.join("inventory.db").display());
+        let mut child = Command::new(env!("CARGO_BIN_EXE_prince-inventory"))
+            .args(["--bind", "127.0.0.1:0", "--database-url", &url])
+            .arg("--attachments-dir")
+            .arg(dir.join("server-attachments"))
+            .current_dir(dir)
+            .env_clear()
+            .env("NO_COLOR", "1")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let output = BufReader::new(child.stdout.take().unwrap());
+        let (said, lines) = mpsc::channel();
+        thread::spawn(move || {
+            for line in output.lines().map_while(Result::ok) {
+                let _ = said.send(line);
+            }
+        });
+        let mut server = Self {
+            child,
+            lines,
+            base: String::new(),
+            startup: Vec::new(),
+        };
+        loop {
+            let line = server
+                .lines
+                .recv_timeout(DEADLINE)
+                .expect("a listening server");
+            if let Some((_, address)) = line.split_once("local_addr=") {
+                server.base = format!("http://{address}/api/v1");
+                return server;
+            }
+            server.startup.push(line);
+        }
+    }
+
+    /// The token it prints while no password is set.
+    fn setup_token(&mut self) -> String {
+        let errors = self.child.stderr.take().unwrap();
+        let (said, says) = mpsc::channel();
+        thread::spawn(move || {
+            for line in BufReader::new(errors).lines().map_while(Result::ok) {
+                let _ = said.send(line);
+            }
+        });
+        let line = says.recv_timeout(DEADLINE).expect("the setup token");
+        line.split_whitespace().next_back().unwrap().to_owned()
+    }
+
+    /// Stops the server and returns what it has logged since it said it was listening.
+    fn stop(mut self) -> Vec<String> {
+        self.child.kill().unwrap();
+        self.child.wait().unwrap();
+        self.lines.iter().collect()
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+async fn log_in(base: &str, password: &str) -> StatusCode {
+    let body = json!({ "password": password });
+    let request = Client::new().post(format!("{base}/auth/login")).json(&body);
+    request.send().await.unwrap().status()
+}
+
+/// Sends more wrong passwords at once than can wait, and returns the answers.
+async fn flood(base: &str) -> Vec<StatusCode> {
+    let mut guesses = JoinSet::new();
+    for _ in 0..12 {
+        let base = base.to_owned();
+        guesses.spawn(async move { log_in(&base, WRONG).await });
+    }
+    guesses.join_all().await
+}
+
+#[tokio::test]
+async fn only_the_guesses_that_get_a_turn_are_logged() {
+    let (service, dir) = service().await;
+    service.set_first_password(PASSWORD).await.unwrap();
+    let server = Server::start(dir.path());
+
+    let answers = flood(&server.base).await;
+
+    let checked = answers.iter().filter(|s| **s == StatusCode::UNAUTHORIZED);
+    let checked = checked.count();
+    assert!(checked > 0, "{answers:?}");
+    assert!(answers.contains(&StatusCode::SERVICE_UNAVAILABLE));
+    let log = server.stop();
+    assert_eq!(log.len(), checked, "{log:#?}");
+    let warned = |line: &String| line.contains(" WARN ") && line.ends_with("wrong password");
+    assert!(log.iter().all(warned), "{log:#?}");
+    assert!(!log.join("\n").contains(WRONG));
+}
+
+#[tokio::test]
+async fn setup_and_sign_ins_are_logged_without_their_secrets() {
+    let (_service, dir) = service().await;
+    let mut server = Server::start(dir.path());
+    let token = server.setup_token();
+    let set_up = async |token: &str| {
+        let body = json!({ "token": token, "password": PASSWORD });
+        let url = format!("{}/auth/setup", server.base);
+        let request = Client::new().post(url).json(&body);
+        request.send().await.unwrap().status()
+    };
+
+    assert_eq!(set_up("not the token").await, StatusCode::UNAUTHORIZED);
+    assert_eq!(set_up(&token).await, StatusCode::NO_CONTENT);
+    assert_eq!(log_in(&server.base, PASSWORD).await, StatusCode::NO_CONTENT);
+
+    let log = server.stop().join("\n");
+    for event in [
+        "wrong setup token",
+        "the first password is set",
+        "signed in by first-run setup",
+        "signed in with the password",
+    ] {
+        assert!(log.contains(event), "{event}: {log}");
+    }
+    for secret in [PASSWORD, "not the token", &token] {
+        assert!(!log.contains(secret), "{log}");
+    }
+}
+
+#[tokio::test]
+async fn a_created_and_a_revoked_api_key_are_logged_on_one_line_each() {
+    let (service, dir) = service().await;
+    service.set_first_password(PASSWORD).await.unwrap();
+    let server = Server::start(dir.path());
+    let body = json!({ "password": PASSWORD });
+    let signed_in = Client::new()
+        .post(format!("{}/auth/login", server.base))
+        .json(&body)
+        .send()
+        .await
+        .unwrap();
+    let cookie = signed_in.headers()[header::SET_COOKIE].to_str().unwrap();
+    let cookie = cookie.split(';').next().unwrap().to_owned();
+    let keys = format!("{}/api-keys", server.base);
+    let draft = json!({ "name": "tablet\nforged line", "scope": "manage" });
+
+    let created = Client::new()
+        .post(&keys)
+        .header(header::COOKIE, &cookie)
+        .json(&draft)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let created: serde_json::Value = created.json().await.unwrap();
+    let revoked = Client::new()
+        .delete(format!("{keys}/{}", created["key"]["id"]))
+        .header(header::COOKIE, &cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(revoked.status(), StatusCode::NO_CONTENT);
+
+    let log = server.stop();
+    for event in ["API key created", "API key revoked"] {
+        let line = log.iter().find(|line| line.contains(event));
+        let line = line.unwrap_or_else(|| panic!("{event}: {log:#?}"));
+        assert!(line.contains(r#"name="tablet\nforged line""#), "{line}");
+        assert!(line.contains("scope=manage"), "{line}");
+    }
+    let log = log.join("\n");
+    assert!(!log.contains(created["token"].as_str().unwrap()), "{log}");
+    let (_, session) = cookie.split_once('=').unwrap();
+    assert!(!log.contains(session), "{log}");
+}
+
+#[tokio::test]
+async fn files_missing_at_startup_are_counted_in_a_warning() {
+    let (service, dir) = service().await;
+    let item = service.create_item(&ItemDraft::new("drill")).await.unwrap();
+    let target = AttachmentTarget::Item(item.id);
+    // The files are in the directory of `service`, not in the server's. Two share one.
+    for content in ["manual", "manual", "receipt"] {
+        service
+            .attach(target, "a.txt", "text/plain", content.into())
+            .await
+            .unwrap();
+    }
+
+    let server = Server::start(dir.path());
+
+    let said = server.startup.join("\n");
+    assert!(said.contains("WARN"), "{said}");
+    assert!(
+        said.contains("missing from the attachments directory"),
+        "{said}"
+    );
+    assert!(said.contains("files=2"), "{said}");
+}
+
+#[tokio::test]
+async fn a_failed_request_is_logged_with_its_cause() {
+    let (service, dir) = service().await;
+    let item = service.create_item(&ItemDraft::new("drill")).await.unwrap();
+    let target = AttachmentTarget::Item(item.id);
+    // Its file is in the directory of `service`, not in the server's.
+    let attachment = service
+        .attach(target, "a.txt", "text/plain", "manual".into())
+        .await
+        .unwrap();
+    let server = Server::start(dir.path());
+    let url = format!("{}/attachments/{}/content", server.base, attachment.id.0);
+
+    let answer = http().get(url).send().await.unwrap();
+
+    assert_eq!(answer.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    let log = server.stop().join("\n");
+    assert!(log.contains("request failed error=Os"), "{log}");
+}

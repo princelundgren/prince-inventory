@@ -32,7 +32,8 @@ impl Service {
     ) -> ServiceResult<Option<NewApiKey>> {
         let name = validate_name(&draft.name)?;
         let token = format!("{PREFIX}{}", new_token()?);
-        let row = sqlx::query(
+        // All rows are fetched, so that the statement ends and a failure to commit is seen.
+        let added = sqlx::query(
             "INSERT INTO api_keys (name, scope, token_hash) \
              SELECT ?1, ?2, ?3 WHERE ?4 IS NULL OR EXISTS (SELECT 1 FROM sessions \
              WHERE token_hash = ?4 AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) \
@@ -42,7 +43,7 @@ impl Service {
         .bind(draft.scope.as_str())
         .bind(digest(&token))
         .bind(session_token.map(digest))
-        .fetch_optional(&self.pool)
+        .fetch_all(&self.pool)
         .await
         .map_err(|error| match &error {
             sqlx::Error::Database(db) if db.is_unique_violation() => {
@@ -50,7 +51,16 @@ impl Service {
             }
             _ => error.into(),
         })?;
-        let key = row.as_ref().map(key_from_row).transpose()?;
+        let key = added.first().map(key_from_row).transpose()?;
+        if let Some(key) = &key {
+            // `?` keeps a line break in the name from starting a line of its own.
+            tracing::info!(
+                id = key.id.0,
+                name = ?key.name,
+                scope = %key.scope.as_str(),
+                "API key created"
+            );
+        }
         Ok(key.map(|key| NewApiKey { key, token }))
     }
 
@@ -64,13 +74,17 @@ impl Service {
 
     /// Deletes the key, so that its token stops working.
     pub async fn revoke_api_key(&self, id: ApiKeyId) -> ServiceResult<()> {
-        let deleted = sqlx::query("DELETE FROM api_keys WHERE id = ?")
+        // All rows are fetched, as for a new key.
+        let deleted = sqlx::query("DELETE FROM api_keys WHERE id = ? RETURNING name, scope")
             .bind(id.0)
-            .execute(&self.pool)
+            .fetch_all(&self.pool)
             .await?;
-        if deleted.rows_affected() == 0 {
+        let Some(key) = deleted.first() else {
             return Err(ServiceError::not_found(Entity::ApiKey, id.0));
-        }
+        };
+        let name: String = key.try_get("name")?;
+        let scope: String = key.try_get("scope")?;
+        tracing::info!(id = id.0, ?name, %scope, "API key revoked");
         Ok(())
     }
 
@@ -129,6 +143,31 @@ mod tests {
 
         assert!(created.unwrap().is_none());
         assert!(service.list_api_keys().await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_change_that_cannot_be_committed_is_an_error() {
+        let (service, pool, _dir) = service().await;
+        let draft = |name: &str| ApiKeyDraft {
+            name: name.to_owned(),
+            scope: Scope::Read,
+        };
+        let kept = service.create_api_key(&draft("kept")).await.unwrap().key;
+        // A deferred reference to nothing is refused by the commit, not by the statement.
+        for sql in [
+            "CREATE TABLE broken (id INTEGER REFERENCES items (id) DEFERRABLE INITIALLY DEFERRED)",
+            "CREATE TRIGGER on_insert AFTER INSERT ON api_keys BEGIN INSERT INTO broken VALUES (9); END",
+            "CREATE TRIGGER on_delete AFTER DELETE ON api_keys BEGIN INSERT INTO broken VALUES (9); END",
+        ] {
+            sqlx::query(sql).execute(&pool).await.unwrap();
+        }
+
+        let created = service.create_api_key(&draft("lost")).await;
+        let revoked = service.revoke_api_key(kept.id).await;
+
+        assert!(created.is_err());
+        assert!(revoked.is_err());
+        assert_eq!(service.list_api_keys().await.unwrap(), [kept]);
     }
 
     // The routes ask for the caller before this, so only here can the session end in between.
