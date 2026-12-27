@@ -1,5 +1,6 @@
-//! Signing in, first-run setup and changes to how to sign in. Passwords and setup tokens are
-//! checked one at a time, a wrong one holds its turn for a second, and only a few can be waiting.
+//! Signing in, first-run setup and changes to how to sign in. Passwords, codes and setup tokens
+//! are checked one at a time, a wrong one holds its turn for a second, and only a few can be
+//! waiting.
 
 mod changes;
 
@@ -10,7 +11,7 @@ use std::time::Duration;
 use thiserror::Error;
 use tokio::sync::{Mutex, Semaphore};
 
-use crate::service::{Service, ServiceError};
+use crate::service::{Refusal, Service, ServiceError};
 use crate::token::{digest, new_token};
 
 const TURN_TIMEOUT: Duration = Duration::from_secs(5);
@@ -33,6 +34,14 @@ pub enum SignInError {
     AlreadySetUp,
     #[error("the session has ended")]
     SessionEnded,
+    #[error("a code is needed, from the authenticator app or a recovery code")]
+    CodeRequired,
+    #[error("the code is wrong or was used already")]
+    WrongCode,
+    #[error(
+        "too many wrong codes; sign in with a recovery code, or reset the password on the server"
+    )]
+    CodesLocked,
     #[error(transparent)]
     Service(#[from] ServiceError),
 }
@@ -40,6 +49,19 @@ pub enum SignInError {
 /// A new token for [`SignIn::new`]: 32 random bytes in lowercase hex.
 pub fn new_setup_token() -> Result<String, getrandom::Error> {
     new_token()
+}
+
+impl SignInError {
+    /// The error for a refusal, where `stale` says what it means here that the caller's password
+    /// or session is gone.
+    fn refused(refusal: Refusal, stale: Self) -> Self {
+        match refusal {
+            Refusal::Stale => stale,
+            Refusal::CodeRequired => Self::CodeRequired,
+            Refusal::WrongCode => Self::WrongCode,
+            Refusal::CodesLocked => Self::CodesLocked,
+        }
+    }
 }
 
 /// Signs in, sets up the first password and makes changes to how to sign in. Clones share one turn
@@ -64,7 +86,11 @@ impl SignIn {
     }
 
     /// The token of a new session.
-    pub async fn log_in(&self, password: String) -> Result<String, SignInError> {
+    pub async fn log_in(
+        &self,
+        password: String,
+        code: Option<String>,
+    ) -> Result<String, SignInError> {
         if !self.service.has_password().await? {
             return Err(SignInError::SetupRequired);
         }
@@ -73,8 +99,9 @@ impl SignIn {
             let hash = service.verified_password_hash(&password).await?;
             let hash = hash.ok_or(SignInError::WrongPassword)?;
             // A reset since the check has ended every session, so it gets none.
-            let session = service.start_session_for(&hash).await?;
-            let session = session.ok_or(SignInError::WrongPassword)?;
+            let session = service.start_session_for(&hash, code.as_deref()).await?;
+            let session = session
+                .map_err(|refusal| SignInError::refused(refusal, SignInError::WrongPassword))?;
             tracing::info!("signed in with the password");
             Ok(session)
         })
@@ -100,8 +127,8 @@ impl SignIn {
             let hash = service.store_first_password(&password).await?;
             let hash = hash.ok_or(SignInError::AlreadySetUp)?;
             // A reset since then has replaced this password, so its setter gets no session.
-            let session = service.start_session_for(&hash).await?;
-            let session = session.ok_or(SignInError::AlreadySetUp)?;
+            let session = service.start_session_for(&hash, None).await?;
+            let session = session.map_err(|_| SignInError::AlreadySetUp)?;
             tracing::info!("signed in by first-run setup");
             Ok(session)
         })
@@ -127,6 +154,12 @@ impl SignIn {
             match &outcome {
                 Err(SignInError::WrongPassword) => tracing::warn!("wrong password"),
                 Err(SignInError::WrongSetupToken) => tracing::warn!("wrong setup token"),
+                Err(SignInError::WrongCode) => {
+                    tracing::warn!("wrong code, after the right password");
+                }
+                Err(SignInError::CodesLocked) => {
+                    tracing::warn!("codes are locked, and the password is known: reset it");
+                }
                 _ => return outcome,
             }
             tokio::time::sleep(WRONG_GUESS_WAIT).await;
@@ -178,7 +211,7 @@ mod tests {
         let sign_in = SignIn::new(service, None);
         for taken in 1..=3 {
             let guessing = sign_in.clone();
-            let guess = async move { guessing.log_in("incorrect horse".to_owned()).await };
+            let guess = async move { guessing.log_in("incorrect horse".to_owned(), None).await };
             let guess = tokio::spawn(guess);
             let taken_in = async {
                 while sign_in.places.available_permits() > PLACES_IN_LINE - taken {
@@ -192,7 +225,7 @@ mod tests {
         }
         let started = Instant::now();
 
-        sign_in.log_in(password.to_owned()).await.unwrap();
+        sign_in.log_in(password.to_owned(), None).await.unwrap();
 
         assert!(started.elapsed() >= Duration::from_millis(2500));
     }

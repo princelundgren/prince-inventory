@@ -286,7 +286,7 @@
     },
     "/api/v1/auth/login": {
       "post": {
-        "summary": "Sign in with the password",
+        "summary": "Sign in with the password and, while codes are on, a code",
         "operationId": "log_in",
         "requestBody": {
           "content": {
@@ -2646,13 +2646,19 @@
       },
       "ApiKeyRequest": {
         "type": "object",
-        "description": "What asking for a new API key takes: its name and scope, and the admin password again.\nRead from JSON, an unknown member is refused.",
+        "description": "What asking for a new API key takes: its name and scope, the admin password again and, while\ncodes are on, a code from the authenticator app or a recovery code.\nRead from JSON, an unknown member is refused.",
         "required": [
           "name",
           "scope",
           "password"
         ],
         "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "name": {
             "type": "string"
           },
@@ -3248,11 +3254,17 @@
       },
       "LoginRequest": {
         "type": "object",
-        "description": "What signing in takes. Read from JSON, an unknown member is refused.",
+        "description": "What signing in takes: the password and, while codes are on, a code from the authenticator app\nor a recovery code. Read from JSON, an unknown member is refused.",
         "required": [
           "password"
         ],
         "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "password": {
             "type": "string"
           }

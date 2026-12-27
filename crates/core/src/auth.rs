@@ -46,7 +46,8 @@ pub struct ApiKeyDraft {
     pub scope: Scope,
 }
 
-/// What asking for a new API key takes: its name and scope, and the admin password again.
+/// What asking for a new API key takes: its name and scope, the admin password again and, while
+/// codes are on, a code from the authenticator app or a recovery code.
 /// Read from JSON, an unknown member is refused.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,6 +56,8 @@ pub struct ApiKeyRequest {
     pub name: String,
     pub scope: Scope,
     pub password: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
 }
 
 impl fmt::Debug for ApiKeyRequest {
@@ -63,6 +66,7 @@ impl fmt::Debug for ApiKeyRequest {
             .field("name", &self.name)
             .field("scope", &self.scope)
             .field("password", &"[REDACTED]")
+            .field("code", &"[REDACTED]")
             .finish()
     }
 }
@@ -103,18 +107,22 @@ pub struct SessionState {
     pub state: SignInState,
 }
 
-/// What signing in takes. Read from JSON, an unknown member is refused.
+/// What signing in takes: the password and, while codes are on, a code from the authenticator app
+/// or a recovery code. Read from JSON, an unknown member is refused.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LoginRequest {
     pub password: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
 }
 
 impl fmt::Debug for LoginRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("LoginRequest")
             .field("password", &"[REDACTED]")
+            .field("code", &"[REDACTED]")
             .finish()
     }
 }
@@ -146,6 +154,7 @@ mod tests {
         let secret = "correct horse battery".to_owned();
         let login = LoginRequest {
             password: secret.clone(),
+            code: Some(secret.clone()),
         };
         let setup = SetupRequest {
             token: secret.clone(),
@@ -156,6 +165,7 @@ mod tests {
             name: "tablet".to_owned(),
             scope: Scope::Read,
             password: secret.clone(),
+            code: Some(secret.clone()),
         };
 
         let printed = format!("{login:?}{setup:?}{key:?}");
@@ -179,6 +189,7 @@ mod tests {
             name: "tablet".to_owned(),
             scope: Scope::Read,
             password: "p".to_owned(),
+            code: None,
         };
 
         assert_eq!(serde_json::to_string(&ApiKeyId(7)).unwrap(), "7");

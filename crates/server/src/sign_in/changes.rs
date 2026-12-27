@@ -1,10 +1,10 @@
-//! Changes to how to sign in, which take the admin password again, so that a browser left open,
-//! or a stolen session, cannot add a way in.
+//! Changes to how to sign in, which take the admin password again, and a code while codes are on,
+//! so that a browser left open, or a stolen session, cannot add a way in.
 
 use prince_inventory_core::{ApiKeyDraft, ApiKeyRequest, NewApiKey};
 
 use super::{SignIn, SignInError};
-use crate::service::Service;
+use crate::service::{Refusal, Service};
 
 impl SignIn {
     /// A new API key, for the admin of the session.
@@ -20,12 +20,17 @@ impl SignIn {
                 name: request.name,
                 scope: request.scope,
             };
-            // The session may have been ended since the password was checked.
-            let new = service.create_api_key_for_session(&session, &draft).await?;
-            new.ok_or(SignInError::SessionEnded)
+            let code = request.code.as_deref();
+            let new = service.create_api_key_for_session(&session, code, &draft);
+            new.await?.map_err(changed)
         })
         .await
     }
+}
+
+/// A change's refusal: what is gone is the session.
+fn changed(refusal: Refusal) -> SignInError {
+    SignInError::refused(refusal, SignInError::SessionEnded)
 }
 
 /// Fails unless the session is still valid and `password` is the admin's. To be run in a turn:

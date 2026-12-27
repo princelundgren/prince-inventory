@@ -1,8 +1,8 @@
 use prince_inventory_core::{ApiKey, ApiKeyDraft, ApiKeyId, NewApiKey, Scope, validate_name};
 use sqlx::Row;
-use sqlx::sqlite::SqliteRow;
+use sqlx::sqlite::{SqliteConnection, SqliteRow};
 
-use super::{Entity, Service, ServiceError, ServiceResult};
+use super::{Entity, Outcome, Service, ServiceError, ServiceResult};
 use crate::token::{digest, new_token};
 
 /// Marks a token as an API key of this server, for people and secret scanners.
@@ -12,56 +12,29 @@ impl Service {
     /// Fails with a conflict if a key has the name already. The token is not stored, so the
     /// answer is the only place it appears.
     pub async fn create_api_key(&self, draft: &ApiKeyDraft) -> ServiceResult<NewApiKey> {
-        let new = self.insert_api_key(draft, None).await?;
-        Ok(new.ok_or(sqlx::Error::RowNotFound)?)
+        let name = validate_name(&draft.name)?;
+        let mut conn = self.pool.acquire().await?;
+        let new = insert_key(&mut conn, &name, draft.scope).await?;
+        log_created(&new.key);
+        Ok(new)
     }
 
-    /// As [`Service::create_api_key`], unless the session of `session_token` has ended.
+    /// As [`Service::create_api_key`], for a change asked for with a session.
     pub(crate) async fn create_api_key_for_session(
         &self,
         session_token: &str,
+        code: Option<&str>,
         draft: &ApiKeyDraft,
-    ) -> ServiceResult<Option<NewApiKey>> {
-        self.insert_api_key(draft, Some(session_token)).await
-    }
-
-    async fn insert_api_key(
-        &self,
-        draft: &ApiKeyDraft,
-        session_token: Option<&str>,
-    ) -> ServiceResult<Option<NewApiKey>> {
+    ) -> Outcome<NewApiKey> {
         let name = validate_name(&draft.name)?;
-        let token = format!("{PREFIX}{}", new_token()?);
-        // All rows are fetched, so that the statement ends and a failure to commit is seen.
-        let added = sqlx::query(
-            "INSERT INTO api_keys (name, scope, token_hash) \
-             SELECT ?1, ?2, ?3 WHERE ?4 IS NULL OR EXISTS (SELECT 1 FROM sessions \
-             WHERE token_hash = ?4 AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) \
-             RETURNING id, name, scope, created_at",
-        )
-        .bind(&name)
-        .bind(draft.scope.as_str())
-        .bind(digest(&token))
-        .bind(session_token.map(digest))
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|error| match &error {
-            sqlx::Error::Database(db) if db.is_unique_violation() => {
-                ServiceError::Conflict(format!("an API key named '{name}' already exists"))
-            }
-            _ => error.into(),
-        })?;
-        let key = added.first().map(key_from_row).transpose()?;
-        if let Some(key) = &key {
-            // `?` keeps a line break in the name from starting a line of its own.
-            tracing::info!(
-                id = key.id.0,
-                name = ?key.name,
-                scope = %key.scope.as_str(),
-                "API key created"
-            );
-        }
-        Ok(key.map(|key| NewApiKey { key, token }))
+        let mut change = match self.begin_change(session_token, code).await? {
+            Ok(change) => change,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        let new = insert_key(&mut change.tx, &name, draft.scope).await?;
+        change.commit().await?;
+        log_created(&new.key);
+        Ok(Ok(new))
     }
 
     /// Every API key, by name.
@@ -99,6 +72,43 @@ impl Service {
     }
 }
 
+async fn insert_key(
+    conn: &mut SqliteConnection,
+    name: &str,
+    scope: Scope,
+) -> ServiceResult<NewApiKey> {
+    let token = format!("{PREFIX}{}", new_token()?);
+    // All rows are fetched, so that the statement ends and a failure to commit is seen.
+    let added = sqlx::query(
+        "INSERT INTO api_keys (name, scope, token_hash) VALUES (?, ?, ?) \
+         RETURNING id, name, scope, created_at",
+    )
+    .bind(name)
+    .bind(scope.as_str())
+    .bind(digest(&token))
+    .fetch_all(conn)
+    .await
+    .map_err(|error| match &error {
+        sqlx::Error::Database(db) if db.is_unique_violation() => {
+            ServiceError::Conflict(format!("an API key named '{name}' already exists"))
+        }
+        _ => error.into(),
+    })?;
+    let key = added.first().map(key_from_row).transpose()?;
+    let key = key.ok_or(sqlx::Error::RowNotFound)?;
+    Ok(NewApiKey { key, token })
+}
+
+fn log_created(key: &ApiKey) {
+    // `?` keeps a line break in the name from starting a line of its own.
+    tracing::info!(
+        id = key.id.0,
+        name = ?key.name,
+        scope = %key.scope.as_str(),
+        "API key created"
+    );
+}
+
 fn scope_from_column(name: &str) -> Result<Scope, sqlx::Error> {
     [Scope::Read, Scope::Write, Scope::Manage]
         .into_iter()
@@ -122,7 +132,7 @@ mod tests {
     use tempfile::TempDir;
 
     use crate::db;
-    use crate::service::Service;
+    use crate::service::{Refusal, Service};
 
     async fn service() -> (Service, SqlitePool, TempDir) {
         let dir = tempfile::tempdir().unwrap();
@@ -139,9 +149,11 @@ mod tests {
             scope: Scope::Manage,
         };
 
-        let created = service.create_api_key_for_session(session, &draft).await;
+        let created = service
+            .create_api_key_for_session(session, None, &draft)
+            .await;
 
-        assert!(created.unwrap().is_none());
+        assert_eq!(created.unwrap().unwrap_err(), Refusal::Stale);
         assert!(service.list_api_keys().await.unwrap().is_empty());
     }
 
