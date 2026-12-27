@@ -22,6 +22,7 @@ import { FieldControl } from '../fields/FieldControl';
 import { itemFieldsQuery, locationFieldsQuery } from '../fields/fields-query';
 import { TYPE_NAMES } from '../fields/type-names';
 import { isCurrent, useFirst } from './form-data';
+import { errorStatus } from './error-status';
 import { FormPage } from './FormPage';
 import { FieldNotEditable, FieldNotFound, NotLoaded } from './missing-data';
 
@@ -96,73 +97,87 @@ function DefinitionFields({ entityType, field }: DefinitionFieldsProps) {
         return SETTINGS;
       }}
       cancelHref={SETTINGS}
+      labels={{
+        name: 'Name',
+        key: 'Key',
+        unit: 'Unit',
+        choices: 'Choices',
+        default: defaultValue.name,
+      }}
     >
-      <TextInput
-        label="Name"
-        isRequired
-        hasAutoFocus={field === undefined}
-        width="100%"
-        value={form.name}
-        onChange={(name) => change({ name })}
-      />
-      {field === undefined && (
-        <TextInput
-          label="Key"
-          isRequired
-          description="Names the field in the API and in pinv. It cannot be changed later."
-          width="100%"
-          value={key}
-          onChange={setTypedKey}
-          status={isChecked && key === '' ? { type: 'error', message: 'Type a key.' } : undefined}
-        />
-      )}
-      <Selector
-        label="Type"
-        width="100%"
-        options={TYPE_OPTIONS}
-        value={form.type}
-        onChange={(type) => {
-          if (type !== form.type) {
-            setIsDateRefused(false);
-            change({ type: type as FieldType, defaultText: '' });
-          }
-        }}
-      />
-      {hasUnit(form.type) && (
-        <TextInput
-          label="Unit"
-          description="Such as kg or V."
-          width="100%"
-          value={form.unit}
-          onChange={(unit) => change({ unit })}
-        />
-      )}
-      {form.type === 'choice' && (
+      {(problemOf) => (
         <>
-          <TextArea
-            label="Choices"
+          <TextInput
+            label="Name"
             isRequired
-            description="One on each line."
+            hasAutoFocus={field === undefined}
             width="100%"
-            value={form.choices}
-            onChange={(choices) => change({ choices })}
+            value={form.name}
+            onChange={(name) => change({ name })}
+            status={errorStatus(problemOf('name'))}
           />
-          <CheckboxInput
-            label="Several can be chosen"
-            value={form.isMulti}
-            onChange={(isMulti) => change({ isMulti })}
+          {field === undefined && (
+            <TextInput
+              label="Key"
+              isRequired
+              description="Names the field in the API and in pinv. It cannot be changed later."
+              width="100%"
+              value={key}
+              onChange={setTypedKey}
+              status={errorStatus(isChecked && key === '' ? 'Type a key.' : problemOf('key'))}
+            />
+          )}
+          <Selector
+            label="Type"
+            width="100%"
+            options={TYPE_OPTIONS}
+            value={form.type}
+            onChange={(type) => {
+              if (type !== form.type) {
+                setIsDateRefused(false);
+                change({ type: type as FieldType, defaultText: '' });
+              }
+            }}
+          />
+          {hasUnit(form.type) && (
+            <TextInput
+              label="Unit"
+              description="Such as kg or V."
+              width="100%"
+              value={form.unit}
+              onChange={(unit) => change({ unit })}
+              status={errorStatus(problemOf('unit'))}
+            />
+          )}
+          {form.type === 'choice' && (
+            <>
+              <TextArea
+                label="Choices"
+                isRequired
+                description="One on each line."
+                width="100%"
+                value={form.choices}
+                onChange={(choices) => change({ choices })}
+                status={errorStatus(problemOf('choices'))}
+              />
+              <CheckboxInput
+                label="Several can be chosen"
+                value={form.isMulti}
+                onChange={(isMulti) => change({ isMulti })}
+              />
+            </>
+          )}
+          <FieldControl
+            key={form.type}
+            definition={defaultValue}
+            text={defaultText(form, defaultValue)}
+            onChange={(defaultText) => change({ defaultText })}
+            onRefusedDate={setIsDateRefused}
+            problem={(isChecked ? problem : undefined) ?? problemOf('default')}
+            hasDefaults={false}
           />
         </>
       )}
-      <FieldControl
-        key={form.type}
-        definition={defaultValue}
-        text={defaultText(form, defaultValue)}
-        onChange={(defaultText) => change({ defaultText })}
-        onRefusedDate={setIsDateRefused}
-        problem={isChecked ? problem : undefined}
-        hasDefaults={false}
-      />
     </FormPage>
   );
 }

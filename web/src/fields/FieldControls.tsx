@@ -8,8 +8,8 @@ interface FieldControlsProps {
   texts: FieldTexts;
   onChange: (key: string, text: string | string[]) => void;
   onRefusedDate: (key: string, isRefused: boolean) => void;
-  /** What is wrong with a field, by key. */
-  problems: ReadonlyMap<string, string> | undefined;
+  /** What is wrong with a field, if anything. */
+  problemOf: (key: string) => string | undefined;
   /** Whether the server fills in the default of an empty field. */
   hasDefaults: boolean;
 }
@@ -20,7 +20,7 @@ export function FieldControls({
   texts,
   onChange,
   onRefusedDate,
-  problems,
+  problemOf,
   hasDefaults,
 }: FieldControlsProps) {
   return definitions.map((definition) => {
@@ -32,7 +32,7 @@ export function FieldControls({
         text={textOf(texts, key)}
         onChange={(text) => onChange(key, text)}
         onRefusedDate={(isRefused) => onRefusedDate(key, isRefused)}
-        problem={problems?.get(key)}
+        problem={problemOf(key)}
         hasDefaults={hasDefaults}
       />
     );

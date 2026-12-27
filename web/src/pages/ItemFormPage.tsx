@@ -8,6 +8,7 @@ import type { FieldDefinition, Item, LocationNode } from '../api/generated/model
 import { hasCode } from '../api/request';
 import { fieldTexts } from '../fields/field-form';
 import { FieldControls, useRefusedDates } from '../fields/FieldControls';
+import { fieldLabel } from '../fields/field-values';
 import { itemFieldsQuery } from '../fields/fields-query';
 import { inLocation, listAddress, readWholeNumber } from '../items/item-filter';
 import { EMPTY_ITEM, hasChanges, itemChanges, itemForm, type ItemForm } from '../items/item-form';
@@ -15,6 +16,7 @@ import { itemQuery } from '../items/item-query';
 import { locationPath, locationsQuery } from '../locations/locations-query';
 import { LocationSelector } from '../locations/LocationSelector';
 import { isCurrent, useFirst } from './form-data';
+import { errorStatus } from './error-status';
 import { FormPage } from './FormPage';
 import { ItemNotFound, NotLoaded } from './missing-data';
 
@@ -106,51 +108,63 @@ function ItemFields({ item, opened: firstOpened, fields, tree }: ItemFieldsProps
         return `/items/${saved.id}`;
       }}
       cancelHref={item === undefined ? listOf(opened.location) : `/items/${item.id}`}
+      labels={{
+        name: 'Name',
+        description: 'Description',
+        quantity: 'Quantity',
+        ...Object.fromEntries(fields.map((field) => [`extra.${field.key}`, fieldLabel(field)])),
+      }}
     >
-      <TextInput
-        label="Name"
-        isRequired
-        hasAutoFocus={item === undefined}
-        width="100%"
-        value={form.name}
-        onChange={(name) => change({ name })}
-      />
-      <TextArea
-        label="Description"
-        width="100%"
-        value={form.description}
-        onChange={(description) => change({ description })}
-      />
-      <TextInput
-        label="Quantity"
-        isRequired
-        inputMode="numeric"
-        width="100%"
-        value={form.quantity}
-        onChange={(quantity) => change({ quantity })}
-        status={
-          isChecked && quantityProblem !== undefined
-            ? { type: 'error', message: quantityProblem }
-            : undefined
-        }
-      />
-      <LocationSelector
-        label="Location"
-        tree={tree}
-        value={form.location}
-        onChange={(location) => change({ location })}
-        placeholder="None"
-      />
-      <FieldControls
-        definitions={fields}
-        texts={form.fields}
-        onChange={(key, text) =>
-          setForm((form) => ({ ...form, fields: { ...form.fields, [key]: text } }))
-        }
-        onRefusedDate={onRefusedDate}
-        problems={isChecked ? fieldProblems : undefined}
-        hasDefaults={item === undefined}
-      />
+      {(problemOf) => (
+        <>
+          <TextInput
+            label="Name"
+            isRequired
+            hasAutoFocus={item === undefined}
+            width="100%"
+            value={form.name}
+            onChange={(name) => change({ name })}
+            status={errorStatus(problemOf('name'))}
+          />
+          <TextArea
+            label="Description"
+            width="100%"
+            value={form.description}
+            onChange={(description) => change({ description })}
+            status={errorStatus(problemOf('description'))}
+          />
+          <TextInput
+            label="Quantity"
+            isRequired
+            inputMode="numeric"
+            width="100%"
+            value={form.quantity}
+            onChange={(quantity) => change({ quantity })}
+            status={errorStatus(
+              (isChecked ? quantityProblem : undefined) ?? problemOf('quantity'),
+            )}
+          />
+          <LocationSelector
+            label="Location"
+            tree={tree}
+            value={form.location}
+            onChange={(location) => change({ location })}
+            placeholder="None"
+          />
+          <FieldControls
+            definitions={fields}
+            texts={form.fields}
+            onChange={(key, text) =>
+              setForm((form) => ({ ...form, fields: { ...form.fields, [key]: text } }))
+            }
+            onRefusedDate={onRefusedDate}
+            problemOf={(key) =>
+              (isChecked ? fieldProblems.get(key) : undefined) ?? problemOf(`extra.${key}`)
+            }
+            hasDefaults={item === undefined}
+          />
+        </>
+      )}
     </FormPage>
   );
 }

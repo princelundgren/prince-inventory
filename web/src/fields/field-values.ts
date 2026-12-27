@@ -23,6 +23,11 @@ export function shownFields(extra: ItemExtra, definitions: FieldDefinition[]): S
     }));
 }
 
+/** The name of a field's control: the field's name, with its unit. */
+export function fieldLabel({ name, unit }: FieldDefinition): string {
+  return unit === null ? name : `${name} (${unit})`;
+}
+
 /** The value on one line. */
 export function valueText(value: unknown, definition: FieldDefinition): string {
   const shown = shownValue(value, definition);
