@@ -2880,6 +2880,7 @@
         "description": "A starter set of item fields.",
         "enum": [
           "purchases",
+          "product",
           "hardware",
           "consumables"
         ]

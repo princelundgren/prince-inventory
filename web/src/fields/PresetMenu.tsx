@@ -6,7 +6,8 @@ import { useWrite } from '../api/use-write';
 
 const PRESETS: { preset: FieldPreset; label: string; description: string }[] = [
   { preset: 'purchases', label: 'Purchases', description: 'Date, price, vendor, order, warranty' },
-  { preset: 'hardware', label: 'Hardware', description: 'Maker, model, product page, memory' },
+  { preset: 'product', label: 'Product', description: 'Maker, model, serial number, manual' },
+  { preset: 'hardware', label: 'Hardware', description: 'Architecture, memory, connectivity' },
   { preset: 'consumables', label: 'Consumables', description: 'Expiry date, pack size, minimum' },
 ];
 

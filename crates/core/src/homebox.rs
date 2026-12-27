@@ -312,7 +312,7 @@ fn known_field(header: &str) -> Option<(Option<&'static str>, String, FieldType)
 }
 
 fn preset_field(key: &'static str) -> Option<(Option<&'static str>, String, FieldType)> {
-    [FieldPreset::Purchases, FieldPreset::Hardware]
+    [FieldPreset::Purchases, FieldPreset::Product]
         .into_iter()
         .flat_map(FieldPreset::fields)
         .find(|definition| definition.key.as_str() == key)
