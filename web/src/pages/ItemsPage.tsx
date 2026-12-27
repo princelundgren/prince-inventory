@@ -10,6 +10,7 @@ import { StackItem } from '@astryxdesign/core/Stack';
 import { pixel, proportional, Table, type TableColumn } from '@astryxdesign/core/Table';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
+import { Token } from '@astryxdesign/core/Token';
 import { VStack } from '@astryxdesign/core/VStack';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
@@ -33,11 +34,14 @@ const columns = (shownLocation: ShownLocation): TableColumn<PageItemItemsItem>[]
     key: 'name',
     header: 'Name',
     width: proportional(1.7),
-    renderCell: ({ id, name, description }) => (
+    renderCell: ({ id, name, description, archived }) => (
       <VStack>
-        <Link href={`/items/${id}`} hasUnderline>
-          {name}
-        </Link>
+        <HStack gap={2} vAlign="center" wrap="wrap">
+          <Link href={`/items/${id}`} hasUnderline>
+            {name}
+          </Link>
+          {archived && <Token label="Archived" size="sm" />}
+        </HStack>
         {description !== '' && (
           <Text type="supporting" color="secondary" maxLines={1}>
             {description}
