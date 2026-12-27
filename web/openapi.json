@@ -1010,10 +1010,11 @@
           {
             "name": "create_fields",
             "in": "query",
-            "description": "Make an item field for each column that has values and no field yet",
+            "description": "Make an item field for each column that has values and no field yet. With `false` those\ncolumns are left out, and a second import does not add them",
             "required": false,
             "schema": {
-              "type": "boolean"
+              "type": "boolean",
+              "default": true
             }
           }
         ],

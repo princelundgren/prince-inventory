@@ -435,13 +435,7 @@ async fn post(base: &str, query: &str, content_type: &str, body: String) -> reqw
 async fn a_file_is_imported_over_http() {
     let (base, service, _dir) = serve().await;
 
-    let answer = post(
-        &base,
-        "?create_fields=true",
-        "text/csv; charset=utf-8",
-        FILE.into(),
-    )
-    .await;
+    let answer = post(&base, "", "text/csv; charset=utf-8", FILE.into()).await;
 
     assert_eq!(answer.status(), 200);
     let imported: HomeboxImport = answer.json().await.unwrap();
@@ -450,6 +444,11 @@ async fn a_file_is_imported_over_http() {
     let again: HomeboxImport = again.json().await.unwrap();
     assert_eq!((again.items_added, again.items_skipped), (1, 2));
     assert_eq!(items(&service).await.len(), 4);
+
+    let (base, _service, _dir) = serve().await;
+    let without = post(&base, "?create_fields=false", "text/csv", FILE.into()).await;
+    let without: HomeboxImport = without.json().await.unwrap();
+    assert_eq!(without.fields_added.len(), 1);
 }
 
 #[tokio::test]
