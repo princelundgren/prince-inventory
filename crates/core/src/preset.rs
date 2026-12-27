@@ -8,6 +8,7 @@ use crate::{EntityType, FieldDefinition, FieldDraft, FieldKey, FieldType};
 #[serde(rename_all = "snake_case")]
 pub enum FieldPreset {
     Purchases,
+    Product,
     Hardware,
     Consumables,
 }
@@ -33,6 +34,13 @@ impl FieldPreset {
                 field("purchase_url", "Purchase URL", Url),
                 field("warranty_until", "Warranty until", Date),
             ],
+            Self::Product => vec![
+                field("manufacturer", "Manufacturer", Text),
+                field("model", "Model", Text),
+                field("serial_number", "Serial number", Text),
+                field("product_url", "Product page", Url),
+                field("manual_url", "Manual", Url),
+            ],
             Self::Hardware => {
                 let mut memory = field("memory", "Memory", Float);
                 memory.1.unit = Some("GB".to_owned());
@@ -47,15 +55,7 @@ impl FieldPreset {
                     &["Ethernet", "Wi-Fi", "Bluetooth", "Zigbee", "Thread", "LoRa"],
                 );
                 connectivity.1.multi_choice = true;
-                vec![
-                    field("manufacturer", "Manufacturer", Text),
-                    field("model", "Model", Text),
-                    field("product_url", "Product page", Url),
-                    field("serial_number", "Serial number", Text),
-                    architecture,
-                    memory,
-                    connectivity,
-                ]
+                vec![architecture, memory, connectivity]
             }
             Self::Consumables => vec![
                 field("expiry_date", "Expiry date", Date),
@@ -100,6 +100,7 @@ mod tests {
         let mut keys = HashSet::new();
         for preset in [
             FieldPreset::Purchases,
+            FieldPreset::Product,
             FieldPreset::Hardware,
             FieldPreset::Consumables,
         ] {
@@ -114,6 +115,7 @@ mod tests {
     fn presets_have_a_stable_json_form() {
         for (preset, json) in [
             (FieldPreset::Purchases, "\"purchases\""),
+            (FieldPreset::Product, "\"product\""),
             (FieldPreset::Hardware, "\"hardware\""),
             (FieldPreset::Consumables, "\"consumables\""),
         ] {

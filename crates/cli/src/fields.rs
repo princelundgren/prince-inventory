@@ -153,6 +153,7 @@ impl From<Entity> for EntityType {
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum Preset {
     Purchases,
+    Product,
     Hardware,
     Consumables,
 }
@@ -161,6 +162,7 @@ impl From<Preset> for FieldPreset {
     fn from(preset: Preset) -> Self {
         match preset {
             Preset::Purchases => Self::Purchases,
+            Preset::Product => Self::Product,
             Preset::Hardware => Self::Hardware,
             Preset::Consumables => Self::Consumables,
         }
