@@ -1,7 +1,6 @@
 import { expect, test } from 'vitest';
 import {
   holdsLocation,
-  locationNames,
   locationOptions,
   locationPath,
   withoutLocation,
@@ -12,21 +11,12 @@ const garage = { id: 2, name: 'Garage', children: [shelf] };
 const house = { id: 1, name: 'House', children: [garage] };
 const boat = { id: 5, name: 'Boat', children: [] };
 
-test('names the locations at every level', () => {
-  expect([...locationNames([house, boat])]).toEqual([
-    [1, 'House'],
-    [2, 'Garage'],
-    [3, 'Shelf'],
-    [5, 'Boat'],
-  ]);
-});
-
 test('offers each location with the ones that contain it', () => {
   expect(locationOptions([house, boat])).toEqual([
-    { id: 1, path: 'House' },
-    { id: 2, path: 'House / Garage' },
-    { id: 3, path: 'House / Garage / Shelf' },
-    { id: 5, path: 'Boat' },
+    { id: 1, name: 'House', containers: '', path: 'House' },
+    { id: 2, name: 'Garage', containers: 'House', path: 'House / Garage' },
+    { id: 3, name: 'Shelf', containers: 'House / Garage', path: 'House / Garage / Shelf' },
+    { id: 5, name: 'Boat', containers: '', path: 'Boat' },
   ]);
 });
 

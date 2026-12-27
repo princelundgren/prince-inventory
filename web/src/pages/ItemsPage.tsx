@@ -21,13 +21,14 @@ import { ItemFilterBar } from '../items/ItemFilterBar';
 import { itemsQuery, PAGE_SIZE } from '../items/items-query';
 import { labelsAddress } from '../items/label';
 import { QuantityControl } from '../items/QuantityControl';
-import { locationNames, locationsQuery } from '../locations/locations-query';
+import { LocationLabel } from '../locations/LocationLabel';
+import { locationOptions, locationsQuery, type LocationOption } from '../locations/locations-query';
 import { useFocusIfLost } from './use-focus-if-lost';
 
-/** The name of a location, or what to show in its place. */
-type LocationName = (id: number) => string;
+/** A location, or what to show in its place. */
+type ShownLocation = (id: number) => LocationOption | string;
 
-const columns = (locationName: LocationName): TableColumn<PageItemItemsItem>[] => [
+const columns = (shownLocation: ShownLocation): TableColumn<PageItemItemsItem>[] => [
   {
     key: 'name',
     header: 'Name',
@@ -48,7 +49,13 @@ const columns = (locationName: LocationName): TableColumn<PageItemItemsItem>[] =
   {
     key: 'location_id',
     header: 'Location',
-    renderCell: ({ location_id }) => (location_id === null ? null : locationName(location_id)),
+    renderCell: ({ location_id }) => {
+      if (location_id === null) {
+        return null;
+      }
+      const location = shownLocation(location_id);
+      return typeof location === 'string' ? location : <LocationLabel {...location} />;
+    },
   },
   {
     key: 'quantity',
@@ -68,10 +75,13 @@ export function ItemsPage() {
   const filter = tryReadFilter(params);
   const heading = useRef<HTMLHeadingElement>(null);
   const { data: tree, isPending } = useQuery(locationsQuery);
-  const locations = useMemo(() => locationNames(tree ?? []), [tree]);
-  const locationName = (id: number) => locations.get(id) ?? (isPending ? '…' : 'Unknown');
+  const locations = useMemo(
+    () => new Map(locationOptions(tree ?? []).map((location) => [location.id, location])),
+    [tree],
+  );
+  const shownLocation = (id: number) => locations.get(id) ?? (isPending ? '…' : 'Unknown');
   const id = filter instanceof FilterError ? undefined : filter.location;
-  const name = id === undefined ? undefined : locations.get(id);
+  const name = id === undefined ? undefined : locations.get(id)?.name;
   const location = name === undefined ? undefined : { id, name };
   return (
     <VStack padding={6} gap={4}>
@@ -106,7 +116,7 @@ export function ItemsPage() {
           <ItemList
             key={listAddress(filter)}
             filter={filter}
-            locationName={locationName}
+            shownLocation={shownLocation}
             heading={heading}
           />
         </>
@@ -180,17 +190,17 @@ function SearchForm({ filter, onChange }: SearchFormProps) {
 
 interface ItemListProps {
   filter: ItemFilter;
-  locationName: LocationName;
+  shownLocation: ShownLocation;
   heading: RefObject<HTMLHeadingElement | null>;
 }
 
-function ItemList({ filter, locationName, heading }: ItemListProps) {
+function ItemList({ filter, shownLocation, heading }: ItemListProps) {
   const items = useQuery(itemsQuery(filter));
   useFocusIfLost(heading);
 
   const isListRefused = items.error !== null && isRefused(items.error);
   if (items.data !== undefined && !isListRefused) {
-    return <ItemTable filter={filter} locationName={locationName} page={items.data} />;
+    return <ItemTable filter={filter} shownLocation={shownLocation} page={items.data} />;
   }
   if (items.isPending) {
     return <Loading heading={heading} />;
@@ -222,7 +232,7 @@ interface ItemTableProps extends Omit<ItemListProps, 'heading'> {
   page: PageItem;
 }
 
-function ItemTable({ filter, locationName, page }: ItemTableProps) {
+function ItemTable({ filter, shownLocation, page }: ItemTableProps) {
   const { offset: _, ...withoutOffset } = filter;
   const isFiltered = listAddress(withoutOffset) !== '/';
   const announce = useAnnounce();
@@ -256,7 +266,7 @@ function ItemTable({ filter, locationName, page }: ItemTableProps) {
   }
   return (
     <VStack gap={4}>
-      <Table data={page.items} columns={columns(locationName)} idKey="id" aria-label="Items" />
+      <Table data={page.items} columns={columns(shownLocation)} idKey="id" aria-label="Items" />
       <Pagination
         page={Math.floor(page.offset / PAGE_SIZE) + 1}
         pageSize={PAGE_SIZE}
