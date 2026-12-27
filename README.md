@@ -7,7 +7,7 @@ A self-hosted, single-household inventory server, CLI (`pinv`), and optional emb
 
 ## Why Prince Inventory
 
-- **Minimal core schema + typed custom fields**: Store items, nested locations, tags, and content-addressed attachments while defining domain-specific attributes (tools, hardware, SBCs, consumables, purchases) as typed custom fields instead of hard-coded columns.
+- **Minimal core schema + typed custom fields**: Store items, nested locations, tags, and content-addressed attachments while defining domain-specific attributes (tools, hardware, SBCs, consumables, purchases) as typed custom fields instead of hard-coded columns. They are only recorded: nothing reminds you of an expiry date, the end of a warranty or a low quantity.
 - **Single binary**: One Rust server binary (`prince-inventory`) serves the REST API, SQLite database, and optionally embeds the compiled SPA via `--features embed-web`.
 - **CLI-first for humans and AI agents**: `pinv` shares domain types and the async HTTP client with the server, supports `--json` (with `--dry-run` and `--yes` for commands that write), and avoids passing raw tokens on argv (`PINV_TOKEN`, `--token-file` or the config file).
 - **QR labels**: The web UI prints labels, and scanning one with a phone's camera opens its item.
@@ -29,7 +29,7 @@ docker logs prince-inventory # shows the setup token
 
 Each release publishes the image, for `linux/amd64` and `linux/arm64`. To run a checkout, build it with `docker build --pull -t ghcr.io/princelundgren/prince-inventory .`. It holds the server and the web UI; the database and the attachments are in `/data`. The server runs as user 65532, so a folder mounted there instead of a volume must belong to that user. It needs no other writable path and no capabilities: `--read-only --cap-drop ALL` works. The options below are set as environment variables, and `docker exec -it prince-inventory prince-inventory reset-password` changes the password. A password given as `PRINCE_INVENTORY_ADMIN_PASSWORD` stays readable in `docker inspect`; the setup token does not have that problem.
 
-To reach it from other machines, put a proxy with HTTPS in front and set `PRINCE_INVENTORY_PUBLIC_URL`: over plain HTTP, others on the network can read the password and the session.
+To reach it from other machines, put a proxy with HTTPS in front and set `PRINCE_INVENTORY_PUBLIC_URL`: over plain HTTP, others on the network can read the password and the session. If the internet can reach it, let the proxy limit the requests to `/api/v1/auth/` and the connections from each address. The server cannot, since all requests come from the proxy, and a stranger who keeps sending wrong passwords or holding connections open would keep you out.
 
 ### Run the server
 
@@ -37,7 +37,19 @@ To reach it from other machines, put a proxy with HTTPS in front and set `PRINCE
 cargo run -p prince-inventory-server
 ```
 
-Defaults: `--bind 127.0.0.1:8080` (`PRINCE_INVENTORY_BIND`), `--database-url sqlite://prince-inventory.db` (`PRINCE_INVENTORY_DATABASE_URL`), `--attachments-dir attachments` (`PRINCE_INVENTORY_ATTACHMENTS_DIR`), `--max-upload-bytes 104857600` (`PRINCE_INVENTORY_MAX_UPLOAD_BYTES`, 100 MiB), and `--max-import-bytes 10737418240` (`PRINCE_INVENTORY_MAX_IMPORT_BYTES`, 10 GiB) for restoring an archive. The server answers to `localhost` and to IP addresses. To reach it by another host name, give its URL with `--public-url https://inventory.example.com` (`PRINCE_INVENTORY_PUBLIC_URL`, several separated by commas), behind a proxy that passes `Host` on too. On Unix the database files are readable by their owner only: the server sets that at startup, and does not start if it cannot. The attachments directory is created readable by its owner only, and only one server at a time can use it. At startup the server removes temporary files and the files its database recorded as left over, never one it does not know. Back up and restore the database and the directory together.
+Defaults: `--bind 127.0.0.1:8080` (`PRINCE_INVENTORY_BIND`), `--database-url sqlite://prince-inventory.db` (`PRINCE_INVENTORY_DATABASE_URL`), `--attachments-dir attachments` (`PRINCE_INVENTORY_ATTACHMENTS_DIR`), `--max-upload-bytes 104857600` (`PRINCE_INVENTORY_MAX_UPLOAD_BYTES`, 100 MiB), and `--max-import-bytes 10737418240` (`PRINCE_INVENTORY_MAX_IMPORT_BYTES`, 10 GiB) for restoring an archive. The server answers to `localhost` and to IP addresses. To reach it by another host name, give its URL with `--public-url https://inventory.example.com` (`PRINCE_INVENTORY_PUBLIC_URL`, several separated by commas), behind a proxy that passes `Host` on too. On Unix the database files are readable by their owner only: the server sets that at startup, and does not start if it cannot. The attachments directory is created readable by its owner only, and only one server at a time can use it. At startup the server removes temporary files and the files its database recorded as left over, never one it does not know.
+
+### Back up and upgrade
+
+`pinv export` saves the inventory with its files in one archive while the server runs, and refuses to replace a file. The password and the API keys are not in it. Run it on a schedule, and keep copies on another machine:
+
+```bash
+pinv export --format archive --output "inventory-$(date +%F).tar.gz"
+```
+
+To copy the files instead, stop the server first, then copy the database, a `-wal` file beside it if there is one, and the attachments directory together. A copy made while the server runs can lack the newest records, which may be in the `-wal` file only, or be damaged by a write in the middle of it.
+
+Export before an upgrade: an older server does not start with a database that a newer one has changed.
 
 ### The admin password
 
@@ -93,7 +105,7 @@ token_file = "token" # relative to this file's folder
 
 ### Connect an AI client
 
-An AI app that speaks the [Model Context Protocol](https://modelcontextprotocol.io) over HTTP can use the inventory at `<server URL>/api/v1/mcp`. Give it an API key with the scope `read` to search and read, or `write` to also add and change things, sent as `Authorization: Bearer <token>`. The server answers only to a host name it knows, so one behind a domain name needs `--public-url` or `PRINCE_INVENTORY_PUBLIC_URL`.
+An AI app that speaks the [Model Context Protocol](https://modelcontextprotocol.io) over HTTP can use the inventory at `<server URL>/api/v1/mcp`. Give it an API key with the scope `read` to search and read, or `write` to also add and change things, sent as `Authorization: Bearer <token>`. The server answers only to a host name it knows, so one behind a domain name needs `--public-url` or `PRINCE_INVENTORY_PUBLIC_URL`. Apps in the cloud, such as Claude on a phone, connect from their maker's servers, so for them the server must be open to the internet over HTTPS. Claude needs it on port 443.
 
 ### Run the web UI in development
 
