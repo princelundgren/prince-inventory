@@ -5,7 +5,7 @@ import { Selector } from '@astryxdesign/core/Selector';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import type { FieldDefinition } from '../api/generated/model';
-import { valueText } from './field-values';
+import { fieldLabel, valueText } from './field-values';
 
 const BOOLEAN_OPTIONS = [
   { value: 'true', label: 'Yes' },
@@ -26,13 +26,13 @@ interface FieldControlProps {
 /** The control for the type of a custom field. */
 export function FieldControl(props: FieldControlProps) {
   const { definition, text, onChange, onRefusedDate, problem, hasDefaults } = props;
-  const { name, unit, field_type, choices, default_value } = definition;
+  const { field_type, choices, default_value } = definition;
   const defaultText =
     hasDefaults && default_value !== null
       ? `Left empty, it gets ${valueText(default_value, definition)}.`
       : undefined;
   const shared = {
-    label: unit === null ? name : `${name} (${unit})`,
+    label: fieldLabel(definition),
     description: defaultText,
     width: '100%',
     status: problem === undefined ? undefined : { type: 'error' as const, message: problem },

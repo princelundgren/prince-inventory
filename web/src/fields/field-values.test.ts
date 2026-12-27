@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { FieldDefinition } from '../api/generated/model';
-import { shownFields, valueText } from './field-values';
+import { fieldLabel, shownFields, valueText } from './field-values';
 
 function field(key: string, rest: Partial<FieldDefinition>): FieldDefinition {
   return {
@@ -52,4 +52,9 @@ test.each<[Partial<FieldDefinition>, unknown, string]>([
   [{ field_type: 'choice', multi_choice: true }, ['Wi-Fi', 'LoRa'], 'Wi-Fi, LoRa'],
 ])('writes a value of %o on one line', (definition, value, text) => {
   expect(valueText(value, field('a', definition))).toBe(text);
+});
+
+test('labels a field with its unit if it has one', () => {
+  expect(fieldLabel(field('a', { name: 'Maker' }))).toBe('Maker');
+  expect(fieldLabel(field('a', { name: 'Voltage', unit: 'V' }))).toBe('Voltage (V)');
 });

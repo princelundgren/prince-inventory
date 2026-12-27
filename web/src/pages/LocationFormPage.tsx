@@ -8,6 +8,7 @@ import type { FieldDefinition, Location, LocationNode } from '../api/generated/m
 import { hasCode } from '../api/request';
 import { fieldTexts } from '../fields/field-form';
 import { FieldControls, useRefusedDates } from '../fields/FieldControls';
+import { fieldLabel } from '../fields/field-values';
 import { locationFieldsQuery } from '../fields/fields-query';
 import { readWholeNumber } from '../items/item-filter';
 import {
@@ -20,6 +21,7 @@ import {
 import { locationQuery, locationsQuery, withoutLocation } from '../locations/locations-query';
 import { LocationSelector } from '../locations/LocationSelector';
 import { isCurrent, useFirst } from './form-data';
+import { errorStatus } from './error-status';
 import { FormPage } from './FormPage';
 import { LocationNotFound, NotLoaded } from './missing-data';
 
@@ -102,38 +104,51 @@ function LocationFields({ location, opened: firstOpened, fields, tree }: Locatio
         return `/locations/${saved.id}`;
       }}
       cancelHref={location === undefined ? '/' : `/locations/${location.id}`}
+      labels={{
+        name: 'Name',
+        description: 'Description',
+        ...Object.fromEntries(fields.map((field) => [`extra.${field.key}`, fieldLabel(field)])),
+      }}
     >
-      <TextInput
-        label="Name"
-        isRequired
-        hasAutoFocus={location === undefined}
-        width="100%"
-        value={form.name}
-        onChange={(name) => change({ name })}
-      />
-      <TextArea
-        label="Description"
-        width="100%"
-        value={form.description}
-        onChange={(description) => change({ description })}
-      />
-      <LocationSelector
-        label="Inside"
-        tree={containers}
-        value={form.parent}
-        onChange={(parent) => change({ parent })}
-        placeholder="No other location"
-      />
-      <FieldControls
-        definitions={fields}
-        texts={form.fields}
-        onChange={(key, text) =>
-          setForm((form) => ({ ...form, fields: { ...form.fields, [key]: text } }))
-        }
-        onRefusedDate={onRefusedDate}
-        problems={isChecked ? fieldProblems : undefined}
-        hasDefaults={location === undefined}
-      />
+      {(problemOf) => (
+        <>
+          <TextInput
+            label="Name"
+            isRequired
+            hasAutoFocus={location === undefined}
+            width="100%"
+            value={form.name}
+            onChange={(name) => change({ name })}
+            status={errorStatus(problemOf('name'))}
+          />
+          <TextArea
+            label="Description"
+            width="100%"
+            value={form.description}
+            onChange={(description) => change({ description })}
+            status={errorStatus(problemOf('description'))}
+          />
+          <LocationSelector
+            label="Inside"
+            tree={containers}
+            value={form.parent}
+            onChange={(parent) => change({ parent })}
+            placeholder="No other location"
+          />
+          <FieldControls
+            definitions={fields}
+            texts={form.fields}
+            onChange={(key, text) =>
+              setForm((form) => ({ ...form, fields: { ...form.fields, [key]: text } }))
+            }
+            onRefusedDate={onRefusedDate}
+            problemOf={(key) =>
+              (isChecked ? fieldProblems.get(key) : undefined) ?? problemOf(`extra.${key}`)
+            }
+            hasDefaults={location === undefined}
+          />
+        </>
+      )}
     </FormPage>
   );
 }
