@@ -434,3 +434,41 @@ async fn the_planned_delete_is_the_one_sent() {
 
     assert_eq!(*sent.lock().unwrap(), planned);
 }
+
+#[tokio::test]
+async fn a_new_field_goes_after_the_last_unless_given_a_place() {
+    let (pinv, service, _dir) = inventory().await;
+    let add = |key| {
+        [
+            "field",
+            "add",
+            "item",
+            key,
+            "--name",
+            "New",
+            "--field-type",
+            "text",
+        ]
+    };
+    json_of(&pinv, &add("first")).await;
+    let mut late = FieldDraft::new("Late", FieldType::Text);
+    late.sort_order = 7;
+    let key = FieldKey::parse("late").unwrap();
+    service
+        .create_field(EntityType::Item, &key, &late)
+        .await
+        .unwrap();
+
+    let plan = json_of(&pinv, &[&add("last")[..], &["--dry-run"]].concat()).await;
+    json_of(&pinv, &add("last")).await;
+    json_of(
+        &pinv,
+        &[&add("placed")[..], &["--sort-order", "0"]].concat(),
+    )
+    .await;
+
+    assert_eq!(item_field(&service, "first").await.sort_order, 0);
+    assert_eq!(plan["requests"][0]["body"]["sort_order"], 8);
+    assert_eq!(item_field(&service, "last").await.sort_order, 8);
+    assert_eq!(item_field(&service, "placed").await.sort_order, 0);
+}
