@@ -23,16 +23,23 @@ export function passwordProblem(error: Error | null): string | undefined {
 
 /**
  * What the code field says. While codes are locked, a recovery code lets a change through, but only
- * signing in with one unlocks, so the two say different things.
+ * signing in with one, or with a passkey, unlocks, so the two say different things.
  */
-export function codeProblem(error: Error | null, use: 'sign-in' | 'change'): string | undefined {
+export function codeProblem(
+  error: Error | null,
+  use: 'sign-in' | 'change',
+  offersPasskey = false,
+): string | undefined {
   if (hasCode(error, 'wrong_code')) {
     return 'The code is wrong or was used already.';
   }
   if (hasCode(error, 'codes_locked')) {
-    return use === 'sign-in'
-      ? 'Too many wrong codes. Enter a recovery code, or reset the password on the server.'
-      : 'Too many wrong codes. Enter a recovery code. To use app codes again, sign out and sign in with a recovery code.';
+    if (use === 'change') {
+      return 'Too many wrong codes. Enter a recovery code. To use app codes again, sign out and sign in with a passkey or a recovery code.';
+    }
+    return offersPasskey
+      ? 'Too many wrong codes. Use a passkey or a recovery code, or reset the password on the server.'
+      : 'Too many wrong codes. Enter a recovery code, or reset the password on the server.';
   }
   return use === 'change' && hasCode(error, 'code_required') ? 'Enter a code.' : undefined;
 }

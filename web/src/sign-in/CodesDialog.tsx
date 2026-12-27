@@ -54,7 +54,8 @@ const CHANGES = {
 
 interface Made {
   recoveryCodes: string[];
-  /** The keys that still work, which turning codes on names. */
+  /** The passkeys and keys that still work, which turning codes on names. */
+  passkeys: string[];
   apiKeys: string[];
 }
 
@@ -66,7 +67,7 @@ async function confirm(change: CodesChange, confirmation: Confirmation): Promise
       return { secret: await startCodes(confirmation) };
     case 'recovery': {
       const { recovery_codes } = await replaceRecoveryCodes(confirmation);
-      return { made: { recoveryCodes: recovery_codes, apiKeys: [] } };
+      return { made: { recoveryCodes: recovery_codes, passkeys: [], apiKeys: [] } };
     }
     case 'off':
       await turnCodesOff(confirmation);
@@ -110,8 +111,8 @@ export function CodesDialog({ change, onClose, onTurnedOff }: CodesDialogProps) 
   // for the sign-in page, so that waits until the dialog is closed.
   const turnOn = useMutation({
     mutationFn: async (code: string): Promise<Made> => {
-      const { recovery_codes, api_keys } = await turnCodesOn({ code });
-      return { recoveryCodes: recovery_codes, apiKeys: api_keys };
+      const { recovery_codes, passkeys, api_keys } = await turnCodesOn({ code });
+      return { recoveryCodes: recovery_codes, passkeys, apiKeys: api_keys };
     },
     onSettled: (_made, error) => {
       isSending.current = false;
@@ -131,7 +132,7 @@ export function CodesDialog({ change, onClose, onTurnedOff }: CodesDialogProps) 
   useHeldOpen(dialog, mustStayOpen);
 
   function close(isDone = false) {
-    if (isDone || !isPending) {
+    if (isDone || (!isPending && !isSending.current)) {
       onClose();
       first.reset();
       turnOn.reset();
@@ -205,15 +206,17 @@ export function CodesDialog({ change, onClose, onTurnedOff }: CodesDialogProps) 
       >
         {content}
       </Dialog>
-      <LeaveGuard
-        isNeeded={() => mustStayOpen}
-        title={isPending ? 'Leave before the answer?' : 'Leave without the recovery codes?'}
-        description={
-          isPending
-            ? 'You will not see what the server answers.'
-            : 'They are not shown again. If you have not saved them, make new ones.'
-        }
-      />
+      {change !== null && (
+        <LeaveGuard
+          isNeeded={() => isSending.current || mustStayOpen}
+          title={made !== null ? 'Leave without the recovery codes?' : 'Leave before the answer?'}
+          description={
+            made !== null
+              ? 'They are not shown again. If you have not saved them, make new ones.'
+              : 'You will not see what the server answers.'
+          }
+        />
+      )}
     </>
   );
 }
@@ -424,7 +427,7 @@ function FirstCodeForm({
 }
 
 function RecoveryCodes({
-  made: { recoveryCodes, apiKeys },
+  made: { recoveryCodes, passkeys, apiKeys },
   onClose,
 }: {
   made: Made;
@@ -456,18 +459,14 @@ function RecoveryCodes({
               onChange={() => undefined}
               status={warning}
             />
-            {apiKeys.length > 0 && (
-              <VStack gap={1}>
-                <Text>
-                  These API keys still work without a code. Revoke any that you do not know.
-                </Text>
-                {apiKeys.map((name) => (
-                  <Text key={name} color="secondary" style={{ overflowWrap: 'anywhere' }}>
-                    {name}
-                  </Text>
-                ))}
-              </VStack>
-            )}
+            <StillWorking
+              warning="These passkeys still sign in without a code. Remove any that you do not know."
+              names={passkeys}
+            />
+            <StillWorking
+              warning="These API keys still work without a code. Revoke any that you do not know."
+              names={apiKeys}
+            />
           </VStack>
         </LayoutContent>
       }
@@ -480,5 +479,21 @@ function RecoveryCodes({
         </LayoutFooter>
       }
     />
+  );
+}
+
+function StillWorking({ warning, names }: { warning: string; names: string[] }) {
+  if (names.length === 0) {
+    return null;
+  }
+  return (
+    <VStack gap={1}>
+      <Text>{warning}</Text>
+      {names.map((name) => (
+        <Text key={name} color="secondary" style={{ overflowWrap: 'anywhere' }}>
+          {name}
+        </Text>
+      ))}
+    </VStack>
   );
 }

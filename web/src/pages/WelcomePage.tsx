@@ -2,6 +2,7 @@ import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Center } from '@astryxdesign/core/Center';
+import { Divider } from '@astryxdesign/core/Divider';
 import { FormLayout } from '@astryxdesign/core/FormLayout';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Text } from '@astryxdesign/core/Text';
@@ -18,6 +19,8 @@ interface WelcomePageProps {
   canSubmit: boolean;
   /** What went wrong, unless a field already shows it. */
   problem: string | null;
+  /** Another way in, offered above the form, whose own button then steps back. */
+  alternative?: ReactNode;
   onSubmit: () => void;
   children: ReactNode;
 }
@@ -48,11 +51,17 @@ export function WelcomePage(props: WelcomePageProps) {
               </Text>
             </VStack>
             {props.problem !== null && <Banner role="alert" status="error" title={props.problem} />}
+            {props.alternative && (
+              <>
+                {props.alternative}
+                <Divider label="or" />
+              </>
+            )}
             <FormLayout>{props.children}</FormLayout>
             <Button
               label={props.submitLabel}
               type="submit"
-              variant="primary"
+              variant={props.alternative ? 'secondary' : 'primary'}
               width="100%"
               isDisabled={!props.canSubmit}
               isLoading={props.isSubmitting}

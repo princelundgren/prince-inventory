@@ -1,9 +1,11 @@
+import { Button } from '@astryxdesign/core/Button';
 import { TextInput } from '@astryxdesign/core/TextInput';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
-import { logIn } from '../api/generated/client';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRef, useState } from 'react';
+import { finishSignIn, logIn, startSignIn } from '../api/generated/client';
 import { hasCode } from '../api/request';
-import { renewSession } from '../api/session';
+import { renewSession, sessionQuery } from '../api/session';
+import { passkeyObstacle, signInProblem, signWithPasskey } from '../sign-in/passkeys';
 import {
   codeProblem,
   isBlankCode,
@@ -18,18 +20,43 @@ export function SignInPage() {
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const queryClient = useQueryClient();
+  const isStartingPasskey = useRef(false);
+  const isStartingSignIn = useRef(false);
+  const session = useQuery(sessionQuery);
+  const offersPasskey = session.data?.passkeys === true && passkeyObstacle(window) === undefined;
+  const passkey = useMutation({
+    mutationFn: async () => {
+      const { id, options } = await startSignIn();
+      await finishSignIn({ id, credential: await signWithPasskey(options) });
+    },
+    onSuccess: () => renewSession(queryClient),
+    onError: (error) => {
+      if (hasCode(error, 'passkeys_unavailable')) {
+        void queryClient.invalidateQueries({ queryKey: sessionQuery.queryKey });
+      }
+    },
+    onSettled: () => {
+      isStartingPasskey.current = false;
+    },
+  });
   const signIn = useMutation({
     mutationFn: () => logIn(step === 'code' ? { password, code } : { password }),
     onSuccess: () => renewSession(queryClient),
     onError: (error) => setStep(stepAfter(error, step)),
+    onSettled: () => {
+      isStartingSignIn.current = false;
+    },
   });
   const clearError = () => {
     if (signIn.isError) {
       signIn.reset();
     }
+    if (passkey.isError) {
+      passkey.reset();
+    }
   };
   const wrongPassword = passwordProblem(signIn.error);
-  const wrongCode = codeProblem(signIn.error, 'sign-in');
+  const wrongCode = codeProblem(signIn.error, 'sign-in', offersPasskey);
   // That a code is needed, the step itself says.
   const isShown =
     wrongPassword !== undefined ||
@@ -41,10 +68,36 @@ export function SignInPage() {
       title="PrinceInventory"
       description={step === 'code' ? 'Enter your code to sign in.' : 'Sign in to your inventory.'}
       submitLabel="Sign in"
-      canSubmit={step === 'code' ? !isBlankCode(code) : password !== ''}
+      canSubmit={!passkey.isPending && (step === 'code' ? !isBlankCode(code) : password !== '')}
       isSubmitting={signIn.isPending}
-      problem={isShown ? null : (signIn.error?.message ?? null)}
-      onSubmit={() => signIn.mutate()}
+      problem={signInProblem(passkey.error) ?? (isShown ? null : (signIn.error?.message ?? null))}
+      onSubmit={() => {
+        if (isStartingPasskey.current || isStartingSignIn.current) {
+          return;
+        }
+        isStartingSignIn.current = true;
+        passkey.reset();
+        signIn.mutate();
+      }}
+      alternative={
+        offersPasskey && (
+          <Button
+            label="Sign in with a passkey"
+            variant="primary"
+            width="100%"
+            isDisabled={signIn.isPending}
+            isLoading={passkey.isPending}
+            onClick={() => {
+              if (isStartingPasskey.current || isStartingSignIn.current || signIn.isPending) {
+                return;
+              }
+              isStartingPasskey.current = true;
+              signIn.reset();
+              passkey.mutate();
+            }}
+          />
+        )
+      }
     >
       {step === 'password' ? (
         <TextInput
