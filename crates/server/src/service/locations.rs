@@ -77,18 +77,20 @@ impl Service {
         Ok(page.answer(locations, total))
     }
 
-    /// The top-level locations, each with the locations in it, ordered by name.
+    /// The top-level locations, each with the locations in it, ordered by name, ignoring case.
     pub async fn location_tree(&self) -> ServiceResult<Vec<LocationNode>> {
-        let rows = sqlx::query(
-            "SELECT id, parent_id, name FROM locations ORDER BY name COLLATE NOCASE, id",
-        )
-        .fetch_all(&self.pool)
-        .await?;
+        let rows = sqlx::query("SELECT id, parent_id, name FROM locations")
+            .fetch_all(&self.pool)
+            .await?;
         let mut children: HashMap<Option<i64>, Vec<(i64, String)>> = HashMap::new();
         for row in rows {
             let child = (row.try_get("id")?, row.try_get("name")?);
             let parent = row.try_get("parent_id")?;
             children.entry(parent).or_default().push(child);
+        }
+        // Not in SQL, since SQLite's NOCASE folds ASCII only.
+        for siblings in children.values_mut() {
+            siblings.sort_by_cached_key(|(id, name)| (name.to_lowercase(), *id));
         }
         Ok(nodes_under(None, &mut children))
     }
