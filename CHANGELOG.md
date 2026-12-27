@@ -2,6 +2,10 @@
 
 What changes for those who use PrinceInventory. Versions before 0.3.0 are on the [releases page](https://github.com/princelundgren/prince-inventory/releases).
 
+## Unreleased
+
+- At a terminal, `pinv` asks GitHub at most once a day for the latest version, and says when it is newer. `update_check = false` in its config file or `PINV_NO_UPDATE_CHECK` turns that off.
+
 ## v0.3.1
 
 The database and the backup format are the same as in 0.3.0.

@@ -16,6 +16,7 @@ description: Use when looking up, adding or changing what a PrinceInventory serv
 - **Ask the user before `--yes`.** It deletes without asking, and there is no undo.
 - **Dry-run before a write:** add `--dry-run`, check the planned requests, then run it without. It cannot foresee what only the server finds, such as a location that is not empty.
 - **Never repeat a failed write blindly.** After `network`, a `5xx` or `unexpected_answer` it may have been done, so look first: read the record you changed, or search or list for the one you added. Repeating `item add`, `location add` or `attach add` would make a second one, `import homebox` can add its items twice, and `item adjust` would count twice.
+- **Leave updating `pinv` to the user.** Pass on a line on standard error that a newer version is available.
 
 ## Connection
 

@@ -137,3 +137,21 @@ async fn a_connection_failure_says_why() {
         assert!(error["detail"].as_str().unwrap().contains(cause), "{error}");
     }
 }
+
+#[tokio::test]
+async fn a_run_that_is_not_at_a_terminal_does_not_look_for_a_newer_version() {
+    let (base, _service, _dir) = serve().await;
+    let pinv = Pinv::new(root(&base));
+    let cache = pinv.config_home().join("cache");
+    let mut command = pinv.command(&["status"]);
+    command
+        .env("XDG_CACHE_HOME", &cache)
+        .env_remove("CI")
+        .env_remove("PINV_NO_UPDATE_CHECK");
+
+    let output = command.output().await.unwrap();
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+    assert!(!cache.exists());
+}

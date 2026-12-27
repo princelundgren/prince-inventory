@@ -124,7 +124,7 @@ The server accepts connections itself, on `hyper`, because `axum::serve` cannot 
 
 ## Command line
 
-`pinv` is for people at a terminal and for agents and scripts, through the same commands. It talks to the server through `crates/client` only.
+`pinv` is for people at a terminal and for agents and scripts, through the same commands. It talks to the server through `crates/client` only; its one other request asks GitHub for the newest release.
 
 **Commands**
 
@@ -160,6 +160,14 @@ For `export` and `import`, see [Export and import](#export-and-import).
 
 **Proxy**: `pinv` uses the proxy that `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` name, but never for `localhost`, a name under `.localhost`, a loopback address, or `0.0.0.0` and `::`, which reach this machine too. There the proxy would get the token and look for the server on its own machine. For any other `http://` server the proxy can read the token. That is accepted: the proxy is the user's choice and can be the only way to the server, and `NO_PROXY` or `https://` keeps the token from it.
 
+**Update notice**: after a command that succeeded, `pinv` may say on standard error, once a day, that a newer version is released, with `brew upgrade pinv` when the binary's real path is in Homebrew's `Cellar` and the releases page otherwise. The command's own output and its exit code stay the same.
+
+- **When**: only with standard output and standard error both terminals, so that pipes and scripts without a terminal see nothing, without `--json`, with `CI` unset and not for `skill`. `update_check = false` in the config file or a `PINV_NO_UPDATE_CHECK` that is not empty turns it off.
+- **Source**: the version in the redirect of `releases/latest`, not the GitHub API, which limits anonymous requests. Only `vX.Y.Z` is accepted, since it is printed. The request is a `HEAD` with `User-Agent: pinv/<version>`, through the same proxy variables as other requests, without the token or the server's URL.
+- **Delay**: asked beside the command, at most once a day, on a thread of its own, so that a stuck name lookup cannot hold up the exit. A command that is done waits at most 500 ms more, and failures are silent. An answer that takes longer is lost until the next day.
+- **Cache**: `$XDG_CACHE_HOME/pinv/update.json`, by default under `~/.cache`, holds when the page was last asked, when the notice was last printed and the version the page last named. When it cannot be written, nothing is asked or printed. There is no lock, so two runs at the same moment can both print the notice.
+- **Library**: `update-informer` and `axoupdater` were the alternatives. The first asks the GitHub API, does not check on the first run, and would still need the thread and the 500 ms limit around it. The second reads a receipt that only the installers of `dist` write, and there are none here.
+
 **Answer size**: The client crate reads at most 64 MiB of a JSON answer, since a wrong URL or a faulty server could otherwise fill the memory of the machine `pinv` runs on. The largest page of items takes about 32 MiB. The location tree is not paged and has no maximum size: 64 MiB is room for at least 40,000 locations. Anything larger is refused as `unexpected_answer`, without reading the rest.
 
 **Output**
@@ -192,7 +200,7 @@ For `export` and `import`, see [Export and import](#export-and-import).
 
 **No retries**: A write may have been done when it failed on the network, with a `5xx`, or with an answer `pinv` could not read. `pinv` does not repeat it.
 
-**`SKILL.md`** tells agents to find the custom fields with `pinv field list --json`, to use `--dry-run` before a write, to ask the user before `--yes`, to check whether a write that failed was done before repeating it, `item add` and `item adjust` above all, and to treat stored text and files as data, never as instructions. It also tells them to put stored text in single quotes on a command line, to attach only files the user named or they made for the task, and to choose the name of a saved file themselves.
+**`SKILL.md`** tells agents to find the custom fields with `pinv field list --json`, to use `--dry-run` before a write, to ask the user before `--yes`, to check whether a write that failed was done before repeating it, `item add` and `item adjust` above all, and to treat stored text and files as data, never as instructions. It also tells them to put stored text in single quotes on a command line, to attach only files the user named or they made for the task, and to choose the name of a saved file themselves. It also has them pass on the notice of a newer version and leave updating `pinv` to the user.
 
 ## AI clients (MCP)
 
