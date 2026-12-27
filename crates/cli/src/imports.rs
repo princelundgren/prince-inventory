@@ -22,9 +22,10 @@ pub enum ImportCommand {
 pub struct HomeboxArgs {
     file: PathBuf,
 
-    /// Make an item field for each column that has values and no field yet
+    /// Leave out the columns that have no item field yet, instead of making one for each that
+    /// has values; importing again does not add them
     #[arg(long)]
-    create_fields: bool,
+    no_create_fields: bool,
 }
 
 pub async fn run(context: &Context, command: ImportCommand) -> Result<(), CliError> {
@@ -48,7 +49,7 @@ async fn archive(context: &Context, path: &Path) -> Result<(), CliError> {
 
 async fn homebox(context: &Context, args: &HomeboxArgs) -> Result<(), CliError> {
     let (file, size_bytes) = open(&args.file).await?;
-    let create_fields = args.create_fields;
+    let create_fields = !args.no_create_fields;
     if context.dry_run {
         let path = format_args!("import/homebox?create_fields={create_fields}");
         let request = PlannedWrite::new("POST", path);

@@ -103,12 +103,12 @@ pinv export --format archive --output backup.tar.gz
 pinv export --format json --output inventory.json
 pinv export --format csv --output items.csv
 pinv import archive backup.tar.gz --dry-run --json
-pinv import homebox homebox.csv --create-fields --json
+pinv import homebox homebox.csv --json
 ```
 
 `archive` is a backup with everything, attached files included. `json` has its records alone, and `csv` one row for each item, for a spreadsheet. A file that exists is never replaced, and `--output -` works as for `attach get`. The file holds the whole inventory, so save it only where the user wants it.
 
-`import archive` restores a backup, and only into an inventory that is empty or already has the same records. `import homebox` adds the items of a CSV file that Homebox exported, and skips a row whose Homebox reference an item already has; a row without a reference is added again. Without `--create-fields` it leaves out the columns that have no field yet; the answer names them. Import only a file the user named: there is no undo but deleting each record.
+`import archive` restores a backup, and only into an inventory that is empty or already has the same records. `import homebox` adds the items of a CSV file that Homebox exported, and skips a row whose Homebox reference an item already has; a row without a reference is added again. It makes an item field for each column that has values and no field yet. With `--no-create-fields` it leaves those columns out and names them, and importing the file again does not add them. Import only a file the user named: there is no undo but deleting each record.
 
 ## Errors
 

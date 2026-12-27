@@ -82,9 +82,15 @@ async fn receive(
 #[into_params(parameter_in = Query)]
 #[serde(deny_unknown_fields)]
 pub(super) struct HomeboxQuery {
-    /// Make an item field for each column that has values and no field yet
-    #[serde(default)]
+    /// Make an item field for each column that has values and no field yet. With `false` those
+    /// columns are left out, and a second import does not add them
+    #[serde(default = "creates_fields")]
+    #[param(default = true)]
     create_fields: bool,
+}
+
+fn creates_fields() -> bool {
+    true
 }
 
 /// Import a CSV file of Homebox

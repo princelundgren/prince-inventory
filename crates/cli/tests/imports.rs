@@ -141,8 +141,10 @@ async fn a_homebox_file_is_added_and_the_answer_says_what_was_left_out() {
                r1,Saw,Home / Garage,tools,A1,x\n";
     fs::write(&file, csv).unwrap();
 
-    let without = pinv.run(&["import", "homebox", &file]).await;
-    let again = json_of(&pinv, &["import", "homebox", &file, "--create-fields"]).await;
+    let without = pinv
+        .run(&["import", "homebox", &file, "--no-create-fields"])
+        .await;
+    let again = json_of(&pinv, &["import", "homebox", &file]).await;
 
     assert_eq!(
         without.stdout,
@@ -155,7 +157,7 @@ async fn a_homebox_file_is_added_and_the_answer_says_what_was_left_out() {
     );
 
     let (other, _other_dir) = empty().await;
-    json_of(&other, &["import", "homebox", &file, "--create-fields"]).await;
+    json_of(&other, &["import", "homebox", &file]).await;
     let item = json_of(&other, &["item", "get", "1"]).await;
     assert_eq!(
         item["extra"],
@@ -178,9 +180,15 @@ async fn a_dry_run_shows_the_request_and_sends_nothing() {
             "application/gzip",
         ),
         (
-            &["import", "homebox", &file, "--create-fields"],
+            &["import", "homebox", &file],
             "POST",
             "homebox?create_fields=true",
+            "text/csv",
+        ),
+        (
+            &["import", "homebox", &file, "--no-create-fields"],
+            "POST",
+            "homebox?create_fields=false",
             "text/csv",
         ),
     ] {
