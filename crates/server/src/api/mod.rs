@@ -56,7 +56,7 @@ fn created<T>(path: String, record: T) -> Created<T> {
 
 #[derive(OpenApi)]
 #[openapi(
-    info(title = "Prince Inventory"),
+    info(title = "PrinceInventory"),
     components(schemas(ProblemDetails)),
     modifiers(&SecuritySchemes)
 )]

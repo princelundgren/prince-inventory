@@ -1,6 +1,10 @@
 # Changelog
 
-What changes for those who use Prince Inventory. Versions before 0.3.0 are on the [releases page](https://github.com/princelundgren/prince-inventory/releases).
+What changes for those who use PrinceInventory. Versions before 0.3.0 are on the [releases page](https://github.com/princelundgren/prince-inventory/releases).
+
+## Unreleased
+
+- The app is called PrinceInventory, in one word. The commands and the names of the downloads stay as they are.
 
 ## v0.3.0
 

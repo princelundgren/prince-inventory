@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Prince Inventory",
+    "title": "PrinceInventory",
     "description": "",
     "license": {
       "name": "MIT",

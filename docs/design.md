@@ -1,8 +1,8 @@
-# Prince Inventory — Design
+# PrinceInventory — Design
 
 ## Overview and Goals
 
-Prince Inventory is a self-hosted, single-household inventory system built in Rust with SQLite storage, an optional embedded React SPA, and a standalone CLI (`pinv`). It keeps the database schema minimal and lets users define typed custom fields for tools, hardware, single-board computers, purchases, and consumables.
+PrinceInventory is a self-hosted, single-household inventory system built in Rust with SQLite storage, an optional embedded React SPA, and a standalone CLI (`pinv`). It keeps the database schema minimal and lets users define typed custom fields for tools, hardware, single-board computers, purchases, and consumables.
 
 - **Single-binary deployment**: One Rust server binary (`prince-inventory`) serves the REST API, SQLite storage, and (when built with `--features embed-web`) the compiled React SPA.
 - **Minimal core + typed custom fields**: Core tables store identity, quantity, location hierarchy, tags, and content-addressed attachments; domain-specific attributes live in Spoolman-style typed custom field definitions (`extra_field_definitions`).

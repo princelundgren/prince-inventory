@@ -74,7 +74,7 @@ function Layout() {
         sideNav={<LocationNav />}
         topNav={
           <TopNav
-            heading={<TopNavHeading heading="Prince Inventory" headingHref="/" />}
+            heading={<TopNavHeading heading="PrinceInventory" headingHref="/" />}
             endContent={
               <>
                 <Button label="Settings" variant="ghost" href="/settings/fields" />

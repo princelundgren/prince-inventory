@@ -200,7 +200,7 @@ async fn embedded_web_serves_spa_and_rejects_missing_api_or_post() {
 
     let spa_route = http.get(format!("{base}/items/42")).send().await.unwrap();
     assert_eq!(spa_route.status(), 200);
-    assert!(spa_route.text().await.unwrap().contains("Prince Inventory"));
+    assert!(spa_route.text().await.unwrap().contains("PrinceInventory"));
 
     let missing_api = http
         .get(format!("{base}/api/missing"))

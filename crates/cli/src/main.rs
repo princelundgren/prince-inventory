@@ -32,7 +32,7 @@ use crate::output::{Format, is_standard_output};
 use crate::tags::TagCommand;
 
 #[derive(Debug, Parser)]
-#[command(name = "pinv", version, about = "CLI client for Prince Inventory")]
+#[command(name = "pinv", version, about = "CLI client for PrinceInventory")]
 struct Cli {
     #[command(flatten)]
     connection: ConnectionOptions,

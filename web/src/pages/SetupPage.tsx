@@ -27,7 +27,7 @@ export function SetupPage() {
 
   return (
     <WelcomePage
-      title="Set up Prince Inventory"
+      title="Set up PrinceInventory"
       description="Choose the password that signs you in."
       submitLabel="Set password"
       canSubmit={token.trim() !== '' && password !== '' && repeated !== ''}
