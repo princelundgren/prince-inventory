@@ -41,7 +41,7 @@ pub(super) struct ItemListQuery {
     field: Vec<String>,
 }
 
-/// List items, oldest first
+/// List items, newest first
 #[utoipa::path(
     get,
     path = "/items",

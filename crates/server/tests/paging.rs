@@ -106,10 +106,20 @@ async fn the_archived_filter_counts_what_it_returns() {
     }
     let two = page(2, 0);
 
-    for (filter, total, rows) in [
-        (ArchivedFilter::default(), 2, &["saw a", "saw c"][..]),
-        (ArchivedFilter::Include, 3, &["saw a", "saw b"]),
-        (ArchivedFilter::Only, 1, &["saw b"]),
+    for (filter, total, newest, best) in [
+        (
+            ArchivedFilter::default(),
+            2,
+            &["saw c", "saw a"][..],
+            &["saw a", "saw c"][..],
+        ),
+        (
+            ArchivedFilter::Include,
+            3,
+            &["saw c", "saw b"],
+            &["saw a", "saw b"],
+        ),
+        (ArchivedFilter::Only, 1, &["saw b"], &["saw b"]),
     ] {
         let listed = service.list_items(&filter.into(), two).await.unwrap();
         let found = service
@@ -117,7 +127,7 @@ async fn the_archived_filter_counts_what_it_returns() {
             .await
             .unwrap();
 
-        for page in [listed, found] {
+        for (page, rows) in [(listed, newest), (found, best)] {
             assert_eq!(page.total, total, "{filter:?}");
             assert_eq!(names(&page, |item| &item.name), rows, "{filter:?}");
         }

@@ -33,13 +33,16 @@ async fn refused(service: &Service, csv: &str) -> String {
     import(service, csv, true).await.unwrap_err().to_string()
 }
 
+/// All items in the order they were added, which is the order of the file.
 async fn items(service: &Service) -> Vec<Item> {
     let filter = ItemFilter {
         archived: ArchivedFilter::Include,
         ..ItemFilter::default()
     };
-    let items = service.list_items(&filter, PageRequest::default());
-    items.await.unwrap().items
+    let listed = service.list_items(&filter, PageRequest::default());
+    let mut items = listed.await.unwrap().items;
+    items.reverse();
+    items
 }
 
 fn path<'a>(mut location: &'a Location, all: &'a [Location]) -> String {

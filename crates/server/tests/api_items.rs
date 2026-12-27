@@ -80,7 +80,7 @@ async fn the_list_pages_and_filters() {
     let list = |query: &str| common::http().get(format!("{base}/items?{query}")).send();
 
     for (query, total, names) in [
-        ("", 2, vec!["a", "c"]),
+        ("", 2, vec!["c", "a"]),
         ("archived=include&limit=1&offset=1", 3, vec!["b"]),
         ("archived=only", 1, vec!["b"]),
     ] {

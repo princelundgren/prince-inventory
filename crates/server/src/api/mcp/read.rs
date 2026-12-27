@@ -46,7 +46,9 @@ struct FieldArguments {
 #[serde(deny_unknown_fields)]
 struct SearchArguments {
     /// Words an item must all have, in its name, description, tags or custom fields; the last also
-    /// matches as a prefix. Leave out to list by ID
+    /// matches as a prefix. Forms of a word are not matched, so search for the singular, or the
+    /// start of the word, before saying that an item is not there. Leave out to list the newest
+    /// items first
     #[serde(default)]
     #[schemars(length(max = MAX_SEARCH_QUERY_LEN))]
     query: String,

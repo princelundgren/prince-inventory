@@ -84,13 +84,23 @@ async fn the_tree_nests_locations_by_parent_and_name() {
     let attic = add(&service, "attic", Some(house)).await;
     add(&service, "Basement", Some(house)).await;
     add(&service, "barn", None).await;
+    add(&service, "Örtagård", None).await;
+    add(&service, "ö", None).await;
     add(&service, "box", Some(attic)).await;
 
     let tree = common::http().get(format!("{base}/locations/tree")).send();
     let tree: Vec<LocationNode> = tree.await.unwrap().json().await.unwrap();
 
     let outline: Vec<String> = tree.iter().map(outline).collect();
-    assert_eq!(outline, ["barn()", "house(attic(box()) Basement())"]);
+    assert_eq!(
+        outline,
+        [
+            "barn()",
+            "house(attic(box()) Basement())",
+            "ö()",
+            "Örtagård()"
+        ]
+    );
 }
 
 #[tokio::test]

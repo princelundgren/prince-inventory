@@ -20,7 +20,7 @@ use crate::tags::find_tags;
 
 #[derive(Debug, Subcommand)]
 pub enum ItemCommand {
-    /// List the items, oldest first
+    /// List the items, newest first
     List {
         #[command(flatten)]
         filter: FilterArgs,

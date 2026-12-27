@@ -197,8 +197,8 @@ async fn a_search_takes_words_and_filters_and_leaves_the_long_parts_out() {
     service.create_item(&old).await.unwrap();
 
     for (arguments, expected) in [
-        (json!({}), vec!["drill", "saw"]),
-        (json!({"query": "  "}), vec!["drill", "saw"]),
+        (json!({}), vec!["saw", "drill"]),
+        (json!({"query": "  "}), vec!["saw", "drill"]),
         (json!({"query": "cordl"}), vec!["drill"]),
         (json!({"query": "--"}), vec![]),
         (json!({"query": "drill", "location_id": room.0}), vec![]),
@@ -214,14 +214,17 @@ async fn a_search_takes_words_and_filters_and_leaves_the_long_parts_out() {
         (json!({"archived": "only"}), vec!["anvil"]),
         (
             json!({"archived": "include"}),
-            vec!["drill", "saw", "anvil"],
+            vec!["anvil", "saw", "drill"],
         ),
     ] {
         let page = data(&base, "search_items", arguments.clone()).await;
         assert_eq!(names(&page), expected, "{arguments}");
     }
     let second = data(&base, "search_items", json!({"limit": 1, "offset": 1})).await;
-    assert_eq!((names(&second), &second["total"]), (vec!["saw"], &json!(2)));
+    assert_eq!(
+        (names(&second), &second["total"]),
+        (vec!["drill"], &json!(2))
+    );
     let found = data(&base, "search_items", json!({"query": "drill"})).await;
     assert_eq!(
         found["items"][0],
