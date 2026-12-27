@@ -7,7 +7,7 @@ A self-hosted, single-household inventory server, CLI (`pinv`), and optional emb
 
 ## Why Prince Inventory
 
-- **Minimal core schema + typed custom fields**: Store items, nested locations, tags, and content-addressed attachments while defining domain-specific attributes (tools, hardware, SBCs, consumables, purchases) as typed custom fields instead of hard-coded columns.
+- **Minimal core schema + typed custom fields**: Store items, nested locations, tags, and content-addressed attachments while defining domain-specific attributes (tools, hardware, SBCs, consumables, purchases) as typed custom fields instead of hard-coded columns. They are only recorded: nothing reminds you of an expiry date, the end of a warranty or a low quantity.
 - **Single binary**: One Rust server binary (`prince-inventory`) serves the REST API, SQLite database, and optionally embeds the compiled SPA via `--features embed-web`.
 - **CLI-first for humans and AI agents**: `pinv` shares domain types and the async HTTP client with the server, supports `--json` (with `--dry-run` and `--yes` for commands that write), and avoids passing raw tokens on argv (`PINV_TOKEN`, `--token-file` or the config file).
 - **QR labels**: The web UI prints labels, and scanning one with a phone's camera opens its item.
