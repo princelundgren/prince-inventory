@@ -4,6 +4,7 @@ mod common;
 
 #[cfg(target_os = "linux")]
 use std::process::Stdio;
+use std::sync::{Arc, Mutex};
 
 use axum::http::StatusCode;
 use axum::routing::{get, patch, post, put};
@@ -97,7 +98,7 @@ async fn items_are_narrowed_by_location_tag_and_field() {
             let run = pinv.run(&[command, filter].concat()).await;
 
             let expected = if matches {
-                "#1 Hex key (quantity 1)\n"
+                "#1 Hex key (quantity 1) in Room / Drawer (#2)\n"
             } else {
                 ""
             };
@@ -133,6 +134,15 @@ async fn stored_escape_sequences_are_not_printed_raw() {
     let item = service.create_item(&draft).await.unwrap();
     let tag = service.create_tag(stored).await.unwrap();
     service.add_item_tag(item.id, tag.id).await.unwrap();
+    let place = service.create_location(&LocationDraft::new(stored)).await;
+    pinv.run(&[
+        "item",
+        "move",
+        "1",
+        "--to",
+        &place.unwrap().id.0.to_string(),
+    ])
+    .await;
 
     for command in [
         &["item", "get", "1"][..],
@@ -153,6 +163,7 @@ async fn stored_escape_sequences_are_not_printed_raw() {
         "{shown}"
     );
     assert!(shown.contains("\ntags: a\\u{1b}"), "{shown}");
+    assert!(shown.contains("\nlocation: a\\u{1b}[2J"), "{shown}");
     assert!(shown.ends_with("\n  second line\n"), "{shown}");
     let got = json_of(&pinv, &["item", "get", "1"]).await;
     assert_eq!(got["name"], stored);
@@ -507,7 +518,10 @@ async fn moving_an_item_out_clears_its_location() {
     let moved = json_of(&pinv, &["item", "move", "1", "--nowhere"]).await;
 
     assert_eq!((neither.code, nowhere_to_go.code), (Some(2), Some(3)));
-    assert_eq!(there.stdout, "#1 Drill (quantity 1)\nlocation: #1\n");
+    assert_eq!(
+        there.stdout,
+        "#1 Drill (quantity 1)\nlocation: Shelf (#1)\n"
+    );
     assert_eq!(moved["location_id"], Value::Null);
 }
 
@@ -527,4 +541,132 @@ async fn an_item_is_only_deleted_when_agreed_to() {
     );
     assert_eq!(unknown.code, Some(3));
     assert_eq!(json_of(&pinv, &["item", "list"]).await["total"], 1);
+}
+
+#[tokio::test]
+async fn text_says_where_an_item_is_by_the_names_of_the_locations() {
+    let (pinv, service, dir) = inventory().await;
+    let shed = service.create_location(&LocationDraft::new("Shed")).await;
+    let mut shelf = LocationDraft::new("Shelf");
+    shelf.parent_id = Some(shed.unwrap().id);
+    service.create_location(&shelf).await.unwrap();
+    let manual = dir.path().join("manual.pdf");
+    std::fs::write(&manual, "pdf").unwrap();
+    let place = "Shed / Shelf (#2)";
+
+    let added = pinv
+        .run(&["item", "add", "--name", "Drill", "--location-id", "2"])
+        .await;
+    let attach = ["attach", "add", manual.to_str().unwrap(), "--item", "1"];
+    json_of(&pinv, &attach).await;
+
+    for command in [
+        &["item", "get", "1"][..],
+        &["item", "edit", "1", "--name", "Driver"],
+        &["item", "move", "1", "--to", "2"],
+        &["item", "adjust", "1", "1"],
+    ] {
+        let run = pinv.run(command).await;
+
+        let line = format!("\nlocation: {place}\n");
+        assert!(run.stdout.contains(&line), "{command:?}: {}", run.stdout);
+    }
+    assert!(
+        added.stdout.contains(&format!("\nlocation: {place}\n")),
+        "{}",
+        added.stdout
+    );
+    for command in [&["item", "list"][..], &["item", "search", "driver"]] {
+        let run = pinv.run(command).await;
+
+        assert_eq!(
+            run.stdout,
+            format!("#1 Driver (quantity 2) in {place}\n"),
+            "{command:?}"
+        );
+    }
+    let shown = pinv.run(&["item", "get", "1"]).await.stdout;
+    assert!(shown.contains("\nfiles: manual.pdf"), "{shown}");
+    let got = json_of(&pinv, &["item", "get", "1"]).await;
+    assert_eq!(got["location_id"], 2);
+    assert!(got.get("files").is_none(), "{got}");
+}
+
+/// A server whose one item is in location 4, whose tree it answers with `tree`, and that notes
+/// each request for it.
+async fn with_tree(tree: (StatusCode, Value)) -> (String, Arc<Mutex<usize>>) {
+    let reads = Arc::new(Mutex::new(0));
+    let noted = reads.clone();
+    let item = json!({"id": 7, "name": "Drill", "description": "", "quantity": 1,
+        "location_id": 4, "extra": {}, "archived": false, "created_at": "", "updated_at": ""});
+    let page = json!({"items": [item], "total": 1, "limit": 50, "offset": 0});
+    let router = Router::new()
+        .route(
+            "/api/v1/locations/tree",
+            get(move || async move {
+                *noted.lock().unwrap() += 1;
+                (tree.0, Json(tree.1))
+            }),
+        )
+        .route("/api/v1/items", get(Json(page)))
+        .route("/api/v1/items/7", patch(Json(item.clone())))
+        .route("/api/v1/items/7/adjust", post(Json(item)));
+    (serve_router(router).await, reads)
+}
+
+#[tokio::test]
+async fn files_after_the_first_page_are_counted() {
+    let item = json!({"id": 7, "name": "Drill", "description": "", "quantity": 1,
+        "location_id": null, "extra": {}, "archived": false, "created_at": "", "updated_at": ""});
+    let file = json!({"id": 1, "entity_type": "item", "entity_id": 7, "filename": "manual.pdf",
+        "mime_type": "application/pdf", "sha256": "0".repeat(64), "size_bytes": 1,
+        "created_at": ""});
+    let files = json!({"items": [file], "total": 4, "limit": 1, "offset": 0});
+    let router = Router::new()
+        .route("/api/v1/items/7", get(Json(item)))
+        .route("/api/v1/items/7/tags", get(Json(json!([]))))
+        .route("/api/v1/items/7/attachments", get(Json(files)));
+    let pinv = Pinv::new(&serve_router(router).await);
+
+    let shown = pinv.run(&["item", "get", "7"]).await;
+
+    assert_eq!(shown.stderr, "");
+    assert!(
+        shown.stdout.contains("manual.pdf, and 3 more"),
+        "{}",
+        shown.stdout
+    );
+}
+
+async fn serve_router(router: Router) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await });
+    url
+}
+
+#[tokio::test]
+async fn a_location_without_a_name_to_show_is_shown_by_its_number() {
+    for tree in [
+        (StatusCode::INTERNAL_SERVER_ERROR, json!({})),
+        (StatusCode::OK, json!([])),
+    ] {
+        let (url, reads) = with_tree(tree).await;
+        let pinv = Pinv::new(&url);
+
+        for command in [
+            &["item", "move", "7", "--to", "4"][..],
+            &["item", "adjust", "7", "1"],
+        ] {
+            let run = pinv.run(command).await;
+
+            assert_eq!((run.code, run.stderr.as_str()), (Some(0), ""));
+            assert_eq!(run.stdout, "#7 Drill (quantity 1)\nlocation: #4\n");
+        }
+        let listed = pinv.run(&["item", "list"]).await;
+        assert_eq!(listed.stdout, "#7 Drill (quantity 1) in #4\n");
+        assert_eq!(*reads.lock().unwrap(), 3);
+        json_of(&pinv, &["item", "list"]).await;
+        assert_eq!(*reads.lock().unwrap(), 3, "--json reads no tree");
+    }
 }

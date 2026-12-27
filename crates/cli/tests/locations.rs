@@ -82,7 +82,9 @@ async fn a_location_is_added_listed_and_shown() {
     );
     assert_eq!(json_of(&pinv, &["location", "get", "2"]).await, added);
     assert!(
-        shown.stdout.starts_with("#2 Garage\nparent: #1\ncreated: "),
+        shown
+            .stdout
+            .starts_with("#2 Garage\nparent: House (#1)\ncreated: "),
         "{}",
         shown.stdout
     );
@@ -417,4 +419,19 @@ async fn the_planned_delete_is_the_one_sent() {
     }
 
     assert_eq!(*sent.lock().unwrap(), planned);
+}
+
+#[tokio::test]
+async fn a_parent_is_shown_by_its_path_with_hidden_characters_escaped() {
+    let (pinv, service, _dir) = inventory().await;
+    let house = place(&service, "House\u{1b}", None).await;
+    let room = place(&service, "Room", Some(house)).await;
+    place(&service, "Box", Some(room)).await;
+
+    let shown = pinv.run(&["location", "get", "3"]).await.stdout;
+
+    assert!(
+        shown.starts_with("#3 Box\nparent: House\\u{1b} / Room (#2)\ncreated: "),
+        "{shown}"
+    );
 }

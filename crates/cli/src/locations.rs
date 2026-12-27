@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use clap::{Args, Subcommand};
 use prince_inventory_core::{
     DeleteMode, EntityType, Location, LocationDraft, LocationId, LocationNode, LocationPatch,
@@ -8,7 +10,7 @@ use serde_json::json;
 use crate::context::{Context, PlannedWrite};
 use crate::error::CliError;
 use crate::extra;
-use crate::output::{description_lines, escape_line, timestamp_lines};
+use crate::output::{Format, description_lines, escape_line, timestamp_lines};
 use crate::paging::{PageArgs, listing};
 
 #[derive(Debug, Subcommand)]
@@ -123,7 +125,7 @@ pub async fn run(context: &Context, command: LocationCommand) -> Result<(), CliE
         }
         LocationCommand::Get { id } => {
             let location = context.client.get_location(LocationId(id)).await?;
-            context.answer(&location, &details(&location))
+            answer(context, &location).await
         }
         LocationCommand::Add(args) => add(context, args).await,
         LocationCommand::Edit(args) => edit(context, args).await,
@@ -156,7 +158,7 @@ async fn add(context: &Context, args: AddArgs) -> Result<(), CliError> {
         return context.print_plan(&[write]);
     }
     let location = context.client.create_location(&draft).await?;
-    context.answer(&location, &details(&location))
+    answer(context, &location).await
 }
 
 async fn edit(context: &Context, args: EditArgs) -> Result<(), CliError> {
@@ -187,7 +189,7 @@ async fn edit(context: &Context, args: EditArgs) -> Result<(), CliError> {
         return context.print_plan(&[planned_patch(id, &patch)]);
     }
     let location = context.client.patch_location(id, &patch).await?;
-    context.answer(&location, &details(&location))
+    answer(context, &location).await
 }
 
 async fn move_to(
@@ -207,7 +209,7 @@ async fn move_to(
         return context.print_plan(&[planned_patch(id, &patch)]);
     }
     let location = context.client.patch_location(id, &patch).await?;
-    context.answer(&location, &details(&location))
+    answer(context, &location).await
 }
 
 async fn delete(context: &Context, id: LocationId, mode: DeleteMode) -> Result<(), CliError> {
@@ -257,11 +259,16 @@ fn line(location: &Location) -> String {
     format!("#{} {}", location.id.0, escape_line(&location.name))
 }
 
+async fn answer(context: &Context, location: &Location) -> Result<(), CliError> {
+    let paths = LocationPaths::read(context, location.parent_id.is_some()).await;
+    context.answer(location, &details(location, &paths))
+}
+
 /// The location with everything stored about it, the description last.
-fn details(location: &Location) -> String {
+fn details(location: &Location, paths: &LocationPaths) -> String {
     let mut text = line(location);
     if let Some(parent) = location.parent_id {
-        text.push_str(&format!("\nparent: #{}", parent.0));
+        text.push_str(&format!("\nparent: {}", paths.named(parent)));
     }
     text.push_str(&timestamp_lines(&location.created_at, &location.updated_at));
     text.push_str(&extra::lines(&location.extra));
@@ -282,4 +289,38 @@ fn branches(nodes: &[LocationNode], depth: usize) -> Vec<String> {
         lines.extend(branches(&node.children, depth + 1));
     }
     lines
+}
+
+/// Where each location is, by name, for text output.
+pub struct LocationPaths(HashMap<LocationId, String>);
+
+impl LocationPaths {
+    /// Reads the tree, if `context` prints text and a location is `needed`. A tree that cannot be
+    /// read names no location rather than failing a command that has done its work.
+    pub async fn read(context: &Context, needed: bool) -> Self {
+        let mut paths = HashMap::new();
+        if needed
+            && context.format == Format::Text
+            && let Ok(tree) = context.client.location_tree().await
+        {
+            add_paths(&mut paths, &tree, "");
+        }
+        Self(paths)
+    }
+
+    /// `Shed / Shelf (#2)`, or `#2` for a location whose names are not known.
+    pub fn named(&self, id: LocationId) -> String {
+        match self.0.get(&id) {
+            Some(path) => format!("{path} (#{})", id.0),
+            None => format!("#{}", id.0),
+        }
+    }
+}
+
+fn add_paths(paths: &mut HashMap<LocationId, String>, nodes: &[LocationNode], above: &str) {
+    for node in nodes {
+        let path = format!("{above}{}", escape_line(&node.name));
+        add_paths(paths, &node.children, &format!("{path} / "));
+        paths.insert(node.id, path);
+    }
 }
