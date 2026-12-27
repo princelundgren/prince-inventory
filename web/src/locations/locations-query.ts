@@ -14,24 +14,20 @@ export function locationQuery(id: number) {
   });
 }
 
-/** The name of every location in the tree, by its id. */
-export function locationNames(tree: LocationNode[]): Map<number, string> {
-  return new Map(
-    tree.flatMap(({ id, name, children }) => [[id, name] as const, ...locationNames(children)]),
-  );
-}
-
 export interface LocationOption {
   id: number;
+  name: string;
+  /** The names of the locations that contain it, outermost first; empty at the top. */
+  containers: string;
   /** Its name after the names of the locations that contain it. */
   path: string;
 }
 
 /** Every location, each before the ones in it. */
-export function locationOptions(tree: LocationNode[], container = ''): LocationOption[] {
+export function locationOptions(tree: LocationNode[], containers = ''): LocationOption[] {
   return tree.flatMap(({ id, name, children }) => {
-    const path = `${container}${name}`;
-    return [{ id, path }, ...locationOptions(children, `${path} / `)];
+    const path = containers === '' ? name : `${containers} / ${name}`;
+    return [{ id, name, containers, path }, ...locationOptions(children, path)];
   });
 }
 

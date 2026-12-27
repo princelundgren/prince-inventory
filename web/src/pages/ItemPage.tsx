@@ -1,5 +1,4 @@
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
-import { Text } from '@astryxdesign/core/Text';
 import { Token } from '@astryxdesign/core/Token';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router';
@@ -16,6 +15,7 @@ import { itemQuery, itemTagsQuery } from '../items/item-query';
 import { ItemTags } from '../items/ItemTags';
 import { QuantityControl } from '../items/QuantityControl';
 import { LocationTrail } from '../locations/LocationTrail';
+import { Description } from '../text/Description';
 import { ItemNotFound, NotLoaded } from './missing-data';
 import { RecordPage } from './RecordPage';
 
@@ -58,9 +58,7 @@ function ItemDetails({ item, tags, fields, files }: ItemDetailsProps) {
   return (
     <RecordPage title={item.name} badge={item.archived && <Token label="Archived" />}>
       <ItemActions item={item} />
-      {item.description !== '' && (
-        <Text style={{ whiteSpace: 'pre-line' }}>{item.description}</Text>
-      )}
+      {item.description !== '' && <Description text={item.description} />}
       <MetadataList>
         <MetadataListItem label="Quantity">
           <QuantityControl item={item} />

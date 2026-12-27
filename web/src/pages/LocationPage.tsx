@@ -1,5 +1,4 @@
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
-import { Text } from '@astryxdesign/core/Text';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router';
 import type { Attachment, FieldDefinition, Location } from '../api/generated/model';
@@ -13,6 +12,7 @@ import { readWholeNumber } from '../items/item-filter';
 import { LocationActions } from '../locations/LocationActions';
 import { locationQuery } from '../locations/locations-query';
 import { LocationTrail } from '../locations/LocationTrail';
+import { Description } from '../text/Description';
 import { LocationNotFound, NotLoaded } from './missing-data';
 import { RecordPage } from './RecordPage';
 
@@ -48,9 +48,7 @@ function LocationDetails({ location, fields, files }: LocationDetailsProps) {
   return (
     <RecordPage title={location.name}>
       <LocationActions location={location} />
-      {location.description !== '' && (
-        <Text style={{ whiteSpace: 'pre-line' }}>{location.description}</Text>
-      )}
+      {location.description !== '' && <Description text={location.description} />}
       {(location.parent_id !== null || shown.length > 0) && (
         <MetadataList>
           {location.parent_id !== null && (

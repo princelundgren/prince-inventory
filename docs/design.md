@@ -335,12 +335,14 @@ The first version signs in, browses, searches and filters. What [Changing things
 | `/items/{id}/label` | The label of one item |
 
 - **Filters live in the address**, so they survive a reload and can be bookmarked and shared. They have the names the API uses: `q`, `location`, `nested`, `tag`, `field`, `archived` and `offset`. With `q` the list comes from `search`, without it from `items`. An empty `q` is left out, since a search for nothing finds nothing.
-- **Locations**: The tree is in the sidebar on every page but those of labels, which have only the labels and their controls. Choosing a location shows the items in it and in the locations inside it. `location` and `nested=true` are set and removed together, since the API refuses `nested` alone. On the item list the other filters stay; from an item's page the list opens with the location only.
+- **Locations**: The tree is in the sidebar on every page but those of labels, which have only the labels and their controls. Choosing a location shows the items in it and in the locations inside it. The item list names each item's location, with the locations that contain it below, so two of the same name can be told apart. `location` and `nested=true` are set and removed together, since the API refuses `nested` alone. On the item list the other filters stay; from an item's page the list opens with the location only.
+- **Archived items** are marked in the list.
 - **Tags and fields** are chosen from what the server has, reading every page of tags. Any field can be filtered on: a choice or boolean by picking a value, the others by typing one.
 - **Changing a search or a filter** goes back to the first page of results.
+- **Going back** returns to the same place in the list. The page itself scrolls, so React Router's `ScrollRestoration` can restore it.
 - **A filter the API refuses**, such as a deleted tag in an old bookmark, shows the API's message with a way to clear the filters. The filter bar leaves out such a tag or field, so the next change in the bar takes it out of the address. A value the parameter cannot have, such as text for a number or an unknown `archived`, gets the same treatment, rather than a different list than asked for. An `offset` past the last result offers the first page.
 
-**One item**: The page shows the location with the ones that contain it, the tags, whether the item is archived, and the custom fields. An item that does not exist gets a page that says so.
+**One item**: The page shows the location with the ones that contain it, the tags, whether the item is archived, and the custom fields. In its description, as in a location's, `http` and `https` addresses are links; everything else is plain text. An item that does not exist gets a page that says so.
 
 - **Custom fields** are shown with their names, in the order of their definitions. A field without a value is left out.
 - **Values**: A number has its unit, a boolean is "Yes" or "No", and a date is written as stored, `2026-01-31`. A URL is a link; only `http` and `https` can be stored, so it cannot run a script. A choice is an Astryx token, the component for categories and selections.
