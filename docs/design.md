@@ -76,7 +76,7 @@ SQLite runs with `WAL` journal mode, `foreign_keys = ON`, and a connection `busy
   - An undefined field, or a value the field could not hold, such as a choice it does not list, answers `422`. A location or tag that does not exist answers `404`, not an empty list, which would read as an empty drawer. At most 20 tags and 20 fields are taken.
   - One `field` parameter with the key inside was chosen over one parameter per key, such as `field.voltage=12`: OpenAPI can describe it, and a misspelt parameter is still refused.
   - Left out until something needs them: ranges, "any of these tags", and items without a location, tag or value.
-- **Errors**: RFC 9457 `application/problem+json` with a stable snake_case `code`, also for an unknown path or method under `/api`. A `500` carries no cause; the server logs it.
+- **Errors**: RFC 9457 `application/problem+json` with a stable snake_case `code`, also for an unknown path or method under `/api`. A `500` carries no cause; the server logs it. An answer is not logged for its status alone, since a stranger can get `503` at will and would fill the log.
 - **OpenAPI**: `prince-inventory openapi` prints the OpenAPI 3.1 JSON without opening a database or creating a file, with no API browser UI served, from which the client in `web/` is generated; see [Web app](#web-app).
 - **Authentication**: Every route under `/api` is closed unless listed as public; see [Authentication](#authentication).
 - **Cross-site requests**: One that may change something, or starts an export, is refused with `403` when a browser sends it for another origin (`Sec-Fetch-Site`, else `Origin` against `Host`), signing in included.
