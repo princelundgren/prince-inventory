@@ -9,6 +9,8 @@ use prince_inventory_server::{
     ConnectionLimits, DEFAULT_MAX_IMPORT_BYTES, DEFAULT_MAX_UPLOAD_BYTES, PublicUrl, ServerOptions,
     build_router, db, openapi_document, serve,
 };
+use sqlx::SqlitePool;
+use sqlx::migrate::MigrateError;
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
@@ -99,7 +101,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .init();
 
     let pool = db::connect_sqlite(&args.database_url).await?;
-    db::migrate(&pool).await?;
+    migrate(&pool, &args.database_url).await?;
     let service = Service::open(pool.clone(), args.attachments_dir)
         // `main` would print the error's Debug form.
         .map_err(|error| error.to_string())?;
@@ -136,6 +138,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// [`db::migrate`], with a sentence for why it failed.
+async fn migrate(pool: &SqlitePool, database_url: &str) -> Result<(), String> {
+    db::migrate(pool).await.map_err(|error| match error {
+        MigrateError::VersionMissing(_) => format!(
+            "the database {database_url} was made by a newer version of prince-inventory; \
+             run that version, or restore a backup made before the upgrade"
+        ),
+        error => format!("cannot update the database {database_url}: {error}"),
+    })
+}
+
 /// Sets the first password from [`ADMIN_PASSWORD_VARIABLE`]; once one is set, it is ignored.
 async fn set_password_from_environment(service: &Service) -> Result<(), String> {
     let has_password = service.has_password().await;
@@ -160,7 +173,7 @@ async fn reset_password(database_url: &str) -> Result<(), Box<dyn std::error::Er
         .await
         // `main` would print the error's Debug form.
         .map_err(|error| format!("cannot open the database {database_url}: {error}"))?;
-    db::migrate(&pool).await?;
+    migrate(&pool, database_url).await?;
     let password = read_new_password()?;
     let keys = service::reset_password(&pool, &password)
         .await
