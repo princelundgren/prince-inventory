@@ -1,11 +1,11 @@
 ---
 name: pinv
-description: Use when looking up, adding or changing what a Prince Inventory server holds (items, quantities, locations, tags, custom fields, attached files), or when backing it up, restoring it or importing from Homebox, through the pinv command line.
+description: Use when looking up, adding or changing what a PrinceInventory server holds (items, quantities, locations, tags, custom fields, attached files), or when backing it up, restoring it or importing from Homebox, through the pinv command line.
 ---
 
 # pinv
 
-`pinv` is the command line of Prince Inventory, an inventory of items in nested locations. `--help` after an action, as in `item edit --help`, lists the options not shown here.
+`pinv` is the command line of PrinceInventory, an inventory of items in nested locations. `--help` after an action, as in `item edit --help`, lists the options not shown here.
 
 ## Before anything else
 

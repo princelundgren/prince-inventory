@@ -1,11 +1,13 @@
-# Prince Inventory
+<img src="web/public/logo.svg" alt="" width="96" height="96">
+
+# PrinceInventory
 
 [![CI](https://github.com/princelundgren/prince-inventory/actions/workflows/ci.yml/badge.svg)](https://github.com/princelundgren/prince-inventory/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 A self-hosted, single-household inventory server, CLI (`pinv`), and optional embedded React web UI built in Rust with SQLite storage.
 
-## Why Prince Inventory
+## Why PrinceInventory
 
 - **Minimal core schema + typed custom fields**: Store items, nested locations, tags, and content-addressed attachments while defining domain-specific attributes (tools, hardware, SBCs, consumables, purchases) as typed custom fields instead of hard-coded columns. They are only recorded: nothing reminds you of an expiry date, the end of a warranty or a low quantity.
 - **Single binary**: One Rust server binary (`prince-inventory`) serves the REST API, SQLite database, and optionally embeds the compiled SPA via `--features embed-web`.

@@ -22,7 +22,7 @@ export function SignInPage() {
 
   return (
     <WelcomePage
-      title="Prince Inventory"
+      title="PrinceInventory"
       description="Sign in to your inventory."
       submitLabel="Sign in"
       canSubmit={password !== ''}
