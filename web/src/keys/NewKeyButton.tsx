@@ -2,21 +2,23 @@ import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { FormLayout } from '@astryxdesign/core/FormLayout';
-import { useClipboard } from '@astryxdesign/core/hooks';
 import { HStack } from '@astryxdesign/core/HStack';
 import { Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
 import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { VStack } from '@astryxdesign/core/VStack';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { createApiKey } from '../api/generated/client';
 import type { ApiKeyRequest, NewApiKey, Scope } from '../api/generated/model';
-import { hasCode } from '../api/request';
 import { isRefused } from '../api/query-client';
 import { readAgain, writeFailure } from '../api/use-write';
 import { LeaveGuard } from '../pages/LeaveGuard';
+import { useCopy } from '../pages/use-copy';
 import { useFocusRefused } from '../pages/use-focus-refused';
+import { useHeldOpen } from '../pages/use-held-open';
+import { ConfirmationFields } from '../sign-in/ConfirmationFields';
+import { otherFailure } from '../sign-in/refusals';
 import { SCOPES } from './scopes';
 
 /** Creates an API key and shows it, which the server does only once. */
@@ -35,14 +37,7 @@ export function NewKeyButton() {
     gcTime: 0,
   });
   const mustStayOpen = create.isPending || create.isSuccess;
-  // On Android a second "back" closes a dialog whatever its handlers say, unless it has this.
-  useEffect(() => {
-    if (mustStayOpen) {
-      dialog.current?.setAttribute('closedby', 'none');
-    } else {
-      dialog.current?.removeAttribute('closedby');
-    }
-  }, [mustStayOpen]);
+  useHeldOpen(dialog, mustStayOpen);
   const send = (request: ApiKeyRequest) => {
     if (!isSending.current) {
       isSending.current = true;
@@ -111,8 +106,8 @@ function KeyForm({ isCreating, error, clearError, onCreate, onCancel }: KeyFormP
   const createButton = useRef<HTMLButtonElement>(null);
   const [name, setName] = useState('');
   const [scope, setScope] = useState<Scope>('read');
-  const [password, setPassword] = useState('');
-  const isWrongPassword = hasCode(error, 'wrong_password');
+  const [confirmation, setConfirmation] = useState({ password: '', code: '' });
+  const failure = otherFailure(error);
 
   useFocusRefused(form, isCreating);
 
@@ -129,7 +124,7 @@ function KeyForm({ isCreating, error, clearError, onCreate, onCancel }: KeyFormP
               event.preventDefault();
               // The fields cannot keep the focus while they are inert.
               createButton.current?.focus();
-              onCreate({ name, scope, password });
+              onCreate({ name, scope, ...confirmation });
             }}
           >
             <VStack gap={4}>
@@ -157,31 +152,22 @@ function KeyForm({ isCreating, error, clearError, onCreate, onCancel }: KeyFormP
                     />
                   ))}
                 </RadioList>
-                <TextInput
-                  label="Your password"
-                  type="password"
-                  autoComplete="current-password"
-                  isRequired
-                  width="100%"
-                  value={password}
+                <ConfirmationFields
+                  value={confirmation}
                   onChange={(value) => {
-                    setPassword(value);
+                    setConfirmation({ password: value.password, code: value.code ?? '' });
                     clearError();
                   }}
-                  status={
-                    isWrongPassword
-                      ? { type: 'error', message: 'The password is wrong.' }
-                      : undefined
-                  }
+                  error={error}
                 />
               </FormLayout>
-              {error !== null && !isWrongPassword && !hasCode(error, 'unauthenticated') && (
+              {failure !== null && (
                 <Banner
                   role="alert"
                   status="error"
-                  title={writeFailure(error)}
+                  title={writeFailure(failure)}
                   description={
-                    isRefused(error)
+                    isRefused(failure)
                       ? undefined
                       : 'If the list has the key, revoke it, since it cannot be shown again.'
                   }
@@ -201,7 +187,7 @@ function KeyForm({ isCreating, error, clearError, onCreate, onCancel }: KeyFormP
               type="submit"
               form={id}
               variant="primary"
-              isDisabled={password === ''}
+              isDisabled={confirmation.password === ''}
               isLoading={isCreating}
             />
           </HStack>
@@ -217,9 +203,7 @@ interface CreatedKeyProps {
 }
 
 function CreatedKey({ created: { key, token }, onClose }: CreatedKeyProps) {
-  const input = useRef<HTMLInputElement>(null);
-  const [mustCopyByHand, setMustCopyByHand] = useState(false);
-  const { copy, isCopied } = useClipboard({ announce: 'Copied' });
+  const { field, label, warning, copy } = useCopy(token);
 
   return (
     <Layout
@@ -232,34 +216,20 @@ function CreatedKey({ created: { key, token }, onClose }: CreatedKeyProps) {
       content={
         <LayoutContent>
           <TextInput
-            ref={input}
+            ref={field}
             label="Key"
             isReadOnly
             autoComplete="off"
             width="100%"
             value={token}
-            status={
-              mustCopyByHand
-                ? { type: 'warning', message: 'The browser did not copy it. Copy the selected text.' }
-                : undefined
-            }
+            status={warning}
           />
         </LayoutContent>
       }
       footer={
         <LayoutFooter>
           <HStack gap={2} hAlign="end">
-            <Button
-              label={isCopied ? 'Copied' : 'Copy'}
-              onClick={async () => {
-                const hasCopied = await copy(token);
-                setMustCopyByHand(!hasCopied);
-                if (!hasCopied) {
-                  input.current?.focus();
-                  input.current?.select();
-                }
-              }}
-            />
+            <Button label={label} onClick={() => void copy()} />
             <Button label="I have copied it" variant="primary" onClick={onClose} />
           </HStack>
         </LayoutFooter>

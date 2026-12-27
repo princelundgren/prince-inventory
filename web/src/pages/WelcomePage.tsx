@@ -6,8 +6,9 @@ import { FormLayout } from '@astryxdesign/core/FormLayout';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { Logo } from '../Logo';
+import { useFocusRefused } from './use-focus-refused';
 
 interface WelcomePageProps {
   title: string;
@@ -23,10 +24,14 @@ interface WelcomePageProps {
 
 /** The centred form that signing in and first-run setup share. */
 export function WelcomePage(props: WelcomePageProps) {
+  const form = useRef<HTMLFormElement>(null);
+  useFocusRefused(form, props.isSubmitting);
+
   return (
     <Center role="main" minHeight="100dvh" padding={6}>
       <Card padding={8} width="100%" maxWidth={400}>
         <form
+          ref={form}
           onSubmit={(event) => {
             event.preventDefault();
             if (props.canSubmit && !props.isSubmitting) {
