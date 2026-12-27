@@ -6,7 +6,7 @@ import { Theme } from '@astryxdesign/core/theme';
 import { useToast } from '@astryxdesign/core/Toast';
 import { TopNav, TopNavHeading } from '@astryxdesign/core/TopNav';
 import { QueryClientProvider, useMutation, useQueryClient } from '@tanstack/react-query';
-import { createBrowserRouter, Link, Outlet } from 'react-router';
+import { createBrowserRouter, Link, Outlet, ScrollRestoration } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { logOut } from './api/generated/client';
 import { createQueryClient } from './api/query-client';
@@ -56,6 +56,7 @@ function Frame() {
         <SessionGate>
           <Outlet />
         </SessionGate>
+        <ScrollRestoration />
       </Theme>
     </LinkProvider>
   );
@@ -63,23 +64,29 @@ function Frame() {
 
 function Layout() {
   return (
-    <AppShell
-      contentPadding={0}
-      sideNav={<LocationNav />}
-      topNav={
-        <TopNav
-          heading={<TopNavHeading heading="Prince Inventory" headingHref="/" />}
-          endContent={
-            <>
-              <Button label="Settings" variant="ghost" href="/settings/fields" />
-              <SignOutButton />
-            </>
-          }
-        />
-      }
-    >
-      <Outlet />
-    </AppShell>
+    <>
+      {/* What is scrolled into view, as by the Tab key, stops below the top bar. */}
+      <style>{'html { scroll-padding-top: var(--spacing-12); }'}</style>
+      <AppShell
+        // The page itself scrolls, which is what the router can restore.
+        height="auto"
+        contentPadding={0}
+        sideNav={<LocationNav />}
+        topNav={
+          <TopNav
+            heading={<TopNavHeading heading="Prince Inventory" headingHref="/" />}
+            endContent={
+              <>
+                <Button label="Settings" variant="ghost" href="/settings/fields" />
+                <SignOutButton />
+              </>
+            }
+          />
+        }
+      >
+        <Outlet />
+      </AppShell>
+    </>
   );
 }
 

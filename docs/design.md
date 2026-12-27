@@ -337,6 +337,7 @@ The first version signs in, browses, searches and filters. What [Changing things
 - **Archived items** are marked in the list.
 - **Tags and fields** are chosen from what the server has, reading every page of tags. Any field can be filtered on: a choice or boolean by picking a value, the others by typing one.
 - **Changing a search or a filter** goes back to the first page of results.
+- **Going back** returns to the same place in the list. The page itself scrolls, so React Router's `ScrollRestoration` can restore it.
 - **A filter the API refuses**, such as a deleted tag in an old bookmark, shows the API's message with a way to clear the filters. The filter bar leaves out such a tag or field, so the next change in the bar takes it out of the address. A value the parameter cannot have, such as text for a number or an unknown `archived`, gets the same treatment, rather than a different list than asked for. An `offset` past the last result offers the first page.
 
 **One item**: The page shows the location with the ones that contain it, the tags, whether the item is archived, and the custom fields. An item that does not exist gets a page that says so.
