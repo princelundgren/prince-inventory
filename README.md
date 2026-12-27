@@ -29,7 +29,7 @@ docker logs prince-inventory # shows the setup token
 
 Each release publishes the image, for `linux/amd64` and `linux/arm64`. To run a checkout, build it with `docker build --pull -t ghcr.io/princelundgren/prince-inventory .`. It holds the server and the web UI; the database and the attachments are in `/data`. The server runs as user 65532, so a folder mounted there instead of a volume must belong to that user. It needs no other writable path and no capabilities: `--read-only --cap-drop ALL` works. The options below are set as environment variables, and `docker exec -it prince-inventory prince-inventory reset-password` changes the password. A password given as `PRINCE_INVENTORY_ADMIN_PASSWORD` stays readable in `docker inspect`; the setup token does not have that problem.
 
-To reach it from other machines, put a proxy with HTTPS in front and set `PRINCE_INVENTORY_PUBLIC_URL`: over plain HTTP, others on the network can read the password and the session.
+To reach it from other machines, put a proxy with HTTPS in front and set `PRINCE_INVENTORY_PUBLIC_URL`: over plain HTTP, others on the network can read the password and the session. If the internet can reach it, let the proxy limit the requests to `/api/v1/auth/` and the connections from each address. The server cannot, since all requests come from the proxy, and a stranger who keeps sending wrong passwords or holding connections open would keep you out.
 
 ### Run the server
 
@@ -105,7 +105,7 @@ token_file = "token" # relative to this file's folder
 
 ### Connect an AI client
 
-An AI app that speaks the [Model Context Protocol](https://modelcontextprotocol.io) over HTTP can use the inventory at `<server URL>/api/v1/mcp`. Give it an API key with the scope `read` to search and read, or `write` to also add and change things, sent as `Authorization: Bearer <token>`. The server answers only to a host name it knows, so one behind a domain name needs `--public-url` or `PRINCE_INVENTORY_PUBLIC_URL`.
+An AI app that speaks the [Model Context Protocol](https://modelcontextprotocol.io) over HTTP can use the inventory at `<server URL>/api/v1/mcp`. Give it an API key with the scope `read` to search and read, or `write` to also add and change things, sent as `Authorization: Bearer <token>`. The server answers only to a host name it knows, so one behind a domain name needs `--public-url` or `PRINCE_INVENTORY_PUBLIC_URL`. Apps in the cloud, such as Claude on a phone, connect from their maker's servers, so for them the server must be open to the internet over HTTPS. Claude needs it on port 443.
 
 ### Run the web UI in development
 

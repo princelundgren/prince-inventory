@@ -225,7 +225,7 @@ AI apps that cannot run `pinv`, such as those on a phone or on the web, use the 
 - **Quantities are set, not adjusted.** A client may send a call again when the connection breaks, and an adjustment would then count twice. `add_item` and `add_location` can make a second record that way, which is accepted, since it is easy to see. With setting, a change someone else makes after the model read the quantity is lost. That is accepted too.
 - **Stored text is data.** The instructions of the server say so, as `SKILL.md` does. Answers are JSON text with [hidden characters](#command-line) escaped as `pinv --json` does, and not sent as structured content too, where they would arrive unescaped.
 - **Signing in** is by API key in the `Authorization` header only. [Claude](https://claude.com/docs/connectors/custom/remote-mcp) can send one from its web, desktop and phone apps. An app that only signs in through OAuth cannot connect. That is accepted: it would make this server an OAuth provider, or need one beside it.
-- **Reach**: apps in the cloud, Claude's phone app among them, connect from their maker's servers, so the server must be open to the internet over HTTPS, with its host as a `--public-url`. An app on the same network needs neither if it uses the server's IP address; a host name needs the `--public-url`.
+- **Reach**: apps in the cloud, Claude's phone app among them, connect from their maker's servers, so the server must be open to the internet over HTTPS, with its host as a `--public-url`. Claude [connects only to port 443](https://claude.com/docs/connectors/custom/add-unlisted). An app on the same network needs neither if it uses the server's IP address; a host name needs the `--public-url`.
 
 ## Export and import
 
