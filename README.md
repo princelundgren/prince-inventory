@@ -37,7 +37,19 @@ To reach it from other machines, put a proxy with HTTPS in front and set `PRINCE
 cargo run -p prince-inventory-server
 ```
 
-Defaults: `--bind 127.0.0.1:8080` (`PRINCE_INVENTORY_BIND`), `--database-url sqlite://prince-inventory.db` (`PRINCE_INVENTORY_DATABASE_URL`), `--attachments-dir attachments` (`PRINCE_INVENTORY_ATTACHMENTS_DIR`), `--max-upload-bytes 104857600` (`PRINCE_INVENTORY_MAX_UPLOAD_BYTES`, 100 MiB), and `--max-import-bytes 10737418240` (`PRINCE_INVENTORY_MAX_IMPORT_BYTES`, 10 GiB) for restoring an archive. The server answers to `localhost` and to IP addresses. To reach it by another host name, give its URL with `--public-url https://inventory.example.com` (`PRINCE_INVENTORY_PUBLIC_URL`, several separated by commas), behind a proxy that passes `Host` on too. On Unix the database files are readable by their owner only: the server sets that at startup, and does not start if it cannot. The attachments directory is created readable by its owner only, and only one server at a time can use it. At startup the server removes temporary files and the files its database recorded as left over, never one it does not know. Back up and restore the database and the directory together.
+Defaults: `--bind 127.0.0.1:8080` (`PRINCE_INVENTORY_BIND`), `--database-url sqlite://prince-inventory.db` (`PRINCE_INVENTORY_DATABASE_URL`), `--attachments-dir attachments` (`PRINCE_INVENTORY_ATTACHMENTS_DIR`), `--max-upload-bytes 104857600` (`PRINCE_INVENTORY_MAX_UPLOAD_BYTES`, 100 MiB), and `--max-import-bytes 10737418240` (`PRINCE_INVENTORY_MAX_IMPORT_BYTES`, 10 GiB) for restoring an archive. The server answers to `localhost` and to IP addresses. To reach it by another host name, give its URL with `--public-url https://inventory.example.com` (`PRINCE_INVENTORY_PUBLIC_URL`, several separated by commas), behind a proxy that passes `Host` on too. On Unix the database files are readable by their owner only: the server sets that at startup, and does not start if it cannot. The attachments directory is created readable by its owner only, and only one server at a time can use it. At startup the server removes temporary files and the files its database recorded as left over, never one it does not know.
+
+### Back up and upgrade
+
+`pinv export` saves the inventory with its files in one archive while the server runs, and refuses to replace a file. The password and the API keys are not in it. Run it on a schedule, and keep copies on another machine:
+
+```bash
+pinv export --format archive --output "inventory-$(date +%F).tar.gz"
+```
+
+To copy the files instead, stop the server first, then copy the database, a `-wal` file beside it if there is one, and the attachments directory together. A copy made while the server runs can lack the newest records, which may be in the `-wal` file only, or be damaged by a write in the middle of it.
+
+Export before an upgrade: an older server does not start with a database that a newer one has changed.
 
 ### The admin password
 
