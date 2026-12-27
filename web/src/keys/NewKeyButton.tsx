@@ -11,11 +11,12 @@ import { VStack } from '@astryxdesign/core/VStack';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState } from 'react';
 import { createApiKey } from '../api/generated/client';
-import type { ApiKeyDraft, NewApiKey, Scope } from '../api/generated/model';
+import type { ApiKeyRequest, NewApiKey, Scope } from '../api/generated/model';
 import { hasCode } from '../api/request';
 import { isRefused } from '../api/query-client';
 import { readAgain, writeFailure } from '../api/use-write';
 import { LeaveGuard } from '../pages/LeaveGuard';
+import { useFocusRefused } from '../pages/use-focus-refused';
 import { SCOPES } from './scopes';
 
 /** Creates an API key and shows it, which the server does only once. */
@@ -25,7 +26,7 @@ export function NewKeyButton() {
   const [isOpen, setIsOpen] = useState(false);
   const queryClient = useQueryClient();
   const create = useMutation({
-    mutationFn: (draft: ApiKeyDraft) => createApiKey(draft),
+    mutationFn: (request: ApiKeyRequest) => createApiKey(request),
     onSettled: () => {
       isSending.current = false;
       void readAgain(queryClient);
@@ -42,10 +43,10 @@ export function NewKeyButton() {
       dialog.current?.removeAttribute('closedby');
     }
   }, [mustStayOpen]);
-  const send = (draft: ApiKeyDraft) => {
+  const send = (request: ApiKeyRequest) => {
     if (!isSending.current) {
       isSending.current = true;
-      create.mutate(draft);
+      create.mutate(request);
     }
   };
   const close = () => {
@@ -72,6 +73,11 @@ export function NewKeyButton() {
             <KeyForm
               isCreating={create.isPending}
               error={create.error}
+              clearError={() => {
+                if (create.isError) {
+                  create.reset();
+                }
+              }}
               onCreate={send}
               onCancel={close}
             />
@@ -94,15 +100,21 @@ export function NewKeyButton() {
 interface KeyFormProps {
   isCreating: boolean;
   error: Error | null;
-  onCreate: (draft: ApiKeyDraft) => void;
+  clearError: () => void;
+  onCreate: (request: ApiKeyRequest) => void;
   onCancel: () => void;
 }
 
-function KeyForm({ isCreating, error, onCreate, onCancel }: KeyFormProps) {
+function KeyForm({ isCreating, error, clearError, onCreate, onCancel }: KeyFormProps) {
   const id = useId();
+  const form = useRef<HTMLFormElement>(null);
   const createButton = useRef<HTMLButtonElement>(null);
   const [name, setName] = useState('');
   const [scope, setScope] = useState<Scope>('read');
+  const [password, setPassword] = useState('');
+  const isWrongPassword = hasCode(error, 'wrong_password');
+
+  useFocusRefused(form, isCreating);
 
   return (
     <Layout
@@ -110,13 +122,14 @@ function KeyForm({ isCreating, error, onCreate, onCancel }: KeyFormProps) {
       content={
         <LayoutContent>
           <form
+            ref={form}
             id={id}
             noValidate
             onSubmit={(event) => {
               event.preventDefault();
               // The fields cannot keep the focus while they are inert.
               createButton.current?.focus();
-              onCreate({ name, scope });
+              onCreate({ name, scope, password });
             }}
           >
             <VStack gap={4}>
@@ -144,8 +157,25 @@ function KeyForm({ isCreating, error, onCreate, onCancel }: KeyFormProps) {
                     />
                   ))}
                 </RadioList>
+                <TextInput
+                  label="Your password"
+                  type="password"
+                  autoComplete="current-password"
+                  isRequired
+                  width="100%"
+                  value={password}
+                  onChange={(value) => {
+                    setPassword(value);
+                    clearError();
+                  }}
+                  status={
+                    isWrongPassword
+                      ? { type: 'error', message: 'The password is wrong.' }
+                      : undefined
+                  }
+                />
               </FormLayout>
-              {error !== null && !hasCode(error, 'unauthenticated') && (
+              {error !== null && !isWrongPassword && !hasCode(error, 'unauthenticated') && (
                 <Banner
                   role="alert"
                   status="error"
@@ -171,6 +201,7 @@ function KeyForm({ isCreating, error, onCreate, onCancel }: KeyFormProps) {
               type="submit"
               form={id}
               variant="primary"
+              isDisabled={password === ''}
               isLoading={isCreating}
             />
           </HStack>

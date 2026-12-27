@@ -1,5 +1,7 @@
-//! Signing in and first-run setup. Passwords and setup tokens are checked one at a time, a wrong
-//! one holds its turn for a second, and only a few can be waiting.
+//! Signing in, first-run setup and changes to how to sign in. Passwords and setup tokens are
+//! checked one at a time, a wrong one holds its turn for a second, and only a few can be waiting.
+
+mod changes;
 
 use std::io;
 use std::sync::Arc;
@@ -16,10 +18,10 @@ const WRONG_GUESS_WAIT: Duration = Duration::from_secs(1);
 /// A wrong guess keeps its turn for a second, so no more than this many get one in [`TURN_TIMEOUT`].
 const PLACES_IN_LINE: usize = 5;
 
-/// Why nobody was signed in.
+/// Why a sign-in, the setup or a change to how to sign in was turned down.
 #[derive(Debug, Error)]
 pub enum SignInError {
-    #[error("too many sign-ins are waiting; try again shortly")]
+    #[error("too many attempts are waiting; try again shortly")]
     Busy,
     #[error("the password is wrong")]
     WrongPassword,
@@ -29,6 +31,8 @@ pub enum SignInError {
     SetupRequired,
     #[error("a password is set already")]
     AlreadySetUp,
+    #[error("the session has ended")]
+    SessionEnded,
     #[error(transparent)]
     Service(#[from] ServiceError),
 }
@@ -38,8 +42,8 @@ pub fn new_setup_token() -> Result<String, getrandom::Error> {
     new_token()
 }
 
-/// Turns a password, or a setup token and the first password, into a session. Clones share one
-/// turn and one line for it.
+/// Signs in, sets up the first password and makes changes to how to sign in. Clones share one turn
+/// and one line for it.
 #[derive(Clone)]
 pub struct SignIn {
     service: Service,
@@ -104,10 +108,10 @@ impl SignIn {
         .await
     }
 
-    async fn in_turn(
+    async fn in_turn<T: Send + 'static>(
         &self,
-        attempt: impl Future<Output = Result<String, SignInError>> + Send + 'static,
-    ) -> Result<String, SignInError> {
+        attempt: impl Future<Output = Result<T, SignInError>> + Send + 'static,
+    ) -> Result<T, SignInError> {
         let turn = self.turn.clone();
         // Taken before spawning, or tasks would pile up for clients that have hung up.
         let place = self.places.clone().try_acquire_owned();
@@ -153,7 +157,7 @@ mod tests {
         let _held = sign_in.turn.lock().await;
         let started = Instant::now();
 
-        let refused = sign_in.in_turn(async { Ok(String::new()) }).await;
+        let refused = sign_in.in_turn(async { Ok(()) }).await;
 
         assert!(matches!(refused, Err(SignInError::Busy)));
         let waited = started.elapsed();

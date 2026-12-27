@@ -40,7 +40,7 @@ pub(crate) use drain::unread_bodies;
 pub(crate) use problem::ApiError;
 
 const MAX_JSON_BODY_BYTES: usize = 2 * 1024 * 1024;
-/// For setup and sign-in, whose bodies stay in memory while they queue, caller or not.
+/// For bodies with a password, which stay in memory while they queue for a turn.
 const MAX_SIGN_IN_BODY_BYTES: usize = 8 * 1024;
 
 /// The answer to creating a record: 201 with its path in `Location`.
@@ -115,10 +115,13 @@ fn documented_routes() -> OpenApiRouter<Service> {
         ))
         .routes(routes!(import::import_archive))
         .routes(routes!(import::import_homebox));
+    let changes = OpenApiRouter::new()
+        .routes(routes!(api_keys::list_api_keys, api_keys::create_api_key))
+        .route_layer(DefaultBodyLimit::max(MAX_SIGN_IN_BODY_BYTES));
     let admin = OpenApiRouter::new()
         .routes(routes!(auth::log_out))
-        .routes(routes!(api_keys::list_api_keys, api_keys::create_api_key))
-        .routes(routes!(api_keys::revoke_api_key));
+        .routes(routes!(api_keys::revoke_api_key))
+        .merge(changes);
     let v1 = public
         .merge(at(Access::Read, read))
         .merge(at(Access::Write, write))

@@ -39,13 +39,32 @@ pub struct ApiKey {
     pub created_at: String,
 }
 
-/// What a new API key is made from. Read from JSON, an unknown member is refused.
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// What a new API key is made from.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApiKeyDraft {
     pub name: String,
     pub scope: Scope,
+}
+
+/// What asking for a new API key takes: its name and scope, and the admin password again.
+/// Read from JSON, an unknown member is refused.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApiKeyRequest {
+    pub name: String,
+    pub scope: Scope,
+    pub password: String,
+}
+
+impl fmt::Debug for ApiKeyRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ApiKeyRequest")
+            .field("name", &self.name)
+            .field("scope", &self.scope)
+            .field("password", &"[REDACTED]")
+            .finish()
+    }
 }
 
 /// A key just created, with the token that is shown this once.
@@ -133,7 +152,13 @@ mod tests {
             password: secret.clone(),
         };
 
-        let printed = format!("{login:?}{setup:?}");
+        let key = ApiKeyRequest {
+            name: "tablet".to_owned(),
+            scope: Scope::Read,
+            password: secret.clone(),
+        };
+
+        let printed = format!("{login:?}{setup:?}{key:?}");
 
         assert!(!printed.contains(&secret), "{printed}");
     }
@@ -150,17 +175,21 @@ mod tests {
 
     #[test]
     fn keys_have_the_documented_json_form() {
-        let draft = ApiKeyDraft {
+        let request = ApiKeyRequest {
             name: "tablet".to_owned(),
             scope: Scope::Read,
+            password: "p".to_owned(),
         };
 
         assert_eq!(serde_json::to_string(&ApiKeyId(7)).unwrap(), "7");
         for scope in [Scope::Read, Scope::Write, Scope::Manage] {
             assert_eq!(serde_json::to_value(scope).unwrap(), scope.as_str());
         }
-        let read = serde_json::from_str::<ApiKeyDraft>;
-        assert_eq!(read(r#"{"name":"tablet","scope":"read"}"#).unwrap(), draft);
-        assert!(read(r#"{"name":"tablet","scope":"read","extra":1}"#).is_err());
+        let read = serde_json::from_str::<ApiKeyRequest>;
+        let body = r#"{"name":"tablet","scope":"read","password":"p"}"#;
+        assert_eq!(read(body).unwrap(), request);
+        assert!(read(r#"{"name":"tablet","scope":"read"}"#).is_err());
+        let extra = r#"{"name":"tablet","scope":"read","password":"p","extra":1}"#;
+        assert!(read(extra).is_err());
     }
 }

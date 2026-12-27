@@ -19,6 +19,10 @@ use tokio::net::{TcpListener, TcpStream};
 #[allow(dead_code)]
 pub const TEST_KEY: &str = "pinv_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
+/// The admin password of the tests that set one.
+#[allow(dead_code)]
+pub const PASSWORD: &str = "correct horse battery";
+
 /// An HTTP client that sends [`TEST_KEY`].
 #[allow(dead_code)]
 pub fn http() -> reqwest::Client {

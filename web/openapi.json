@@ -52,7 +52,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ApiKeyDraft"
+                "$ref": "#/components/schemas/ApiKeyRequest"
               }
             }
           },
@@ -2639,15 +2639,24 @@
           }
         }
       },
-      "ApiKeyDraft": {
+      "ApiKeyId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "Identifies an API key; never reused."
+      },
+      "ApiKeyRequest": {
         "type": "object",
-        "description": "What a new API key is made from. Read from JSON, an unknown member is refused.",
+        "description": "What asking for a new API key takes: its name and scope, and the admin password again.\nRead from JSON, an unknown member is refused.",
         "required": [
           "name",
-          "scope"
+          "scope",
+          "password"
         ],
         "properties": {
           "name": {
+            "type": "string"
+          },
+          "password": {
             "type": "string"
           },
           "scope": {
@@ -2655,11 +2664,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "ApiKeyId": {
-        "type": "integer",
-        "format": "int64",
-        "description": "Identifies an API key; never reused."
       },
       "Attachment": {
         "allOf": [

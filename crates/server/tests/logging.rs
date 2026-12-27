@@ -178,7 +178,7 @@ async fn a_created_and_a_revoked_api_key_are_logged_on_one_line_each() {
     let cookie = signed_in.headers()[header::SET_COOKIE].to_str().unwrap();
     let cookie = cookie.split(';').next().unwrap().to_owned();
     let keys = format!("{}/api-keys", server.base);
-    let draft = json!({ "name": "tablet\nforged line", "scope": "manage" });
+    let draft = json!({ "name": "tablet\nforged line", "scope": "manage", "password": PASSWORD });
 
     let created = Client::new()
         .post(&keys)
