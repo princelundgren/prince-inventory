@@ -187,12 +187,10 @@ fn temp_file_in(root: &Path) -> io::Result<NamedTempFile> {
 }
 
 fn write_atomically(root: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
-    if !path.try_exists()? {
-        let mut file = temp_file_in(root)?;
-        file.write_all(bytes)?;
-        file.as_file().sync_all()?;
-        file.persist(path)?;
-    }
+    let mut file = temp_file_in(root)?;
+    file.write_all(bytes)?;
+    file.as_file().sync_all()?;
+    file.persist(path)?;
     sync_directory(root)
 }
 

@@ -157,9 +157,9 @@ impl Service {
         .await
     }
 
-    /// Writes the file unless it is already there. A new one is listed as pending first, so that
-    /// an interrupted upload can't leave a file this database does not know about. The caller
-    /// holds the blob lock.
+    /// Writes the file, replacing one that is there, which may be damaged. A new one is listed as
+    /// pending first, so that an interrupted upload can't leave a file this database does not know
+    /// about. The caller holds the blob lock.
     async fn store_blob(&self, digest: &Sha256Digest, bytes: Vec<u8>) -> ServiceResult<()> {
         if !self.blobs.exists(digest).await? {
             let mut tx = self.begin_write().await?;

@@ -82,6 +82,20 @@ async fn stores_content_once_under_its_digest_until_the_last_reference_goes() {
 }
 
 #[tokio::test]
+async fn uploading_a_file_again_mends_a_damaged_copy() {
+    let (service, dir) = service().await;
+    let target = item(&service).await;
+    let first = attach(&service, target, "abc").await;
+    fs::write(dir.path().join("attachments").join(ABC_SHA256), "a").unwrap();
+
+    let second = attach(&service, target, "abc").await;
+
+    for id in [first, second] {
+        assert_eq!(service.read_attachment(id).await.unwrap(), b"abc");
+    }
+}
+
+#[tokio::test]
 async fn rejects_path_like_filenames_without_storing_anything() {
     let (service, dir) = service().await;
     let target = item(&service).await;
