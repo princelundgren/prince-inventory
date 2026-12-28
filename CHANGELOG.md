@@ -7,6 +7,7 @@ What changes for those who use PrinceInventory. Versions before 0.3.0 are on the
 ### New
 
 - A static browser demo (`VITE_DEMO=1`, `pnpm --dir web dev:demo`) runs the web app with sample household data in memory without a server, with a **Reset demo** button and automatic GitHub Pages deployment.
+- Files and screenshots can be attached by dragging and dropping onto the upload dropzone or pasting from the clipboard (`Ctrl+V` / `Cmd+V`) on item and location pages.
 
 ## v0.4.0
 
