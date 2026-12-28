@@ -1004,6 +1004,7 @@ async fn field_values_scopes_items_and_rejects_location_filters_and_missing_keys
         }),
         tags: vec![tag],
         fields: vec![FieldFilter::parse("volts=18").unwrap()],
+        ..ItemFilter::default()
     };
     let scoped = service
         .list_field_values(

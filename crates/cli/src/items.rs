@@ -3,7 +3,7 @@ use prince_inventory_client::{ClientError, InventoryClient};
 use prince_inventory_core::{
     ArchivedFilter, AttachmentTarget, EntityType, FieldFilter, Item, ItemDraft, ItemFilter, ItemId,
     ItemPatch, LocationFilter, LocationId, MAX_PAGE_LIMIT, Page, PageRequest, Quantity,
-    QuantityAdjustment, Tag, TagId, check_extra_size, validate_description, validate_name,
+    QuantityAdjustment, Tag, TagId, TagMode, check_extra_size, validate_description, validate_name,
 };
 use serde::Serialize;
 use serde_json::json;
@@ -74,8 +74,8 @@ pub struct FilterArgs {
     #[arg(long, value_name = "NAME")]
     tag: Vec<String>,
 
-    /// Only items whose custom field has exactly this value, or has it among its choices; more
-    /// than once, all of them
+    /// Only items whose custom field has exactly this value, or has it among its choices;
+    /// repeated values for the same key combine with OR, different keys with AND
     #[arg(long, value_name = "KEY=VALUE")]
     field: Vec<String>,
 }
@@ -100,6 +100,7 @@ impl FilterArgs {
                 nested: self.nested,
             }),
             tags: tags.into_iter().map(|tag| tag.id).collect(),
+            tag_mode: TagMode::All,
             fields,
         })
     }

@@ -93,6 +93,7 @@ fn openapi_prints_every_route_and_creates_no_files() {
         "delete /api/v1/attachments/{id}",
         "get /api/v1/attachments/{id}/content",
         "get /api/v1/tags",
+        "get /api/v1/tags/counts",
         "post /api/v1/tags",
         "get /api/v1/tags/{id}",
         "patch /api/v1/tags/{id}",

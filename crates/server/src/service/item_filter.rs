@@ -1,4 +1,6 @@
-use prince_inventory_core::{ArchivedFilter, EntityType, ItemFilter, LocationFilter};
+use std::collections::BTreeMap;
+
+use prince_inventory_core::{ArchivedFilter, EntityType, ItemFilter, LocationFilter, TagMode};
 use serde_json::Value;
 use sqlx::query::Query;
 use sqlx::sqlite::{Sqlite, SqliteArguments, SqliteConnection};
@@ -7,18 +9,27 @@ use sqlx::types::Json;
 use super::fields::{fetch_fields, json_path};
 use super::{Entity, ServiceResult, require};
 
-/// The SQL condition on `items` that [`Conditions::bind`] fills in. It takes parameters 1 to 5, so
-/// a query's own start at 6.
+/// The SQL condition on `items` that [`Conditions::bind`] fills in. It takes parameters 1 to 6, so
+/// a query's own start at 7.
 macro_rules! meets_filter {
     () => {
         "items.archived BETWEEN ?1 AND ?2 \
          AND (?3 IS NULL OR items.location_id IN (SELECT value FROM json_each(?3))) \
-         AND NOT EXISTS (SELECT 1 FROM json_each(?4) wanted WHERE NOT EXISTS ( \
-             SELECT 1 FROM item_tags \
-             WHERE item_tags.item_id = items.id AND item_tags.tag_id = wanted.value)) \
-         AND NOT EXISTS (SELECT 1 FROM json_each(?5) wanted WHERE NOT EXISTS ( \
+         AND CASE WHEN ?5 THEN ( \
+             json_array_length(?4) = 0 OR EXISTS ( \
+                 SELECT 1 FROM item_tags \
+                 WHERE item_tags.item_id = items.id \
+                   AND item_tags.tag_id IN (SELECT value FROM json_each(?4))) \
+         ) ELSE ( \
+             NOT EXISTS (SELECT 1 FROM json_each(?4) wanted WHERE NOT EXISTS ( \
+                 SELECT 1 FROM item_tags \
+                 WHERE item_tags.item_id = items.id AND item_tags.tag_id = wanted.value)) \
+         ) END \
+         AND NOT EXISTS (SELECT 1 FROM json_each(?6) wanted WHERE NOT EXISTS ( \
              SELECT 1 FROM json_each(items.extra, wanted.value ->> 0) held \
-             WHERE held.value = wanted.value ->> 1))"
+             WHERE EXISTS ( \
+                 SELECT 1 FROM json_each(wanted.value, '$[1]') candidate \
+                 WHERE held.value = candidate.value)))"
     };
 }
 pub(super) use meets_filter;
@@ -29,8 +40,10 @@ pub(super) struct Conditions {
     /// The locations an item can be in; `None` for any, or none at all
     locations: Option<Json<Vec<i64>>>,
     tags: Json<Vec<i64>>,
-    /// Each field's JSON path and the value to find there, itself or in the list there
-    fields: Json<Vec<(String, Value)>>,
+    /// True for [`TagMode::Any`], false for [`TagMode::All`]
+    tag_any: bool,
+    /// Each field's JSON path and the list of accepted values (OR within a key, AND across keys)
+    fields: Json<Vec<(String, Vec<Value>)>>,
 }
 
 impl Conditions {
@@ -47,17 +60,23 @@ impl Conditions {
         for tag in &filter.tags {
             require(conn, Entity::Tag, tag.0).await?;
         }
-        let mut fields = Vec::new();
+        let mut grouped: BTreeMap<String, Vec<Value>> = BTreeMap::new();
         if !filter.fields.is_empty() {
             let definitions = fetch_fields(conn, EntityType::Item).await?;
             for field in &filter.fields {
-                fields.push((json_path(&field.key), field.wanted_value(&definitions)?));
+                let wanted = field.wanted_value(&definitions)?;
+                grouped
+                    .entry(json_path(&field.key))
+                    .or_default()
+                    .push(wanted);
             }
         }
+        let fields: Vec<(String, Vec<Value>)> = grouped.into_iter().collect();
         Ok(Self {
             archived: archived_range(filter.archived),
             locations,
             tags: Json(filter.tags.iter().map(|tag| tag.0).collect()),
+            tag_any: filter.tag_mode == TagMode::Any,
             fields: Json(fields),
         })
     }
@@ -73,6 +92,7 @@ impl Conditions {
             .bind(highest)
             .bind(self.locations.as_ref())
             .bind(&self.tags)
+            .bind(self.tag_any)
             .bind(&self.fields)
     }
 }

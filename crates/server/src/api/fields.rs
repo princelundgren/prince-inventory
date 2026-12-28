@@ -2,7 +2,7 @@ use axum::Json;
 use axum::extract::State;
 use prince_inventory_core::{
     ArchivedFilter, EntityType, FieldDefinition, FieldDeleteMode, FieldDeletion, FieldDraft,
-    FieldKey, FieldOrder, FieldValueCount, PresetRequest, ValidationError,
+    FieldKey, FieldOrder, FieldValueCount, PresetRequest, TagMode, ValidationError,
 };
 use serde::Deserialize;
 use utoipa::IntoParams;
@@ -30,11 +30,15 @@ pub(super) struct FieldValuesQuery {
     /// With `location`: whether items in the locations inside it count too (item fields only)
     #[serde(default, deserialize_with = "given")]
     nested: Option<bool>,
-    /// Only items with this tag; given more than once, with every one of them (item fields only)
+    /// Only items with this tag; combined according to `tag_mode` (item fields only)
     #[serde(default)]
     tag: Vec<i64>,
+    /// How repeated `tag` parameters combine: `all` (default) or `any` (item fields only)
+    #[serde(default, deserialize_with = "given")]
+    #[param(inline)]
+    tag_mode: Option<TagMode>,
     /// Only items whose custom field has this value, or has it among its choices, as `key=value`;
-    /// given more than once, all must match (item fields only)
+    /// repeated values for the same key combine with OR, different keys with AND (item fields only)
     #[serde(default)]
     field: Vec<String>,
 }
@@ -144,6 +148,7 @@ pub(super) async fn list_field_values(
         || query.location.is_some()
         || query.nested.is_some()
         || !query.tag.is_empty()
+        || query.tag_mode.is_some()
         || !query.field.is_empty();
     let values = match entity {
         EntityType::Location => {
@@ -160,6 +165,7 @@ pub(super) async fn list_field_values(
                 query.location,
                 query.nested,
                 &query.tag,
+                query.tag_mode.unwrap_or_default(),
                 &query.field,
             )?;
             service

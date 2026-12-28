@@ -41,7 +41,7 @@ pinv attach list --item 3 --json
 pinv attach get 7 --output manual.pdf
 ```
 
-A paged answer has `items` and `total`: raise `--offset` until you have them all. `item list` and `item search` take the same filters, and an item must meet all of them: `--location` means directly in it unless `--nested` is given, `--tag` and `--field` can be repeated, and `--field` matches a value exactly, not words inside it; for a field that takes several choices, name one of them. Archived items are left out without `--archived include` or `--archived only`. `attach get` never replaces a file; `--output -` writes the file to standard output, for a pipe into another program, and takes no `--json`.
+A paged answer has `items` and `total`: raise `--offset` until you have them all. `item list` and `item search` take the same filters, and an item must meet all of them: `--location` means directly in it unless `--nested` is given, `--tag` can be repeated (all required), and `--field` can be repeated (values for the same key combine with OR, different keys with AND) and matches a value exactly, not words inside it; for a field that takes several choices, name one of them. Archived items are left out without `--archived include` or `--archived only`. `attach get` never replaces a file; `--output -` writes the file to standard output, for a pipe into another program, and takes no `--json`.
 
 ## Custom fields
 

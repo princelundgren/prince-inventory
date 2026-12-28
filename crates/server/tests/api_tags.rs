@@ -1,7 +1,9 @@
 mod common;
 
-use common::{problem, serve};
-use prince_inventory_core::{ItemDraft, Page, Tag};
+use common::{define, problem, serve};
+use prince_inventory_core::{
+    EntityType, FieldType, ItemDraft, LocationDraft, MAX_SEARCH_QUERY_LEN, Page, Tag, TagCount,
+};
 use reqwest::header;
 use serde_json::json;
 
@@ -49,4 +51,195 @@ async fn an_item_gains_and_loses_a_tag() {
     assert!(service.item_tags(item.id).await.unwrap().is_empty());
     let missing = http.put(format!("{of_item}/9")).send().await.unwrap();
     problem(missing, 404, "not_found").await;
+}
+
+#[tokio::test]
+async fn tag_counts_respect_filters_search_and_order() {
+    let (base, service, _dir) = serve().await;
+    let http = common::http();
+    define(&service, EntityType::Item, "brand", FieldType::Text).await;
+
+    let garage = service
+        .create_location(&LocationDraft::new("Garage"))
+        .await
+        .unwrap()
+        .id;
+    let mut bench_draft = LocationDraft::new("Bench");
+    bench_draft.parent_id = Some(garage);
+    let bench = service.create_location(&bench_draft).await.unwrap().id;
+
+    let power = service.create_tag("Power").await.unwrap();
+    let corded = service.create_tag("corded").await.unwrap();
+    let battery = service.create_tag("Battery").await.unwrap();
+    let _unused = service.create_tag("Unused").await.unwrap();
+
+    for (name, loc, brand, archived, tags) in [
+        (
+            "Drill",
+            Some(bench),
+            "ApexTools",
+            false,
+            &[power.id, battery.id][..],
+        ),
+        (
+            "Driver",
+            Some(garage),
+            "ApexTools",
+            false,
+            &[battery.id][..],
+        ),
+        (
+            "Saw",
+            Some(garage),
+            "BrewLab",
+            false,
+            &[power.id, corded.id][..],
+        ),
+        ("Old Saw", Some(bench), "BrewLab", true, &[corded.id][..]),
+    ] {
+        let mut draft = ItemDraft::new(name);
+        draft.location_id = loc;
+        draft.archived = archived;
+        draft.extra.insert("brand".to_owned(), json!(brand));
+        let id = service.create_item(&draft).await.unwrap().id;
+        for &tag_id in tags {
+            service.add_item_tag(id, tag_id).await.unwrap();
+        }
+    }
+
+    let get = async |path: &str| http.get(format!("{base}/{path}")).send().await.unwrap();
+
+    // Active items only, sorted by count DESC then case-insensitive name ASC; unused tag excluded
+    let all_active: Vec<TagCount> = get("tags/counts").await.json().await.unwrap();
+    assert_eq!(
+        all_active,
+        [
+            TagCount {
+                id: battery.id,
+                name: "Battery".to_owned(),
+                count: 2
+            },
+            TagCount {
+                id: power.id,
+                name: "Power".to_owned(),
+                count: 2
+            },
+            TagCount {
+                id: corded.id,
+                name: "corded".to_owned(),
+                count: 1
+            },
+        ]
+    );
+
+    // Archived include
+    let with_archived: Vec<TagCount> = get("tags/counts?archived=include")
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        with_archived,
+        [
+            TagCount {
+                id: battery.id,
+                name: "Battery".to_owned(),
+                count: 2
+            },
+            TagCount {
+                id: corded.id,
+                name: "corded".to_owned(),
+                count: 2
+            },
+            TagCount {
+                id: power.id,
+                name: "Power".to_owned(),
+                count: 2
+            },
+        ]
+    );
+
+    // Location + nested + search + OR field filter
+    let scoped: Vec<TagCount> = get(&format!(
+        "tags/counts?location={}&nested=true&q=saw&archived=include&field=brand%3DBrewLab&field=brand%3DApexTools",
+        garage.0
+    ))
+    .await
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(
+        scoped,
+        [
+            TagCount {
+                id: corded.id,
+                name: "corded".to_owned(),
+                count: 2
+            },
+            TagCount {
+                id: power.id,
+                name: "Power".to_owned(),
+                count: 1
+            },
+        ]
+    );
+
+    // Tag filtering with tag_mode=any vs default all
+    let any_tag: Vec<TagCount> = get(&format!(
+        "tags/counts?tag={}&tag={}&tag_mode=any",
+        battery.id.0, corded.id.0
+    ))
+    .await
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(
+        any_tag,
+        [
+            TagCount {
+                id: battery.id,
+                name: "Battery".to_owned(),
+                count: 2
+            },
+            TagCount {
+                id: power.id,
+                name: "Power".to_owned(),
+                count: 2
+            },
+            TagCount {
+                id: corded.id,
+                name: "corded".to_owned(),
+                count: 1
+            },
+        ]
+    );
+    let all_tags: Vec<TagCount> = get(&format!(
+        "tags/counts?tag={}&tag={}",
+        battery.id.0, corded.id.0
+    ))
+    .await
+    .json()
+    .await
+    .unwrap();
+    assert!(all_tags.is_empty());
+
+    // Blank q returns empty list
+    let blank_q: Vec<TagCount> = get("tags/counts?q=%20%20").await.json().await.unwrap();
+    assert!(blank_q.is_empty());
+
+    // Validation and error handling
+    let long_q = format!("q={}", "a".repeat(MAX_SEARCH_QUERY_LEN + 1));
+    let too_many_tags = "tag=1&".repeat(21);
+    for (query, status, code) in [
+        ("nested=true", 422, "validation"),
+        ("location=999", 404, "not_found"),
+        ("tag=999", 404, "not_found"),
+        ("field=unknown%3D1", 422, "validation"),
+        (long_q.as_str(), 422, "validation"),
+        (too_many_tags.as_str(), 422, "validation"),
+        ("unknown=1", 400, "invalid_request"),
+        ("tag_mode=invalid", 400, "invalid_request"),
+    ] {
+        problem(get(&format!("tags/counts?{query}")).await, status, code).await;
+    }
 }

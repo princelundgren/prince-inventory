@@ -12,7 +12,7 @@ use prince_inventory_core::{
     ArchivedFilter, AttachmentTarget, DeleteMode, EntityType, FieldDeleteMode, FieldDraft,
     FieldFilter, FieldKey, FieldPreset, FieldType, FieldValueCount, Filename, ItemDraft,
     ItemFilter, ItemId, ItemPatch, LocationDraft, LocationFilter, LocationPatch, MimeType,
-    PageRequest, TagDraft,
+    PageRequest, TagCount, TagDraft, TagMode,
 };
 use prince_inventory_server::service::Service;
 use tempfile::TempDir;
@@ -107,6 +107,7 @@ async fn every_part_of_a_filter_is_sent() {
             nested: true,
         }),
         tags,
+        tag_mode: TagMode::All,
         fields: vec![FieldFilter::parse("note=50% & a=b+c").unwrap()],
     };
     let page = PageRequest::default();
@@ -115,7 +116,22 @@ async fn every_part_of_a_filter_is_sent() {
     let found = client.search_items("saw", &all, page).await.unwrap();
 
     assert_eq!(listed.items, std::slice::from_ref(&saw));
-    assert_eq!(found.items, [saw]);
+    assert_eq!(found.items, std::slice::from_ref(&saw));
+    let mut any_tag = all.clone();
+    any_tag.tags.push(unused);
+    any_tag.tag_mode = TagMode::Any;
+    assert_eq!(
+        client.list_items(&any_tag, page).await.unwrap().items,
+        std::slice::from_ref(&saw)
+    );
+    assert_eq!(
+        client
+            .search_items("saw", &any_tag, page)
+            .await
+            .unwrap()
+            .items,
+        [saw]
+    );
     let mut others = [all.clone(), all.clone(), all.clone(), all];
     others[0].archived = ArchivedFilter::Only;
     others[1].location.as_mut().unwrap().nested = false;
@@ -147,7 +163,34 @@ async fn tags_are_managed_and_put_on_items() {
         std::slice::from_ref(&renamed)
     );
     let listed = client.list_tags(PageRequest::default()).await.unwrap();
-    assert_eq!(listed.items, [renamed]);
+    assert_eq!(listed.items, std::slice::from_ref(&renamed));
+    let counts = client
+        .list_tag_counts(Some(&ItemFilter::default()), Some("saw"))
+        .await
+        .unwrap();
+    assert_eq!(
+        counts,
+        [TagCount {
+            id: renamed.id,
+            name: renamed.name.clone(),
+            count: 1,
+        }]
+    );
+    let archived = ItemFilter::from(ArchivedFilter::Only);
+    assert!(
+        client
+            .list_tag_counts(Some(&archived), None)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        client
+            .list_tag_counts(None, Some("hammer"))
+            .await
+            .unwrap()
+            .is_empty()
+    );
     client.remove_item_tag(item, tag.id).await.unwrap();
     assert!(client.item_tags(item).await.unwrap().is_empty());
     client.delete_tag(tag.id).await.unwrap();

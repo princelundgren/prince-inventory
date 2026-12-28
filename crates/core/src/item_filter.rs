@@ -1,3 +1,4 @@
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
@@ -7,15 +8,29 @@ use crate::{
 /// The most tags, and the most custom field values, one [`ItemFilter`] can ask for.
 pub const MAX_FILTER_VALUES: usize = 20;
 
+/// How multiple tag filters combine.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TagMode {
+    /// An item must have every listed tag.
+    #[default]
+    All,
+    /// An item must have at least one of the listed tags.
+    Any,
+}
+
 /// Which items a list or a search looks at: those that meet every part. The default leaves out
 /// archived items and nothing else.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ItemFilter {
     pub archived: ArchivedFilter,
     pub location: Option<LocationFilter>,
-    /// An item must have all of these.
+    /// Tags to match, combined according to [`Self::tag_mode`].
     pub tags: Vec<TagId>,
-    /// An item must have all of these values.
+    /// How multiple [`Self::tags`] combine; defaults to [`TagMode::All`].
+    pub tag_mode: TagMode,
+    /// Custom field filters: values for the same key combine with OR, different keys with AND.
     pub fields: Vec<FieldFilter>,
 }
 

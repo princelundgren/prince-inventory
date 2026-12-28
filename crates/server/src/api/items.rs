@@ -3,6 +3,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use prince_inventory_core::{
     ArchivedFilter, Item, ItemDraft, ItemId, ItemPatch, Page, PageRequest, QuantityAdjustment,
+    TagMode,
 };
 use serde::Deserialize;
 use utoipa::IntoParams;
@@ -32,11 +33,15 @@ pub(super) struct ItemListQuery {
     /// With `location`: whether items in the locations inside it count too
     #[serde(default, deserialize_with = "given")]
     nested: Option<bool>,
-    /// Only items with this tag; given more than once, with every one of them
+    /// Only items with this tag; combined according to `tag_mode`
     #[serde(default)]
     tag: Vec<i64>,
+    /// How repeated `tag` parameters combine: `all` (default) or `any`
+    #[serde(default)]
+    #[param(inline)]
+    tag_mode: TagMode,
     /// Only items whose custom field has this value, or has it among its choices, as `key=value`;
-    /// given more than once, all must match
+    /// repeated values for the same key combine with OR, different keys with AND
     #[serde(default)]
     field: Vec<String>,
 }
@@ -58,6 +63,7 @@ pub(super) async fn list_items(
         query.location,
         query.nested,
         &query.tag,
+        query.tag_mode,
         &query.field,
     )?;
     Ok(Json(service.list_items(&filter, page).await?))

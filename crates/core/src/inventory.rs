@@ -208,6 +208,15 @@ pub struct Tag {
     pub name: String,
 }
 
+/// A tag with how many matching items hold it.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TagCount {
+    pub id: TagId,
+    pub name: String,
+    pub count: i64,
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;

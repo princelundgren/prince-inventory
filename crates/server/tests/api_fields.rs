@@ -227,6 +227,7 @@ async fn field_values_endpoint_returns_counts_and_enforces_filters() {
         "location=1",
         "nested=true",
         "tag=1",
+        "tag_mode=any",
         "field=brand%3DMakita",
         "q=drill",
     ] {
@@ -237,6 +238,62 @@ async fn field_values_endpoint_returns_counts_and_enforces_filters() {
         )
         .await;
     }
+
+    // Multi-select OR within the same field key and tag_mode=any on item field values
+    let tag2 = service.create_tag("cordless").await.unwrap().id;
+    service
+        .add_item_tag(prince_inventory_core::ItemId(2), tag2)
+        .await
+        .unwrap();
+    let or_brands: Vec<FieldValueCount> =
+        get("fields/item/brand/values?field=brand%3DMakita&field=brand%3DBosch")
+            .await
+            .json()
+            .await
+            .unwrap();
+    assert_eq!(
+        or_brands,
+        [
+            FieldValueCount {
+                value: "Makita".to_owned(),
+                count: 2
+            },
+            FieldValueCount {
+                value: "Bosch".to_owned(),
+                count: 1
+            }
+        ]
+    );
+    let any_tags: Vec<FieldValueCount> = get(&format!(
+        "fields/item/brand/values?tag={}&tag={}&tag_mode=any",
+        tag.0, tag2.0
+    ))
+    .await
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(
+        any_tags,
+        [
+            FieldValueCount {
+                value: "Makita".to_owned(),
+                count: 2
+            },
+            FieldValueCount {
+                value: "Bosch".to_owned(),
+                count: 1
+            }
+        ]
+    );
+    let all_tags: Vec<FieldValueCount> = get(&format!(
+        "fields/item/brand/values?tag={}&tag={}&tag_mode=all",
+        tag.0, tag2.0
+    ))
+    .await
+    .json()
+    .await
+    .unwrap();
+    assert!(all_tags.is_empty());
 
     // Invalid item filters match list_items / search_items
     let long_q = format!("q={}", "a".repeat(MAX_SEARCH_QUERY_LEN + 1));
