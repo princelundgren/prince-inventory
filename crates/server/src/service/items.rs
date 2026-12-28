@@ -1,6 +1,6 @@
 use prince_inventory_core::{
-    AttachmentTarget, EntityType, Item, ItemDraft, ItemFilter, ItemId, ItemPatch, LocationId, Page,
-    PageRequest, Quantity, check_extra_size, validate_description, validate_name,
+    AttachmentId, AttachmentTarget, EntityType, Item, ItemDraft, ItemFilter, ItemId, ItemPatch,
+    LocationId, Page, PageRequest, Quantity, check_extra_size, validate_description, validate_name,
 };
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
@@ -16,7 +16,8 @@ macro_rules! select_items {
     ($($tail:tt)+) => {
         concat!(
             "SELECT id, name, description, quantity, location_id, extra, archived, ",
-            "created_at, updated_at FROM items ",
+            crate::service::attachments::primary_image_id_sql!("item", "items.id"),
+            ", created_at, updated_at FROM items ",
             $($tail)+
         )
     };
@@ -211,6 +212,9 @@ pub(super) fn item_from_row(row: &SqliteRow) -> Result<Item, sqlx::Error> {
             .map(LocationId),
         extra: row.try_get::<Json<_>, _>("extra")?.0,
         archived: row.try_get("archived")?,
+        primary_image_id: row
+            .try_get::<Option<i64>, _>("primary_image_id")?
+            .map(AttachmentId),
         created_at: row.try_get("created_at")?,
         updated_at: row.try_get("updated_at")?,
     })

@@ -10,7 +10,7 @@ use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 use prince_inventory_core::{
     AttachmentId, AttachmentTarget, EntityType, FieldType, ItemDraft, ItemId, ItemPatch,
-    LocationDraft, PageRequest,
+    LocationDraft, LocationId, PageRequest,
 };
 use prince_inventory_server::service::{Service, ServiceError, ServiceResult};
 use serde_json::{Value, json};
@@ -212,6 +212,88 @@ async fn a_backup_of_the_first_release_can_be_restored() {
     // The item with ID 4 was deleted before the export.
     let next = service.create_item(&ItemDraft::new("next")).await.unwrap();
     assert_eq!(next.id, ItemId(5));
+}
+
+#[tokio::test]
+async fn an_archive_with_images_and_v010_can_both_be_restored_twice() {
+    // 1. v0.1.0 archive restored twice stays idempotent even though it lacks `primary_image_id`.
+    let (v010, _v010_dir) = service().await;
+    let legacy = include_bytes!("archives/v0.1.0.tar.gz");
+    restore(&v010, legacy).await.unwrap();
+    restore(&v010, legacy).await.unwrap();
+
+    // 2. Inventory with image attachments on an item and location restores primary_image_id and
+    // stays idempotent on double-restore.
+    let (original, _orig_dir) = inventory().await;
+    let item_img = original
+        .attach(
+            AttachmentTarget::Item(ItemId(1)),
+            "drill.png",
+            "image/png",
+            b"png-bytes".to_vec(),
+        )
+        .await
+        .unwrap();
+    let loc_img = original
+        .attach(
+            AttachmentTarget::Location(LocationId(1)),
+            "shelf.jpg",
+            "image/jpeg",
+            b"jpg-bytes".to_vec(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        original.get_item(ItemId(1)).await.unwrap().primary_image_id,
+        Some(item_img.id)
+    );
+    assert_eq!(
+        original
+            .get_location(LocationId(1))
+            .await
+            .unwrap()
+            .primary_image_id,
+        Some(loc_img.id)
+    );
+    let archive = exported(&original).await;
+
+    let (restored, _restored_dir) = service().await;
+    restore(&restored, &archive).await.unwrap();
+    assert_eq!(
+        restored.get_item(ItemId(1)).await.unwrap().primary_image_id,
+        Some(item_img.id)
+    );
+    assert_eq!(
+        restored
+            .get_location(LocationId(1))
+            .await
+            .unwrap()
+            .primary_image_id,
+        Some(loc_img.id)
+    );
+    restore(&restored, &archive).await.unwrap();
+    assert_eq!(exported(&restored).await, archive);
+}
+
+#[tokio::test]
+async fn a_primary_image_id_in_an_archive_is_ignored() {
+    let (service, _dir) = inventory().await;
+    let archive = exported(&service).await;
+    let (from, to) = (r#""primary_image_id":null"#, r#""primary_image_id":7"#);
+    let mut entries = unpacked(&archive);
+    let mut replaced = 0usize;
+    while String::from_utf8_lossy(&entries[0].content).contains(from) {
+        entries = with_json(&entries, from, to);
+        replaced += 1;
+    }
+    assert!(
+        replaced >= 2,
+        "expected location and item entries to contain primary_image_id"
+    );
+
+    restore(&service, &packed(&entries)).await.unwrap();
+
+    assert_eq!(exported(&service).await, archive);
 }
 
 #[tokio::test]

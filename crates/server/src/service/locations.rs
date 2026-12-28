@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 
 use prince_inventory_core::{
-    AttachmentTarget, DeleteMode, EntityType, Location, LocationDraft, LocationId, LocationNode,
-    LocationPatch, MAX_LOCATION_DEPTH, Page, PageRequest, ValidationError, check_extra_size,
-    validate_description, validate_name,
+    AttachmentId, AttachmentTarget, DeleteMode, EntityType, Location, LocationDraft, LocationId,
+    LocationNode, LocationPatch, MAX_LOCATION_DEPTH, Page, PageRequest, ValidationError,
+    check_extra_size, validate_description, validate_name,
 };
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
@@ -16,13 +16,14 @@ use super::{Entity, Service, ServiceError, ServiceResult, require};
 macro_rules! select_locations {
     ($tail:literal) => {
         concat!(
-            "SELECT id, name, parent_id, description, extra, created_at, updated_at ",
+            "SELECT id, name, parent_id, description, extra, ",
+            crate::service::attachments::primary_image_id_sql!("location", "locations.id"),
+            ", created_at, updated_at ",
             "FROM locations ",
             $tail
         )
     };
 }
-pub(super) use select_locations;
 
 impl Service {
     /// Fields with a default that `extra` leaves out are stored with it. Every key of `extra`
@@ -292,6 +293,9 @@ pub(super) fn location_from_row(row: &SqliteRow) -> Result<Location, sqlx::Error
         parent_id: row.try_get::<Option<i64>, _>("parent_id")?.map(LocationId),
         description: row.try_get("description")?,
         extra: row.try_get::<Json<_>, _>("extra")?.0,
+        primary_image_id: row
+            .try_get::<Option<i64>, _>("primary_image_id")?
+            .map(AttachmentId),
         created_at: row.try_get("created_at")?,
         updated_at: row.try_get("updated_at")?,
     })

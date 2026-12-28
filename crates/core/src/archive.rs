@@ -379,6 +379,7 @@ mod tests {
             parent_id: parent.map(LocationId),
             description: String::new(),
             extra: Map::new(),
+            primary_image_id: None,
             created_at: TIME.to_owned(),
             updated_at: TIME.to_owned(),
         }

@@ -22,6 +22,24 @@ macro_rules! select_attachments {
         )
     };
 }
+
+macro_rules! primary_image_id_sql {
+    ($entity_type:literal, $owner_id:literal) => {
+        concat!(
+            "(SELECT a.id FROM attachments a ",
+            "WHERE a.entity_type = '",
+            $entity_type,
+            "' AND a.entity_id = ",
+            $owner_id,
+            " AND lower(trim(CASE WHEN instr(a.mime_type, ';') > 0 ",
+            "THEN substr(a.mime_type, 1, instr(a.mime_type, ';') - 1) ",
+            "ELSE a.mime_type END)) ",
+            "IN ('image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif') ",
+            "ORDER BY a.id ASC LIMIT 1) AS primary_image_id"
+        )
+    };
+}
+pub(super) use primary_image_id_sql;
 pub(super) use select_attachments;
 
 impl Service {

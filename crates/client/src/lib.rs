@@ -474,6 +474,7 @@ mod tests {
             location_id: Some(LocationId(i64::MAX)),
             extra: serde_json::Map::new(),
             archived: false,
+            primary_image_id: None,
             created_at: "2026-01-01T00:00:00.000Z".to_owned(),
             updated_at: "2026-01-01T00:00:00.000Z".to_owned(),
         };
