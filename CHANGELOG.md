@@ -2,6 +2,12 @@
 
 What changes for those who use PrinceInventory. Versions before 0.3.0 are on the [releases page](https://github.com/princelundgren/prince-inventory/releases).
 
+## Unreleased
+
+### New
+
+- A static browser demo (`VITE_DEMO=1`, `pnpm --dir web dev:demo`) runs the web app with sample household data in memory without a server, with a **Reset demo** button and automatic GitHub Pages deployment.
+
 ## v0.4.0
 
 The database changes: an older server does not start with it, so export before you upgrade. The backup format is the same as in 0.3.1.

@@ -1,0 +1,1386 @@
+import type {
+  ApiKey,
+  ApiKeyRequest,
+  Attachment,
+  DeleteFieldMode,
+  DeleteLocationMode,
+  EntityType,
+  FieldDefinition,
+  FieldDeletion,
+  FieldDraft,
+  FieldOrder,
+  FieldPreset,
+  FieldType,
+  Item,
+  ItemDraft,
+  ItemPatch,
+  ListItemsArchived,
+  Location,
+  LocationDraft,
+  LocationNode,
+  LocationPatch,
+  NewApiKey,
+  PageAttachment,
+  PageItem,
+  PageLocation,
+  PageTag,
+  QuantityAdjustment,
+  Scope,
+  Tag,
+  TagDraft,
+} from '../api/generated/model';
+import { ApiError } from '../api/request';
+import { registerAttachmentUrlResolver } from '../files/files-query';
+import {
+  clearDemoAttachmentUrls,
+  deleteDemoAttachmentUrl,
+  demoAttachmentUrl,
+  setDemoAttachmentUrl,
+} from './attachment-urls';
+import { createDemoSeed } from './seed';
+
+const MAX_NAME_LEN = 255;
+const MAX_DESCRIPTION_LEN = 16384;
+const MAX_FIELD_VALUE_LEN = 4096;
+const MAX_FIELDS_PER_ENTITY = 100;
+const MAX_CHOICES = 100;
+const MAX_LOCATION_DEPTH = 32;
+const MAX_LIMIT = 200;
+const DEFAULT_LIMIT = 50;
+const FIELD_KEY_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
+const BIDI_CONTROL_PATTERN = /[\u202A-\u202E\u2066-\u2069]/;
+const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+const VALID_SCOPES: readonly Scope[] = ['read', 'write', 'manage'];
+const INLINE_BLOB_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/webp',
+  'image/avif',
+  'application/pdf',
+]);
+
+const PRESET_DEFINITIONS: Record<FieldPreset, Omit<FieldDefinition, 'sort_order'>[]> = {
+  purchases: [
+    presetField('purchase_date', 'Purchase date', 'date'),
+    presetField('purchase_price', 'Purchase price', 'float'),
+    presetField('vendor', 'Vendor', 'text'),
+    presetField('order_number', 'Order number', 'text'),
+    presetField('purchase_url', 'Purchase URL', 'url'),
+    presetField('warranty_until', 'Warranty until', 'date'),
+  ],
+  product: [
+    presetField('manufacturer', 'Manufacturer', 'text'),
+    presetField('model', 'Model', 'text'),
+    presetField('serial_number', 'Serial number', 'text'),
+    presetField('product_url', 'Product page', 'url'),
+    presetField('manual_url', 'Manual', 'url'),
+  ],
+  hardware: [
+    presetChoice('architecture', 'Architecture', [
+      'arm64',
+      'armv7',
+      'armv6',
+      'x86_64',
+      'riscv64',
+      'xtensa',
+    ]),
+    presetField('memory', 'Memory', 'float', 'GB'),
+    presetChoice(
+      'connectivity',
+      'Connectivity',
+      ['Ethernet', 'Wi-Fi', 'Bluetooth', 'Zigbee', 'Thread', 'LoRa'],
+      true,
+    ),
+  ],
+  consumables: [
+    presetField('expiry_date', 'Expiry date', 'date'),
+    presetField('opened', 'Opened', 'boolean'),
+    presetField('pack_size', 'Pack size', 'integer'),
+    presetField('minimum_quantity', 'Minimum quantity', 'integer'),
+  ],
+};
+
+function presetField(
+  key: string,
+  name: string,
+  field_type: FieldType,
+  unit: string | null = null,
+): Omit<FieldDefinition, 'sort_order'> {
+  return {
+    entity_type: 'item',
+    key,
+    name,
+    field_type,
+    unit,
+    default_value: null,
+    choices: [],
+    multi_choice: false,
+  };
+}
+
+function presetChoice(
+  key: string,
+  name: string,
+  choices: string[],
+  multi_choice = false,
+): Omit<FieldDefinition, 'sort_order'> {
+  return {
+    entity_type: 'item',
+    key,
+    name,
+    field_type: 'choice',
+    unit: null,
+    default_value: null,
+    choices,
+    multi_choice,
+  };
+}
+
+export interface ItemQueryOptions {
+  q?: string;
+  location?: number;
+  nested?: boolean;
+  tags: number[];
+  fields: string[];
+  archived: ListItemsArchived;
+  limit: number;
+  offset: number;
+}
+
+export class DemoStore {
+  private locations = new Map<number, Location>();
+  private tags = new Map<number, Tag>();
+  private fields: FieldDefinition[] = [];
+  private items = new Map<number, Item>();
+  private itemTags = new Map<number, Set<number>>();
+  private attachments = new Map<number, Attachment>();
+  private apiKeys = new Map<number, ApiKey>();
+
+  private nextItemId = 1;
+  private nextLocationId = 1;
+  private nextTagId = 1;
+  private nextAttachmentId = 1;
+  private nextApiKeyId = 1;
+  private generation = 0;
+
+  constructor() {
+    registerAttachmentUrlResolver(demoAttachmentUrl);
+    this.reset();
+  }
+
+  /** Restores clean seed data and revokes any uploaded object URLs. */
+  reset(): void {
+    this.generation += 1;
+    clearDemoAttachmentUrls();
+    const seed = createDemoSeed();
+
+    this.locations = new Map(seed.locations.map((loc) => [loc.id, clone(loc)]));
+    this.tags = new Map(seed.tags.map((tag) => [tag.id, clone(tag)]));
+    this.fields = clone(seed.fields);
+    this.items = new Map(seed.items.map((item) => [item.id, clone(item)]));
+    this.itemTags = new Map(
+      Object.entries(seed.itemTags).map(([itemId, tagIds]) => [Number(itemId), new Set(tagIds)]),
+    );
+    this.attachments = new Map(seed.attachments.map((att) => [att.id, clone(att)]));
+    this.apiKeys = new Map(seed.apiKeys.map((key) => [key.id, clone(key)]));
+
+    for (const [id, url] of Object.entries(seed.attachmentUrls)) {
+      setDemoAttachmentUrl(Number(id), url);
+    }
+
+    this.nextItemId = maxId(this.items.keys()) + 1;
+    this.nextLocationId = maxId(this.locations.keys()) + 1;
+    this.nextTagId = maxId(this.tags.keys()) + 1;
+    this.nextAttachmentId = maxId(this.attachments.keys()) + 1;
+    this.nextApiKeyId = maxId(this.apiKeys.keys()) + 1;
+  }
+
+  listItems(options: ItemQueryOptions): PageItem {
+    const filtered = this.filterItems(options);
+    filtered.sort((a, b) => b.id - a.id);
+    return paginate(filtered, options.limit, options.offset);
+  }
+
+  searchItems(options: ItemQueryOptions): PageItem {
+    const rawQuery = options.q?.trim() ?? '';
+    if (rawQuery === '') {
+      throw new ApiError(422, 'validation', 'query cannot be blank');
+    }
+    if (rawQuery.length > 100) {
+      throw new ApiError(422, 'validation', 'query is too long');
+    }
+    const tokens = rawQuery.toLowerCase().split(/\s+/).filter(Boolean);
+    const filtered = this.filterItems(options);
+
+    const scored: { item: Item; score: number }[] = [];
+    for (const item of filtered) {
+      const score = this.scoreItem(item, tokens);
+      if (score > 0) {
+        scored.push({ item, score });
+      }
+    }
+    scored.sort((a, b) => b.score - a.score || b.item.id - a.item.id);
+    return paginate(
+      scored.map(({ item }) => item),
+      options.limit,
+      options.offset,
+    );
+  }
+
+  getItem(id: number): Item {
+    const item = this.items.get(id);
+    if (!item) {
+      throw new ApiError(404, 'not_found', `item ${id} does not exist`);
+    }
+    return clone(item);
+  }
+
+  createItem(draft: ItemDraft): Item {
+    const name = validateName(draft.name, 'name');
+    const description = validateDescription(draft.description ?? '');
+    const quantity = validateQuantity(draft.quantity ?? 1);
+    const locationId = draft.location_id ?? null;
+    if (locationId !== null && !this.locations.has(locationId)) {
+      throw new ApiError(404, 'not_found', `location ${locationId} does not exist`);
+    }
+    const definitions = this.entityFields('item');
+    const extra: Record<string, unknown> = {};
+    if (draft.extra !== undefined) {
+      for (const [key, value] of Object.entries(draft.extra)) {
+        const def = requireDefinedField(definitions, key);
+        validateFieldValue(def, value);
+        extra[key] = clone(value);
+      }
+    }
+    for (const def of definitions) {
+      if (!(def.key in extra) && def.default_value !== null && def.default_value !== undefined) {
+        extra[def.key] = clone(def.default_value);
+      }
+    }
+
+    const now = new Date().toISOString();
+    const item: Item = {
+      id: this.nextItemId++,
+      name,
+      description,
+      quantity,
+      location_id: locationId,
+      extra,
+      archived: draft.archived ?? false,
+      created_at: now,
+      updated_at: now,
+    };
+    this.items.set(item.id, item);
+    return clone(item);
+  }
+
+  patchItem(id: number, patch: ItemPatch): Item {
+    const existing = this.items.get(id);
+    if (!existing) {
+      throw new ApiError(404, 'not_found', `item ${id} does not exist`);
+    }
+    const next: Item = clone(existing);
+    if (patch.name !== undefined) {
+      next.name = validateName(patch.name, 'name');
+    }
+    if (patch.description !== undefined) {
+      next.description = validateDescription(patch.description);
+    }
+    if (patch.quantity !== undefined) {
+      next.quantity = validateQuantity(patch.quantity);
+    }
+    if (patch.archived !== undefined) {
+      next.archived = Boolean(patch.archived);
+    }
+    if ('location_id' in patch && patch.location_id !== undefined) {
+      if (patch.location_id !== null && !this.locations.has(patch.location_id)) {
+        throw new ApiError(404, 'not_found', `location ${patch.location_id} does not exist`);
+      }
+      next.location_id = patch.location_id;
+    }
+    if (patch.extra !== undefined) {
+      const definitions = this.entityFields('item');
+      for (const [key, value] of Object.entries(patch.extra)) {
+        const def = requireDefinedField(definitions, key);
+        if (value === null) {
+          delete next.extra[key];
+        } else {
+          validateFieldValue(def, value);
+          next.extra[key] = clone(value);
+        }
+      }
+    }
+    next.updated_at = new Date().toISOString();
+    this.items.set(id, next);
+    return clone(next);
+  }
+
+  deleteItem(id: number): void {
+    if (!this.items.has(id)) {
+      throw new ApiError(404, 'not_found', `item ${id} does not exist`);
+    }
+    this.items.delete(id);
+    this.itemTags.delete(id);
+    this.deleteEntityAttachments('item', id);
+  }
+
+  adjustQuantity(id: number, adjustment: QuantityAdjustment): Item {
+    const existing = this.items.get(id);
+    if (!existing) {
+      throw new ApiError(404, 'not_found', `item ${id} does not exist`);
+    }
+    if (!Number.isInteger(adjustment.delta)) {
+      throw new ApiError(422, 'validation', 'delta must be a whole number');
+    }
+    const nextQuantity = existing.quantity + adjustment.delta;
+    if (nextQuantity < 0) {
+      throw new ApiError(422, 'validation', `quantity cannot be negative (got ${nextQuantity})`);
+    }
+    const next: Item = {
+      ...clone(existing),
+      quantity: nextQuantity,
+      updated_at: new Date().toISOString(),
+    };
+    this.items.set(id, next);
+    return clone(next);
+  }
+
+  listItemTags(id: number): Tag[] {
+    if (!this.items.has(id)) {
+      throw new ApiError(404, 'not_found', `item ${id} does not exist`);
+    }
+    const tagIds = this.itemTags.get(id) ?? new Set<number>();
+    return [...tagIds]
+      .map((tagId) => this.tags.get(tagId))
+      .filter((tag): tag is Tag => tag !== undefined)
+      .map(clone)
+      .sort(byName);
+  }
+
+  addItemTag(id: number, tagId: number): void {
+    if (!this.items.has(id)) {
+      throw new ApiError(404, 'not_found', `item ${id} does not exist`);
+    }
+    if (!this.tags.has(tagId)) {
+      throw new ApiError(404, 'not_found', `tag ${tagId} does not exist`);
+    }
+    const set = this.itemTags.get(id) ?? new Set<number>();
+    set.add(tagId);
+    this.itemTags.set(id, set);
+  }
+
+  removeItemTag(id: number, tagId: number): void {
+    if (!this.items.has(id)) {
+      throw new ApiError(404, 'not_found', `item ${id} does not exist`);
+    }
+    if (!this.tags.has(tagId)) {
+      throw new ApiError(404, 'not_found', `tag ${tagId} does not exist`);
+    }
+    this.itemTags.get(id)?.delete(tagId);
+  }
+
+  listLocations(limit: number, offset: number): PageLocation {
+    validatePaging(limit, offset);
+    const list = [...this.locations.values()].sort((a, b) => a.id - b.id);
+    return paginate(list, limit, offset);
+  }
+
+  locationTree(): LocationNode[] {
+    const byParent = new Map<number | null, Location[]>();
+    for (const loc of this.locations.values()) {
+      const bucket = byParent.get(loc.parent_id) ?? [];
+      bucket.push(loc);
+      byParent.set(loc.parent_id, bucket);
+    }
+    const build = (parentId: number | null): LocationNode[] =>
+      (byParent.get(parentId) ?? [])
+        .slice()
+        .sort(byName)
+        .map((loc) => ({
+          id: loc.id,
+          name: loc.name,
+          children: build(loc.id),
+        }));
+    return build(null);
+  }
+
+  getLocation(id: number): Location {
+    const loc = this.locations.get(id);
+    if (!loc) {
+      throw new ApiError(404, 'not_found', `location ${id} does not exist`);
+    }
+    return clone(loc);
+  }
+
+  createLocation(draft: LocationDraft): Location {
+    const name = validateName(draft.name, 'name');
+    const description = validateDescription(draft.description ?? '');
+    const parentId = draft.parent_id ?? null;
+    if (parentId !== null) {
+      if (!this.locations.has(parentId)) {
+        throw new ApiError(404, 'not_found', `location ${parentId} does not exist`);
+      }
+      if (this.locationDepth(parentId) + 1 > MAX_LOCATION_DEPTH) {
+        throw new ApiError(
+          422,
+          'validation',
+          `locations can be nested at most ${MAX_LOCATION_DEPTH} levels deep`,
+        );
+      }
+    }
+    const definitions = this.entityFields('location');
+    const extra: Record<string, unknown> = {};
+    if (draft.extra !== undefined) {
+      for (const [key, value] of Object.entries(draft.extra)) {
+        const def = requireDefinedField(definitions, key);
+        validateFieldValue(def, value);
+        extra[key] = clone(value);
+      }
+    }
+    for (const def of definitions) {
+      if (!(def.key in extra) && def.default_value !== null && def.default_value !== undefined) {
+        extra[def.key] = clone(def.default_value);
+      }
+    }
+    const now = new Date().toISOString();
+    const loc: Location = {
+      id: this.nextLocationId++,
+      name,
+      parent_id: parentId,
+      description,
+      extra,
+      created_at: now,
+      updated_at: now,
+    };
+    this.locations.set(loc.id, loc);
+    return clone(loc);
+  }
+
+  patchLocation(id: number, patch: LocationPatch): Location {
+    const existing = this.locations.get(id);
+    if (!existing) {
+      throw new ApiError(404, 'not_found', `location ${id} does not exist`);
+    }
+    const next: Location = clone(existing);
+    if (patch.name !== undefined) {
+      next.name = validateName(patch.name, 'name');
+    }
+    if (patch.description !== undefined) {
+      next.description = validateDescription(patch.description);
+    }
+    if ('parent_id' in patch && patch.parent_id !== undefined) {
+      const parentId = patch.parent_id;
+      if (parentId !== null) {
+        if (!this.locations.has(parentId)) {
+          throw new ApiError(404, 'not_found', `location ${parentId} does not exist`);
+        }
+        if (parentId === id || this.descendantIds(id).has(parentId)) {
+          throw new ApiError(422, 'validation', 'a location cannot be placed inside itself');
+        }
+        const subtreeHeight = this.subtreeHeight(id);
+        if (this.locationDepth(parentId) + subtreeHeight > MAX_LOCATION_DEPTH) {
+          throw new ApiError(
+            422,
+            'validation',
+            `locations can be nested at most ${MAX_LOCATION_DEPTH} levels deep`,
+          );
+        }
+      }
+      next.parent_id = parentId;
+    }
+    if (patch.extra !== undefined) {
+      const definitions = this.entityFields('location');
+      for (const [key, value] of Object.entries(patch.extra)) {
+        const def = requireDefinedField(definitions, key);
+        if (value === null) {
+          delete next.extra[key];
+        } else {
+          validateFieldValue(def, value);
+          next.extra[key] = clone(value);
+        }
+      }
+    }
+    next.updated_at = new Date().toISOString();
+    this.locations.set(id, next);
+    return clone(next);
+  }
+
+  deleteLocation(id: number, mode: DeleteLocationMode, target?: number): void {
+    const existing = this.locations.get(id);
+    if (!existing) {
+      throw new ApiError(404, 'not_found', `location ${id} does not exist`);
+    }
+    const directItems = [...this.items.values()].filter((item) => item.location_id === id);
+    const directChildren = [...this.locations.values()].filter((loc) => loc.parent_id === id);
+
+    if (mode === 'refuse_if_not_empty') {
+      if (directItems.length > 0 || directChildren.length > 0) {
+        const parts: string[] = [];
+        if (directItems.length > 0) {
+          parts.push(`${directItems.length} ${directItems.length === 1 ? 'item' : 'items'}`);
+        }
+        if (directChildren.length > 0) {
+          parts.push(
+            `${directChildren.length} ${directChildren.length === 1 ? 'location' : 'locations'}`,
+          );
+        }
+        throw new ApiError(409, 'not_empty', `location contains ${parts.join(' and ')}`);
+      }
+    } else if (mode === 'unlink') {
+      const now = new Date().toISOString();
+      for (const item of directItems) {
+        item.location_id = null;
+        item.updated_at = now;
+      }
+      for (const child of directChildren) {
+        child.parent_id = existing.parent_id;
+        child.updated_at = now;
+      }
+    } else if (mode === 'reassign_to') {
+      if (target === undefined) {
+        throw new ApiError(422, 'validation', 'target location is required for reassign_to');
+      }
+      if (!this.locations.has(target)) {
+        throw new ApiError(404, 'not_found', `target location ${target} does not exist`);
+      }
+      if (target === id || this.descendantIds(id).has(target)) {
+        throw new ApiError(
+          422,
+          'validation',
+          'cannot move contents into the deleted location or one inside it',
+        );
+      }
+      const targetDepth = this.locationDepth(target);
+      for (const child of directChildren) {
+        if (targetDepth + this.subtreeHeight(child.id) > MAX_LOCATION_DEPTH) {
+          throw new ApiError(
+            422,
+            'validation',
+            `locations can be nested at most ${MAX_LOCATION_DEPTH} levels deep`,
+          );
+        }
+      }
+      const now = new Date().toISOString();
+      for (const item of directItems) {
+        item.location_id = target;
+        item.updated_at = now;
+      }
+      for (const child of directChildren) {
+        child.parent_id = target;
+        child.updated_at = now;
+      }
+    } else {
+      throw new ApiError(422, 'validation', `invalid delete mode '${String(mode)}'`);
+    }
+
+    this.locations.delete(id);
+    this.deleteEntityAttachments('location', id);
+  }
+
+  listTags(limit: number, offset: number): PageTag {
+    validatePaging(limit, offset);
+    const list = [...this.tags.values()].sort(byName);
+    return paginate(list, limit, offset);
+  }
+
+  getTag(id: number): Tag {
+    const tag = this.tags.get(id);
+    if (!tag) {
+      throw new ApiError(404, 'not_found', `tag ${id} does not exist`);
+    }
+    return clone(tag);
+  }
+
+  createTag(draft: TagDraft): Tag {
+    const name = validateName(draft.name, 'name');
+    this.assertUniqueTagName(name);
+    const tag: Tag = { id: this.nextTagId++, name };
+    this.tags.set(tag.id, tag);
+    return clone(tag);
+  }
+
+  renameTag(id: number, draft: TagDraft): Tag {
+    const existing = this.tags.get(id);
+    if (!existing) {
+      throw new ApiError(404, 'not_found', `tag ${id} does not exist`);
+    }
+    const name = validateName(draft.name, 'name');
+    this.assertUniqueTagName(name, id);
+    const next: Tag = { id, name };
+    this.tags.set(id, next);
+    return clone(next);
+  }
+
+  deleteTag(id: number): void {
+    if (!this.tags.has(id)) {
+      throw new ApiError(404, 'not_found', `tag ${id} does not exist`);
+    }
+    this.tags.delete(id);
+    for (const set of this.itemTags.values()) {
+      set.delete(id);
+    }
+  }
+
+  listFields(entityType: EntityType): FieldDefinition[] {
+    return this.entityFields(entityType).map(clone);
+  }
+
+  getField(entityType: EntityType, key: string): FieldDefinition {
+    validateFieldKey(key);
+    const found = this.fields.find((f) => f.entity_type === entityType && f.key === key);
+    if (!found) {
+      throw new ApiError(404, 'not_found', `field '${key}' does not exist`);
+    }
+    return clone(found);
+  }
+
+  createField(entityType: EntityType, key: string, draft: FieldDraft): FieldDefinition {
+    validateFieldKey(key);
+    const existing = this.entityFields(entityType);
+    if (existing.length >= MAX_FIELDS_PER_ENTITY) {
+      throw new ApiError(
+        422,
+        'validation',
+        `at most ${MAX_FIELDS_PER_ENTITY} fields are allowed per entity type`,
+      );
+    }
+    if (existing.some((f) => f.key === key)) {
+      throw new ApiError(409, 'conflict', `field '${key}' already exists`);
+    }
+    const normalized = validateFieldDraft(draft);
+    const definition: FieldDefinition = {
+      entity_type: entityType,
+      key,
+      ...normalized,
+    };
+    this.fields.push(definition);
+    return clone(definition);
+  }
+
+  updateField(entityType: EntityType, key: string, draft: FieldDraft): FieldDefinition {
+    validateFieldKey(key);
+    const index = this.fields.findIndex((f) => f.entity_type === entityType && f.key === key);
+    if (index === -1) {
+      throw new ApiError(404, 'not_found', `field '${key}' does not exist`);
+    }
+    const normalized = validateFieldDraft(draft);
+    const candidate: FieldDefinition = {
+      entity_type: entityType,
+      key,
+      ...normalized,
+    };
+    const records =
+      entityType === 'item' ? [...this.items.values()] : [...this.locations.values()];
+    for (const record of records) {
+      if (key in record.extra) {
+        try {
+          validateFieldValue(candidate, record.extra[key]);
+        } catch {
+          throw new ApiError(
+            409,
+            'conflict',
+            `existing values on ${entityType}s do not fit the updated field '${key}'`,
+          );
+        }
+      }
+    }
+    this.fields[index] = candidate;
+    return clone(candidate);
+  }
+
+  deleteField(entityType: EntityType, key: string, mode: DeleteFieldMode): FieldDeletion {
+    validateFieldKey(key);
+    if (mode !== 'refuse_if_used' && mode !== 'discard_values') {
+      throw new ApiError(422, 'validation', `invalid delete mode '${String(mode)}'`);
+    }
+    const index = this.fields.findIndex((f) => f.entity_type === entityType && f.key === key);
+    if (index === -1) {
+      throw new ApiError(404, 'not_found', `field '${key}' does not exist`);
+    }
+    const records =
+      entityType === 'item' ? [...this.items.values()] : [...this.locations.values()];
+    const withValue = records.filter((record) => key in record.extra);
+    if (withValue.length > 0 && mode !== 'discard_values') {
+      const noun = withValue.length === 1 ? entityType : `${entityType}s`;
+      throw new ApiError(
+        409,
+        'field_has_values',
+        `field '${key}' is set on ${withValue.length} ${noun}`,
+      );
+    }
+    for (const record of withValue) {
+      delete record.extra[key];
+    }
+    this.fields.splice(index, 1);
+    return { discarded: withValue.length };
+  }
+
+  reorderFields(entityType: EntityType, order: FieldOrder): FieldDefinition[] {
+    const current = this.entityFields(entityType);
+    const seen = new Set<string>();
+    for (const key of order.keys) {
+      if (seen.has(key)) {
+        throw new ApiError(409, 'conflict', `field '${key}' is listed more than once`);
+      }
+      seen.add(key);
+    }
+    if (seen.size !== current.length || current.some((f) => !seen.has(f.key))) {
+      throw new ApiError(409, 'conflict', 'order must list every field of this entity type once');
+    }
+    const rank = new Map(order.keys.map((key, index) => [key, index]));
+    for (const field of this.fields) {
+      if (field.entity_type === entityType) {
+        field.sort_order = rank.get(field.key) ?? 0;
+      }
+    }
+    return this.listFields(entityType);
+  }
+
+  applyFieldPreset(preset: FieldPreset): FieldDefinition[] {
+    const definitions = PRESET_DEFINITIONS[preset];
+    if (!definitions) {
+      throw new ApiError(422, 'validation', `unknown field preset '${String(preset)}'`);
+    }
+    const existing = this.entityFields('item');
+    if (existing.length + definitions.length > MAX_FIELDS_PER_ENTITY) {
+      throw new ApiError(
+        422,
+        'validation',
+        `at most ${MAX_FIELDS_PER_ENTITY} fields are allowed per entity type`,
+      );
+    }
+    const existingKeys = new Set(existing.map((f) => f.key));
+    const conflict = definitions.find((f) => existingKeys.has(f.key));
+    if (conflict) {
+      throw new ApiError(409, 'conflict', `field '${conflict.key}' already exists`);
+    }
+    const nextOrder =
+      existing.length === 0 ? 0 : Math.max(...existing.map((f) => f.sort_order)) + 1;
+    const added: FieldDefinition[] = definitions.map((def, offset) => ({
+      ...clone(def),
+      sort_order: nextOrder + offset,
+    }));
+    this.fields.push(...added);
+    return added.map(clone);
+  }
+
+  listAttachments(
+    entityType: EntityType,
+    entityId: number,
+    limit: number,
+    offset: number,
+  ): PageAttachment {
+    validatePaging(limit, offset);
+    this.assertEntityExists(entityType, entityId);
+    const list = [...this.attachments.values()]
+      .filter((att) => att.entity_type === entityType && att.entity_id === entityId)
+      .sort((a, b) => a.id - b.id);
+    return paginate(list, limit, offset);
+  }
+
+  getAttachment(id: number): Attachment {
+    const att = this.attachments.get(id);
+    if (!att) {
+      throw new ApiError(404, 'not_found', `attachment ${id} does not exist`);
+    }
+    return clone(att);
+  }
+
+  async uploadAttachment(
+    entityType: EntityType,
+    entityId: number,
+    filename: string,
+    mimeType: string,
+    body: Blob,
+  ): Promise<Attachment> {
+    const startGen = this.generation;
+    this.assertEntityExists(entityType, entityId);
+    const cleanName = validateFilename(filename);
+    const cleanMime = mimeType.trim() === '' || mimeType === '*/*' ? 'application/octet-stream' : mimeType.trim();
+    const essence = cleanMime.replace(/;.*/s, '').trim().toLowerCase();
+    const safeBlobType = INLINE_BLOB_TYPES.has(essence) ? essence : 'application/octet-stream';
+    const safeBlob = body.slice(0, body.size, safeBlobType);
+    const sha256 = await sha256Hex(body);
+
+    if (this.generation !== startGen) {
+      throw new ApiError(409, 'conflict', 'demo store was reset during upload');
+    }
+    this.assertEntityExists(entityType, entityId);
+
+    const id = this.nextAttachmentId++;
+    const url =
+      typeof URL.createObjectURL === 'function' ? URL.createObjectURL(safeBlob) : `demo-blob:${id}`;
+    setDemoAttachmentUrl(id, url);
+
+    const attachment: Attachment = {
+      id,
+      entity_type: entityType,
+      entity_id: entityId,
+      filename: cleanName,
+      mime_type: cleanMime,
+      sha256,
+      size_bytes: body.size,
+      created_at: new Date().toISOString(),
+    };
+    this.attachments.set(id, attachment);
+    return clone(attachment);
+  }
+
+  deleteAttachment(id: number): void {
+    if (!this.attachments.has(id)) {
+      throw new ApiError(404, 'not_found', `attachment ${id} does not exist`);
+    }
+    this.attachments.delete(id);
+    deleteDemoAttachmentUrl(id);
+  }
+
+  listApiKeys(): ApiKey[] {
+    return [...this.apiKeys.values()].map(clone).sort(byName);
+  }
+
+  createApiKey(request: ApiKeyRequest): NewApiKey {
+    const name = validateName(request.name, 'name');
+    if (!VALID_SCOPES.includes(request.scope)) {
+      throw new ApiError(422, 'validation', `unknown scope '${String(request.scope)}'`);
+    }
+    if (typeof request.password !== 'string' || request.password === '') {
+      throw new ApiError(401, 'wrong_password', 'Enter any password to create a demo API key.');
+    }
+    const lower = name.toLowerCase();
+    for (const existing of this.apiKeys.values()) {
+      if (existing.name.toLowerCase() === lower) {
+        throw new ApiError(409, 'conflict', `an API key named '${name}' already exists`);
+      }
+    }
+    const key: ApiKey = {
+      id: this.nextApiKeyId++,
+      name,
+      scope: request.scope,
+      created_at: new Date().toISOString(),
+    };
+    this.apiKeys.set(key.id, key);
+    return {
+      key: clone(key),
+      token: `pinv_${randomHex(32)}`,
+    };
+  }
+
+  revokeApiKey(id: number): void {
+    if (!this.apiKeys.has(id)) {
+      throw new ApiError(404, 'not_found', `API key ${id} does not exist`);
+    }
+    this.apiKeys.delete(id);
+  }
+
+  private filterItems(options: ItemQueryOptions): Item[] {
+    validatePaging(options.limit, options.offset);
+    if (options.nested !== undefined && options.location === undefined) {
+      throw new ApiError(422, 'validation', 'nested requires location');
+    }
+    if (options.tags.length > 20 || options.fields.length > 20) {
+      throw new ApiError(422, 'validation', 'at most 20 tags and 20 fields can be filtered');
+    }
+
+    let allowedLocations: Set<number> | null = null;
+    if (options.location !== undefined) {
+      if (!this.locations.has(options.location)) {
+        throw new ApiError(404, 'not_found', `location ${options.location} does not exist`);
+      }
+      allowedLocations = options.nested
+        ? new Set([options.location, ...this.descendantIds(options.location)])
+        : new Set([options.location]);
+    }
+
+    for (const tagId of options.tags) {
+      if (!this.tags.has(tagId)) {
+        throw new ApiError(404, 'not_found', `tag ${tagId} does not exist`);
+      }
+    }
+
+    const definitions = this.entityFields('item');
+    const fieldChecks = options.fields.map((raw) => {
+      const separator = raw.indexOf('=');
+      if (separator <= 0) {
+        throw new ApiError(422, 'validation', `field filter '${raw}' must be key=value`);
+      }
+      const key = raw.slice(0, separator);
+      const rawValue = raw.slice(separator + 1);
+      const def = requireDefinedField(definitions, key);
+      const parsed = parseFilterValue(def, rawValue);
+      validateSingleFilterValue(def, parsed);
+      return { def, expected: parsed };
+    });
+
+    const matches: Item[] = [];
+    for (const item of this.items.values()) {
+      if (options.archived === 'exclude' && item.archived) {
+        continue;
+      }
+      if (options.archived === 'only' && !item.archived) {
+        continue;
+      }
+      if (allowedLocations !== null) {
+        if (item.location_id === null || !allowedLocations.has(item.location_id)) {
+          continue;
+        }
+      }
+      if (options.tags.length > 0) {
+        const tagSet = this.itemTags.get(item.id);
+        if (!tagSet || options.tags.some((tagId) => !tagSet.has(tagId))) {
+          continue;
+        }
+      }
+      if (
+        fieldChecks.some(({ def, expected }) => !matchesFieldFilter(def, item.extra[def.key], expected))
+      ) {
+        continue;
+      }
+      matches.push(item);
+    }
+    return matches;
+  }
+
+  private scoreItem(item: Item, tokens: string[]): number {
+    const name = item.name.toLowerCase();
+    const description = item.description.toLowerCase();
+    const tagNames = [...(this.itemTags.get(item.id) ?? [])]
+      .map((tagId) => this.tags.get(tagId)?.name.toLowerCase() ?? '')
+      .join(' ');
+    const extraText = Object.values(item.extra)
+      .flatMap((value) => (Array.isArray(value) ? value : [value]))
+      .map((value) => String(value).toLowerCase())
+      .join(' ');
+
+    let totalScore = 0;
+    for (const token of tokens) {
+      let tokenScore = 0;
+      if (name.includes(token)) {
+        tokenScore += 4;
+      }
+      if (tagNames.includes(token)) {
+        tokenScore += 3;
+      }
+      if (extraText.includes(token)) {
+        tokenScore += 2;
+      }
+      if (description.includes(token)) {
+        tokenScore += 1;
+      }
+      if (tokenScore === 0) {
+        return 0;
+      }
+      totalScore += tokenScore;
+    }
+    return totalScore;
+  }
+
+  private entityFields(entityType: EntityType): FieldDefinition[] {
+    return this.fields
+      .filter((f) => f.entity_type === entityType)
+      .sort((a, b) => a.sort_order - b.sort_order || a.key.localeCompare(b.key));
+  }
+
+  private assertEntityExists(entityType: EntityType, id: number): void {
+    const exists = entityType === 'item' ? this.items.has(id) : this.locations.has(id);
+    if (!exists) {
+      throw new ApiError(404, 'not_found', `${entityType} ${id} does not exist`);
+    }
+  }
+
+  private assertUniqueTagName(name: string, ignoreId?: number): void {
+    const lower = name.toLowerCase();
+    for (const tag of this.tags.values()) {
+      if (tag.id !== ignoreId && tag.name.toLowerCase() === lower) {
+        throw new ApiError(409, 'conflict', `tag '${name}' already exists`);
+      }
+    }
+  }
+
+  private deleteEntityAttachments(entityType: EntityType, entityId: number): void {
+    for (const [id, att] of [...this.attachments.entries()]) {
+      if (att.entity_type === entityType && att.entity_id === entityId) {
+        this.attachments.delete(id);
+        deleteDemoAttachmentUrl(id);
+      }
+    }
+  }
+
+  private descendantIds(rootId: number): Set<number> {
+    const descendants = new Set<number>();
+    const queue = [rootId];
+    while (queue.length > 0) {
+      const current = queue.shift()!;
+      for (const loc of this.locations.values()) {
+        if (loc.parent_id === current && !descendants.has(loc.id)) {
+          descendants.add(loc.id);
+          queue.push(loc.id);
+        }
+      }
+    }
+    return descendants;
+  }
+
+  private locationDepth(id: number): number {
+    let depth = 0;
+    let current: number | null = id;
+    while (current !== null && depth <= MAX_LOCATION_DEPTH) {
+      depth += 1;
+      current = this.locations.get(current)?.parent_id ?? null;
+    }
+    return depth;
+  }
+
+  private subtreeHeight(id: number): number {
+    let maxChild = 0;
+    for (const loc of this.locations.values()) {
+      if (loc.parent_id === id) {
+        maxChild = Math.max(maxChild, this.subtreeHeight(loc.id));
+      }
+    }
+    return 1 + maxChild;
+  }
+}
+
+function paginate<T>(
+  all: T[],
+  limit: number,
+  offset: number,
+): { items: T[]; total: number; limit: number; offset: number } {
+  return {
+    items: all.slice(offset, offset + limit).map(clone),
+    total: all.length,
+    limit,
+    offset,
+  };
+}
+
+function validatePaging(limit: number, offset: number): void {
+  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) {
+    throw new ApiError(422, 'validation', `limit must be between 1 and ${MAX_LIMIT}`);
+  }
+  if (!Number.isInteger(offset) || offset < 0) {
+    throw new ApiError(422, 'validation', 'offset cannot be negative');
+  }
+}
+
+function validateName(raw: string, label: string): string {
+  if (typeof raw !== 'string') {
+    throw new ApiError(422, 'validation', `${label} cannot be blank`);
+  }
+  const trimmed = raw.trim();
+  if (trimmed === '') {
+    throw new ApiError(422, 'validation', `${label} cannot be blank`);
+  }
+  if (trimmed.length > MAX_NAME_LEN) {
+    throw new ApiError(422, 'validation', `${label} is at most ${MAX_NAME_LEN} characters`);
+  }
+  if (/[\r\n]/.test(trimmed)) {
+    throw new ApiError(422, 'validation', `${label} must be a single line`);
+  }
+  return trimmed;
+}
+
+function validateDescription(raw: string): string {
+  if (typeof raw !== 'string') {
+    throw new ApiError(422, 'validation', 'description must be text');
+  }
+  if (raw.length > MAX_DESCRIPTION_LEN) {
+    throw new ApiError(
+      422,
+      'validation',
+      `description is at most ${MAX_DESCRIPTION_LEN} characters`,
+    );
+  }
+  return raw;
+}
+
+function validateQuantity(value: number): number {
+  if (typeof value !== 'number' || !Number.isInteger(value)) {
+    throw new ApiError(422, 'validation', 'quantity must be a whole number');
+  }
+  if (value < 0) {
+    throw new ApiError(422, 'validation', `quantity cannot be negative (got ${value})`);
+  }
+  return value;
+}
+
+function validateFilename(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed === '' || trimmed.length > MAX_NAME_LEN || /[/\\\r\n\0]/.test(trimmed)) {
+    throw new ApiError(422, 'validation', 'filename is not valid');
+  }
+  if (BIDI_CONTROL_PATTERN.test(trimmed)) {
+    throw new ApiError(422, 'validation', 'filename cannot hold text-reordering characters');
+  }
+  return trimmed;
+}
+
+function validateFieldKey(key: string): void {
+  if (!FIELD_KEY_PATTERN.test(key)) {
+    throw new ApiError(
+      400,
+      'invalid_request',
+      'Invalid URL: field key must start with a lowercase letter and use only lowercase letters, digits and underscores',
+    );
+  }
+}
+
+function validateFieldDraft(draft: FieldDraft): Omit<FieldDefinition, 'entity_type' | 'key'> {
+  const name = validateName(draft.name, 'name');
+  const fieldType = draft.field_type;
+  const rawUnit = draft.unit ?? null;
+  let unit: string | null = null;
+  if (rawUnit !== null) {
+    if (fieldType !== 'integer' && fieldType !== 'float') {
+      throw new ApiError(422, 'validation', 'unit is only allowed on number fields');
+    }
+    unit = validateName(rawUnit, 'unit');
+  }
+
+  const rawChoices = draft.choices ?? [];
+  const multiChoice = draft.multi_choice ?? false;
+  let choices: string[] = [];
+  if (fieldType !== 'choice') {
+    if (rawChoices.length > 0 || multiChoice) {
+      throw new ApiError(422, 'validation', 'choices are only allowed on choice fields');
+    }
+  } else {
+    if (rawChoices.length < 1 || rawChoices.length > MAX_CHOICES) {
+      throw new ApiError(
+        422,
+        'validation',
+        `choices must have between 1 and ${MAX_CHOICES} entries`,
+      );
+    }
+    const seen = new Set<string>();
+    choices = rawChoices.map((raw) => {
+      const choice = validateName(raw, 'a choice');
+      if (seen.has(choice)) {
+        throw new ApiError(422, 'validation', 'a choice cannot appear more than once');
+      }
+      seen.add(choice);
+      return choice;
+    });
+  }
+
+  const defaultValue = draft.default_value === undefined ? null : draft.default_value;
+  const candidate: FieldDefinition = {
+    entity_type: 'item',
+    key: 'default',
+    name,
+    field_type: fieldType,
+    unit,
+    default_value: defaultValue,
+    choices,
+    multi_choice: multiChoice,
+    sort_order: draft.sort_order ?? 0,
+  };
+  if (defaultValue !== null) {
+    try {
+      validateFieldValue(candidate, defaultValue);
+    } catch {
+      throw new ApiError(422, 'validation', `default value must be ${expectedValue(candidate)}`);
+    }
+  }
+  return {
+    name,
+    field_type: fieldType,
+    unit,
+    default_value: clone(defaultValue),
+    choices,
+    multi_choice: multiChoice,
+    sort_order: draft.sort_order ?? 0,
+  };
+}
+
+function requireDefinedField(definitions: FieldDefinition[], key: string): FieldDefinition {
+  const def = definitions.find((f) => f.key === key);
+  if (!def) {
+    throw new ApiError(422, 'validation', `unknown field '${key}'`);
+  }
+  return def;
+}
+
+function validateFieldValue(def: FieldDefinition, value: unknown): void {
+  if (!acceptsValue(def, value)) {
+    throw new ApiError(422, 'validation', `field '${def.key}' must be ${expectedValue(def)}`);
+  }
+}
+
+function validateSingleFilterValue(def: FieldDefinition, value: unknown): void {
+  if (def.field_type === 'choice' && def.multi_choice) {
+    if (typeof value === 'string' && def.choices.includes(value)) {
+      return;
+    }
+    throw new ApiError(422, 'validation', `field '${def.key}' must be one of the field's choices`);
+  }
+  validateFieldValue(def, value);
+}
+
+function acceptsValue(def: FieldDefinition, value: unknown): boolean {
+  switch (def.field_type) {
+    case 'text':
+      return typeof value === 'string' && value.trim() !== '' && value.length <= MAX_FIELD_VALUE_LEN;
+    case 'integer':
+      return typeof value === 'number' && Number.isInteger(value);
+    case 'float':
+      return typeof value === 'number' && Number.isFinite(value);
+    case 'boolean':
+      return typeof value === 'boolean';
+    case 'date':
+      return typeof value === 'string' && isValidDate(value);
+    case 'url':
+      return typeof value === 'string' && isValidWebUrl(value);
+    case 'choice':
+      if (def.multi_choice) {
+        if (!Array.isArray(value) || value.length === 0) {
+          return false;
+        }
+        const seen = new Set<string>();
+        return value.every(
+          (item) =>
+            typeof item === 'string' &&
+            def.choices.includes(item) &&
+            !seen.has(item) &&
+            (seen.add(item), true),
+        );
+      }
+      return typeof value === 'string' && def.choices.includes(value);
+  }
+}
+
+function expectedValue(def: FieldDefinition): string {
+  switch (def.field_type) {
+    case 'text':
+      return `text that is not blank, of at most ${MAX_FIELD_VALUE_LEN} characters`;
+    case 'integer':
+      return 'a whole number that fits in 64 signed bits';
+    case 'float':
+      return 'a number';
+    case 'boolean':
+      return 'true or false';
+    case 'date':
+      return 'a calendar date as YYYY-MM-DD';
+    case 'url':
+      return `an absolute http or https URL of at most ${MAX_FIELD_VALUE_LEN} characters`;
+    case 'choice':
+      return def.multi_choice
+        ? 'a non-empty list of distinct choices of the field'
+        : "one of the field's choices";
+  }
+}
+
+function isValidDate(raw: string): boolean {
+  const match = DATE_PATTERN.exec(raw);
+  if (!match) {
+    return false;
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  );
+}
+
+function isValidWebUrl(raw: string): boolean {
+  if (raw.length > MAX_FIELD_VALUE_LEN || /[\s\0-\x1f]/.test(raw)) {
+    return false;
+  }
+  const match = /^(https?):\/\/([^/\\].*)$/i.exec(raw);
+  if (!match) {
+    return false;
+  }
+  try {
+    new URL(raw);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function parseFilterValue(def: FieldDefinition, raw: string): unknown {
+  switch (def.field_type) {
+    case 'integer':
+      return /^-?\d+$/.test(raw) ? Number(raw) : raw;
+    case 'float': {
+      if (raw.trim() === '') {
+        return raw;
+      }
+      const parsed = Number(raw);
+      return Number.isFinite(parsed) ? parsed : raw;
+    }
+    case 'boolean':
+      return raw === 'true' ? true : raw === 'false' ? false : raw;
+    case 'text':
+    case 'date':
+    case 'url':
+    case 'choice':
+      return raw;
+  }
+}
+
+function matchesFieldFilter(def: FieldDefinition, stored: unknown, expected: unknown): boolean {
+  if (stored === undefined) {
+    return false;
+  }
+  if (def.field_type === 'choice' && def.multi_choice) {
+    return Array.isArray(stored) && stored.includes(expected);
+  }
+  return stored === expected;
+}
+
+function byName(a: { name: string }, b: { name: string }): number {
+  return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+}
+
+function maxId(ids: Iterable<number>): number {
+  let max = 0;
+  for (const id of ids) {
+    if (id > max) {
+      max = id;
+    }
+  }
+  return max;
+}
+
+function clone<T>(value: T): T {
+  return structuredClone(value);
+}
+
+function randomHex(bytes: number): string {
+  const buf = new Uint8Array(bytes);
+  crypto.getRandomValues(buf);
+  return [...buf].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function sha256Hex(blob: Blob): Promise<string> {
+  if (typeof crypto !== 'undefined' && crypto.subtle !== undefined) {
+    const buffer = await blob.arrayBuffer();
+    const digest = await crypto.subtle.digest('SHA-256', buffer);
+    return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  return randomHex(32);
+}
+
+export const DEFAULT_PAGE_LIMIT = DEFAULT_LIMIT;
+
+let singletonStore: DemoStore | null = null;
+
+/** Returns the tab's active in-memory demo store, creating it on first use. */
+export function getDemoStore(): DemoStore {
+  if (singletonStore === null) {
+    singletonStore = new DemoStore();
+  }
+  return singletonStore;
+}
+
+/** Resets the tab's in-memory demo store back to initial seed data and revokes object URLs. */
+export function resetDemoStore(): void {
+  getDemoStore().reset();
+}

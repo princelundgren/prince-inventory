@@ -15,6 +15,10 @@ export class ApiError extends Error {
 
 /** Sends every request of the generated client. Throws `ApiError` unless the answer is a success. */
 export async function request<T>(url: string, init: RequestInit): Promise<T> {
+  if (import.meta.env.VITE_DEMO === '1') {
+    const { handleDemoRequest } = await import('../demo/handler');
+    return handleDemoRequest<T>(url, init);
+  }
   const response = await fetch(url, init);
   if (!response.ok) {
     throw await readError(response);

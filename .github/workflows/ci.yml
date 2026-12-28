@@ -100,6 +100,21 @@ jobs:
       - name: Check Astryx hygiene
         run: pnpm --dir web exec astryx doctor --built dist
 
+      - name: Check production bundle excludes demo code
+        run: |
+          if grep -R -i -E 'demo_disabled|Reset demo|Any password works in demo mode|require a running PrinceInventory server|ApexTools|cordless-drill|drill-manual|workbench-shelf' web/dist; then
+            echo "Production web/dist contains demo code or assets" >&2
+            exit 1
+          fi
+
+      - name: Build demo
+        env:
+          VITE_DEMO: '1'
+        run: pnpm --dir web exec vite build --base /prince-inventory/ --outDir dist-demo
+
+      - name: Check Astryx hygiene (demo)
+        run: pnpm --dir web exec astryx doctor --built dist-demo
+
       - name: Upload built web assets
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
