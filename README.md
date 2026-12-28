@@ -46,7 +46,7 @@ Then give the `docker run` command again, with the same `-e` settings if you add
 
 ## Install `pinv`
 
-On macOS or Linux with [Homebrew](https://brew.sh):
+On macOS or Linux with [Homebrew](https://brew.sh), first remove any copy you installed by hand (`sudo rm /usr/local/bin/pinv`), then install it:
 
 ```bash
 brew install princelundgren/tap/pinv
