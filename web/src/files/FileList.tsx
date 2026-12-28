@@ -90,15 +90,16 @@ function FileName({ file: { id, filename, mime_type } }: { file: Attachment }) {
     case 'image':
       return filename;
     case 'pdf':
+      // Not the router's link, which under hash routing would prepend `#` to the file URL.
       return (
-        <Link href={address} isExternalLink>
+        <Link as="a" href={address} isExternalLink>
           {filename}
         </Link>
       );
     case 'other':
       // Not the router's link, which would look for a page of the app at this address.
       return (
-        <Link as="a" href={address} download>
+        <Link as="a" href={address} download={filename}>
           {filename}
         </Link>
       );

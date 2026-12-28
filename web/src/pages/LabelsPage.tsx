@@ -20,7 +20,7 @@ import {
 } from '../items/item-filter';
 import { itemQuery } from '../items/item-query';
 import { allItemsQuery } from '../items/items-query';
-import { isThisComputerOnly, labelsAddress } from '../items/label';
+import { isThisComputerOnly, labelOrigin, labelsAddress } from '../items/label';
 import { LabelSheet } from '../items/LabelSheet';
 import { FilterProblem, Loading } from './ItemsPage';
 import { ItemNotFound, NotLoaded } from './missing-data';
@@ -155,8 +155,8 @@ function LabelScreen({ back, heading, items = [], query, children }: LabelScreen
         {items.length > 0 && (
           <>
             <Text style={{ overflowWrap: 'anywhere' }}>
-              {labelCount(items.length)} for {window.location.origin}. Printed labels stop working if
-              this address changes.
+              {labelCount(items.length)} for {labelOrigin(window.location.origin)}. Printed labels
+              stop working if this address changes.
             </Text>
             {query?.error && (
               <Banner

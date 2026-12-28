@@ -1,6 +1,6 @@
 import { encode } from 'uqr';
 import { expect, test } from 'vitest';
-import { isThisComputerOnly, labelsAddress, labelUrl, qrPath } from './label';
+import { isThisComputerOnly, labelOrigin, labelsAddress, labelUrl, qrPath } from './label';
 
 test('the labels of a list keep its filter, but not its page', () => {
   expect(labelsAddress({ q: 'drill', tag: [1, 2], offset: 50 })).toBe(
@@ -11,6 +11,23 @@ test('the labels of a list keep its filter, but not its page', () => {
 
 test('a label holds the address of its item', () => {
   expect(labelUrl('https://inventory.example', 7)).toBe('https://inventory.example/items/7');
+  expect(labelUrl('https://example.github.io', 7, '/prince-inventory/', false)).toBe(
+    'https://example.github.io/prince-inventory/items/7',
+  );
+  expect(labelUrl('https://example.github.io', 7, '/prince-inventory/', true)).toBe(
+    'https://example.github.io/prince-inventory/#/items/7',
+  );
+  expect(labelUrl('http://localhost:5173', 7, '/', true)).toBe('http://localhost:5173/#/items/7');
+});
+
+test('labelOrigin includes a subpath base when present', () => {
+  expect(labelOrigin('https://inventory.example', '/')).toBe('https://inventory.example');
+  expect(labelOrigin('https://example.github.io', '/prince-inventory/')).toBe(
+    'https://example.github.io/prince-inventory/',
+  );
+  expect(labelOrigin('https://example.github.io', '/prince-inventory')).toBe(
+    'https://example.github.io/prince-inventory/',
+  );
 });
 
 test.each([

@@ -6,9 +6,25 @@ export function labelsAddress(filter: ItemFilter): string {
   return `/labels${listAddress({ ...filter, offset: undefined }).slice(1)}`;
 }
 
+/** The base address of the app shown on the labels page. */
+export function labelOrigin(origin: string, baseUrl = import.meta.env.BASE_URL): string {
+  if (baseUrl === '/' || baseUrl === '') {
+    return origin;
+  }
+  const normalized = baseUrl.startsWith('/') ? baseUrl : `/${baseUrl}`;
+  return `${origin}${normalized.endsWith('/') ? normalized : `${normalized}/`}`;
+}
+
 /** The address a label holds, which opens the item. */
-export function labelUrl(origin: string, id: number): string {
-  return `${origin}/items/${id}`;
+export function labelUrl(
+  origin: string,
+  id: number,
+  baseUrl = import.meta.env.BASE_URL,
+  hashRouting = import.meta.env.VITE_DEMO === '1',
+): string {
+  const normalized = baseUrl.startsWith('/') ? baseUrl : `/${baseUrl}`;
+  const base = normalized.endsWith('/') ? normalized : `${normalized}/`;
+  return hashRouting ? `${origin}${base}#/items/${id}` : `${origin}${base}items/${id}`;
 }
 
 /** Whether only this computer can open the host, as `location.hostname` gives it. */
