@@ -5,6 +5,7 @@ import {
   filterConfig,
   SEARCH_FIELD_KEY,
   tokensOf,
+  withLoadedTokens,
   withTokens,
 } from './filter-tokens';
 import { listAddress, readFilter } from './item-filter';
@@ -182,4 +183,55 @@ test('createFieldValueSearchSource ranks exact, prefix, word boundary, and subst
   });
   expect(await broken.bootstrap()).toEqual([]);
   expect(await broken.search('ap')).toEqual([]);
+});
+
+test('withLoadedTokens keeps URL filters whose backing query has not loaded yet', () => {
+  const existing = {
+    tag: [1, 2],
+    tag_mode: 'any' as const,
+    field: ['brand=ApexTools'],
+  };
+  const searchOnly = [
+    { field: SEARCH_FIELD_KEY, operator: 'contains', value: { type: 'string' as const, value: 'drill' } },
+  ];
+
+  // Neither loaded: editing search keeps both tags (and tag_mode) and fields.
+  expect(withLoadedTokens(existing, searchOnly, { tags: false, fields: false })).toEqual({
+    q: 'drill',
+    tag: [1, 2],
+    tag_mode: 'any',
+    field: ['brand=ApexTools'],
+    archived: undefined,
+    offset: undefined,
+  });
+
+  // Only tags loaded: removing tag tokens clears tags, while unloaded fields stay.
+  expect(withLoadedTokens(existing, searchOnly, { tags: true, fields: false })).toEqual({
+    q: 'drill',
+    tag: undefined,
+    tag_mode: undefined,
+    field: ['brand=ApexTools'],
+    archived: undefined,
+    offset: undefined,
+  });
+
+  // Only fields loaded: removing field tokens clears fields, while unloaded tags stay.
+  expect(withLoadedTokens(existing, searchOnly, { tags: false, fields: true })).toEqual({
+    q: 'drill',
+    tag: [1, 2],
+    tag_mode: 'any',
+    field: undefined,
+    archived: undefined,
+    offset: undefined,
+  });
+
+  // Both loaded: clearing tokens clears both tags and fields.
+  expect(withLoadedTokens(existing, searchOnly, { tags: true, fields: true })).toEqual({
+    q: 'drill',
+    tag: undefined,
+    tag_mode: undefined,
+    field: undefined,
+    archived: undefined,
+    offset: undefined,
+  });
 });

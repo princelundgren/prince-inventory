@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
 import { listFields, listFieldValues } from '../api/generated/client';
-import type { EntityType } from '../api/generated/model';
+import type { EntityType, ListFieldValuesParams } from '../api/generated/model';
 
 /** The custom fields of items, in the order they are shown in. */
 export const itemFieldsQuery = fieldsQuery('item');
@@ -13,6 +13,14 @@ export function fieldValuesQuery(entityType: EntityType, key: string) {
   return queryOptions({
     queryKey: ['field-values', entityType, key],
     queryFn: ({ signal }) => listFieldValues(entityType, key, undefined, { signal }),
+  });
+}
+
+/** Distinct values of an item custom field with counts scoped to the given filter params. */
+export function scopedFieldValuesQuery(key: string, params: ListFieldValuesParams) {
+  return queryOptions({
+    queryKey: ['field-values', 'item', key, params],
+    queryFn: ({ signal }) => listFieldValues('item', key, params, { signal }),
   });
 }
 

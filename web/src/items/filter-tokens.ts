@@ -289,6 +289,22 @@ export function withTokens(filter: ItemFilter, tokens: readonly PowerSearchFilte
   };
 }
 
+/**
+ * Applies token edits from `PowerSearch` while preserving tag or custom-field URL filters whose
+ * backing query has not loaded yet (so editing text before facets load does not drop them).
+ */
+export function withLoadedTokens(
+  filter: ItemFilter,
+  tokens: readonly PowerSearchFilter[],
+  loaded: { tags: boolean; fields: boolean },
+): ItemFilter {
+  return {
+    ...withTokens(filter, tokens),
+    ...(!loaded.tags && { tag: filter.tag, tag_mode: filter.tag_mode }),
+    ...(!loaded.fields && { field: filter.field }),
+  };
+}
+
 function operatorValueOf(config: PowerSearchConfig, fieldKey: string): OperatorValue | undefined {
   return config.fields.find((field) => field.key === fieldKey)?.operators[0]?.value;
 }
