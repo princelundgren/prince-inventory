@@ -9,7 +9,7 @@ import { createItem, patchItem } from '../api/generated/client';
 import type { FieldDefinition, Item, ItemPatch, LocationNode, Tag } from '../api/generated/model';
 import { hasCode } from '../api/request';
 import { fieldTexts } from '../fields/field-form';
-import { FieldControls, useRefusedDates } from '../fields/FieldControls';
+import { FieldControls, usePendingTexts, useRefusedDates } from '../fields/FieldControls';
 import { fieldLabel } from '../fields/field-values';
 import { itemFieldsQuery } from '../fields/fields-query';
 import { inLocation, listAddress, readWholeNumber } from '../items/item-filter';
@@ -119,6 +119,7 @@ function ItemFields({ item, opened: firstOpened, fields, tree, tags }: ItemField
   const [form, setForm] = useState(opened);
   const [knownTags, setKnownTags] = useState(tags);
   const { hasRefusedDate, onRefusedDate } = useRefusedDates();
+  const { hasPendingText, onPendingText } = usePendingTexts();
   const [isChecked, setIsChecked] = useState(false);
   const queryClient = useQueryClient();
   const source = useMemo(() => tagSource(knownTags), [knownTags]);
@@ -155,7 +156,7 @@ function ItemFields({ item, opened: firstOpened, fields, tree, tags }: ItemField
   return (
     <FormPage
       title={item === undefined ? 'New item' : `Edit ${item.name}`}
-      hasChanges={hasChanges(itemChanges(opened, form, fields)) || hasRefusedDate}
+      hasChanges={hasChanges(itemChanges(opened, form, fields)) || hasRefusedDate || hasPendingText}
       check={() => {
         setIsChecked(true);
         return quantityProblem === undefined && fieldProblems.size === 0 && !hasRefusedDate;
@@ -243,6 +244,7 @@ function ItemFields({ item, opened: firstOpened, fields, tree, tags }: ItemField
               setForm((form) => ({ ...form, fields: { ...form.fields, [key]: text } }))
             }
             onRefusedDate={onRefusedDate}
+            onPendingText={onPendingText}
             problemOf={(key) =>
               (isChecked ? fieldProblems.get(key) : undefined) ?? problemOf(`extra.${key}`)
             }

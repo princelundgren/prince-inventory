@@ -175,6 +175,7 @@ function DefinitionFields({ entityType, field }: DefinitionFieldsProps) {
             onRefusedDate={setIsDateRefused}
             problem={(isChecked ? problem : undefined) ?? problemOf('default')}
             hasDefaults={false}
+            hasSuggestions={false}
           />
         </>
       )}
