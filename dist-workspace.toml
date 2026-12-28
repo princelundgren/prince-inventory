@@ -4,7 +4,9 @@ members = ["cargo:."]
 [dist]
 cargo-dist-version = "0.34.0"
 ci = "github"
-installers = []
+installers = ["homebrew"]
+tap = "princelundgren/homebrew-tap"
+publish-jobs = ["homebrew"]
 source-tarball = false
 include = ["THIRD-PARTY-LICENSES.txt"]
 targets = [

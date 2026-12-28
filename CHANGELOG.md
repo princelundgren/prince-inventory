@@ -13,6 +13,7 @@ The database changes: an older server does not start with it, so export before y
 ### New
 
 - At a terminal, `pinv` asks GitHub at most once a day for the latest version, and says when it is newer. `update_check = false` in its config file or `PINV_NO_UPDATE_CHECK` turns that off.
+- `pinv` can be installed and updated with Homebrew: `brew install princelundgren/tap/pinv`.
 - **Codes from an authenticator app** can be turned on in the web app, under Settings and Sign-in, or through the API, under `/api/v1/auth/codes`. While they are on, signing in and creating an API key ask for a code after the password, or for a recovery code. After 10 wrong codes in a row, only a recovery code or a passkey signs in. `reset-password` turns codes off.
 - **Passkeys** sign in without the password or a code, at `localhost` and at an `https` public URL. They are added and removed on the Sign-in settings page, or through the API under `/api/v1/auth/passkeys`, and `reset-password` removes them.
 
