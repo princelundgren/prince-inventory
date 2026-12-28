@@ -37,6 +37,7 @@ pub struct Connection {
 pub struct Config {
     url: Option<String>,
     token_file: Option<PathBuf>,
+    update_check: Option<bool>,
     /// The file the settings were read from.
     #[serde(skip)]
     path: PathBuf,
@@ -58,6 +59,12 @@ fn connect(connection: Connection) -> Result<InventoryClient, CliError> {
             _ => error.into(),
         }
     })
+}
+
+/// Whether the config file leaves the check for a newer version on. A file that cannot be used
+/// turns it off.
+pub fn update_check_enabled(env: impl Fn(&str) -> Option<OsString>) -> bool {
+    load_config(env).is_ok_and(|config| config.and_then(|c| c.update_check) != Some(false))
 }
 
 /// Takes the URL and the token each from the first source that has one. The config file's token
@@ -138,16 +145,25 @@ fn checked_token(token: &str, source: &str) -> Result<String, CliError> {
     Ok(token.to_owned())
 }
 
-/// `$XDG_CONFIG_HOME/pinv/config.toml`, by default under `$HOME/.config`.
-fn config_path(env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
-    let folder = env("XDG_CONFIG_HOME")
+/// The folder the XDG variable `name` gives, by default `fallback` under `$HOME`.
+pub fn xdg_folder(
+    env: impl Fn(&str) -> Option<OsString>,
+    name: &str,
+    fallback: &str,
+) -> Option<PathBuf> {
+    env(name)
         .map(PathBuf::from)
         // The XDG specification has an empty or relative path ignored.
         .filter(|folder| folder.is_absolute())
         .or_else(|| {
             let home = env("HOME").filter(|home| !home.is_empty())?;
-            Some(PathBuf::from(home).join(".config"))
-        })?;
+            Some(PathBuf::from(home).join(fallback))
+        })
+}
+
+/// `$XDG_CONFIG_HOME/pinv/config.toml`, by default under `$HOME/.config`.
+fn config_path(env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let folder = xdg_folder(env, "XDG_CONFIG_HOME", ".config")?;
     Some(folder.join("pinv").join("config.toml"))
 }
 
@@ -213,6 +229,7 @@ mod tests {
         Some(Config {
             url: url.map(str::to_owned),
             token_file: token_file.map(Path::to_owned),
+            update_check: None,
             path: PathBuf::from("config.toml"),
         })
     }
@@ -405,6 +422,22 @@ mod tests {
         assert_eq!(token("key").as_deref(), Some("pinv_beside"));
         let absolute = token(elsewhere.to_str().unwrap());
         assert_eq!(absolute.as_deref(), Some("pinv_absolute"));
+    }
+
+    #[test]
+    fn the_config_file_can_turn_the_update_check_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = env(&[("XDG_CONFIG_HOME", dir.path().to_str().unwrap())]);
+        let enabled = |settings: &str| {
+            file(&dir, "pinv/config.toml", settings);
+            update_check_enabled(env.clone())
+        };
+
+        assert!(update_check_enabled(env.clone()));
+        assert!(enabled(""));
+        assert!(enabled("update_check = true"));
+        assert!(!enabled("update_check = false"));
+        assert!(!enabled("update_check = 'no'"));
     }
 
     #[test]

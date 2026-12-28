@@ -12,6 +12,7 @@ mod output;
 mod paging;
 mod skill;
 mod tags;
+mod update;
 
 use std::io::IsTerminal as _;
 use std::process::ExitCode;
@@ -122,6 +123,11 @@ impl Command {
             | Self::Import(ImportCommand::Archive { .. } | ImportCommand::Homebox(_)) => true,
         }
     }
+
+    /// Whether a notice of a newer version may follow this command.
+    fn may_announce_update(&self) -> bool {
+        !matches!(self, Self::Skill)
+    }
 }
 
 /// Why the arguments cannot go together, for the mistakes clap does not see.
@@ -156,8 +162,17 @@ async fn main() -> ExitCode {
             .exit();
     }
     let format = if cli.json { Format::Json } else { Format::Text };
+    let check = if cli.command.may_announce_update() {
+        update::start(cli.json)
+    } else {
+        None
+    };
     match run(cli, format).await {
-        Ok(code) => code,
+        Ok(true) => {
+            update::finish(check).await;
+            ExitCode::SUCCESS
+        }
+        Ok(false) => ExitCode::FAILURE,
         Err(error) => {
             error.report(format);
             ExitCode::from(error.exit)
@@ -165,7 +180,8 @@ async fn main() -> ExitCode {
     }
 }
 
-async fn run(cli: Cli, format: Format) -> Result<ExitCode, CliError> {
+/// Runs the command. `false` is a command that reported its own failure.
+async fn run(cli: Cli, format: Format) -> Result<bool, CliError> {
     // Made only for the commands that talk to the server, so that `skill` needs no connection.
     let context = || -> Result<Context, CliError> {
         Ok(Context {
@@ -186,11 +202,11 @@ async fn run(cli: Cli, format: Format) -> Result<ExitCode, CliError> {
         Command::Import(command) => imports::run(&context()?, command).await?,
         Command::Skill => skill::print()?,
     }
-    Ok(ExitCode::SUCCESS)
+    Ok(true)
 }
 
 /// Prints the server's health, failing when the server is not healthy.
-async fn status(context: &Context) -> Result<ExitCode, CliError> {
+async fn status(context: &Context) -> Result<bool, CliError> {
     let health = context.client.health().await?;
     let text = format!(
         "{} (v{})",
@@ -198,11 +214,7 @@ async fn status(context: &Context) -> Result<ExitCode, CliError> {
         output::escape_line(&health.version)
     );
     context.answer(&health, &text)?;
-    Ok(if health.status == "ok" {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
-    })
+    Ok(health.status == "ok")
 }
 
 #[cfg(test)]
@@ -217,6 +229,13 @@ mod tests {
         assert!(cli.json);
         assert_eq!(cli.connection.url.as_deref(), Some("http://localhost:9000"));
         assert!(matches!(cli.command, Command::Status));
+    }
+
+    #[test]
+    fn skill_does_not_look_for_a_newer_version() {
+        let command = |name| Cli::try_parse_from(["pinv", name]).unwrap().command;
+        assert!(!command("skill").may_announce_update());
+        assert!(command("status").may_announce_update());
     }
 
     #[test]

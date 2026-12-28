@@ -105,6 +105,8 @@ pinv --version
 
 `pinv --help` lists the commands. `PINV_URL` and `PINV_TOKEN` work in place of the two files.
 
+At a terminal, `pinv` asks GitHub at most once a day whether there is a newer version. When there is, [update the server](#update-the-server) too, so that both have the same version. `update_check = false` in the config file or `PINV_NO_UPDATE_CHECK=1` turns that off.
+
 ## Connect an AI app
 
 - **One with a terminal**, such as a coding agent: `pinv skill` prints the instructions to give it.
