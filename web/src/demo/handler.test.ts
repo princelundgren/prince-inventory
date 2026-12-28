@@ -1,0 +1,381 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import type {
+  ApiKey,
+  Attachment,
+  CodesState,
+  FieldDefinition,
+  FieldDeletion,
+  Item,
+  Location,
+  LocationNode,
+  NewApiKey,
+  PageAttachment,
+  PageItem,
+  PageTag,
+  Passkey,
+  SessionState,
+  Tag,
+} from '../api/generated/model';
+import { ApiError } from '../api/request';
+import { demoAttachmentUrl } from './attachment-urls';
+import { handleDemoRequest } from './handler';
+import { DemoStore, getDemoStore, resetDemoStore } from './store';
+
+function jsonInit(method: string, body?: unknown): RequestInit {
+  return body === undefined
+    ? { method }
+    : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+}
+
+describe('demo handler and store', () => {
+  let store: DemoStore;
+
+  beforeEach(() => {
+    store = new DemoStore();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test('auth endpoints return signed-in demo state and reject unsupported auth mutations', async () => {
+    const session = await handleDemoRequest<SessionState>('/api/v1/auth/session', { method: 'GET' }, store);
+    expect(session).toEqual({ state: 'signed_in', passkeys: false });
+
+    const codes = await handleDemoRequest<CodesState>('/api/v1/auth/codes', { method: 'GET' }, store);
+    expect(codes).toEqual({ on: false, recovery_codes_left: 0 });
+
+    const passkeys = await handleDemoRequest<Passkey[]>('/api/v1/auth/passkeys', { method: 'GET' }, store);
+    expect(passkeys).toEqual([]);
+
+    for (const [method, path, body] of [
+      ['POST', '/api/v1/auth/logout', undefined],
+      ['POST', '/api/v1/auth/codes/start', { password: 'demo' }],
+      ['POST', '/api/v1/auth/passkeys/start', { name: 'Laptop', password: 'demo' }],
+      ['DELETE', '/api/v1/auth/passkeys/1', undefined],
+      ['POST', '/api/v1/export?format=json', undefined],
+    ] as const) {
+      await expect(handleDemoRequest(path, jsonInit(method, body), store)).rejects.toMatchObject({
+        name: 'ApiError',
+        status: 403,
+        code: 'demo_disabled',
+      });
+    }
+  });
+
+  test('lists items newest-first and respects archived, location, nested, tag, field, and paging filters', async () => {
+    const active = await handleDemoRequest<PageItem>('/api/v1/items?limit=5&offset=0', { method: 'GET' }, store);
+    expect(active.total).toBe(18);
+    expect(active.items).toHaveLength(5);
+    expect(active.items[0]?.id).toBe(20);
+    expect(active.items.every((item) => !item.archived)).toBe(true);
+
+    const onlyArchived = await handleDemoRequest<PageItem>('/api/v1/items?archived=only', { method: 'GET' }, store);
+    expect(onlyArchived.total).toBe(2);
+    expect(onlyArchived.items.every((item) => item.archived)).toBe(true);
+
+    const garageDirect = await handleDemoRequest<PageItem>('/api/v1/items?location=1', { method: 'GET' }, store);
+    const garageNested = await handleDemoRequest<PageItem>(
+      '/api/v1/items?location=1&nested=true',
+      { method: 'GET' },
+      store,
+    );
+    expect(garageNested.total).toBeGreaterThan(garageDirect.total);
+    expect(garageNested.items.some((item) => item.id === 20)).toBe(true);
+
+    await expect(handleDemoRequest('/api/v1/items?nested=true', { method: 'GET' }, store)).rejects.toMatchObject({
+      status: 422,
+      code: 'validation',
+    });
+
+    const tagged = await handleDemoRequest<PageItem>('/api/v1/items?tag=7&tag=8', { method: 'GET' }, store);
+    expect(tagged.total).toBeGreaterThan(0);
+    expect(tagged.items.some((item) => item.id === 20)).toBe(true);
+
+    const byMultiChoice = await handleDemoRequest<PageItem>(
+      '/api/v1/items?field=power_source%3DUSB-C',
+      { method: 'GET' },
+      store,
+    );
+    expect(byMultiChoice.total).toBeGreaterThan(0);
+    expect(
+      byMultiChoice.items.every(
+        (item) =>
+          Array.isArray(item.extra.power_source) && item.extra.power_source.includes('USB-C'),
+      ),
+    ).toBe(true);
+
+    await expect(
+      handleDemoRequest('/api/v1/items?field=power_source%3DSolar', { method: 'GET' }, store),
+    ).rejects.toMatchObject({ status: 422, code: 'validation' });
+
+    await expect(handleDemoRequest('/api/v1/items?tag=999', { method: 'GET' }, store)).rejects.toMatchObject({
+      status: 404,
+      code: 'not_found',
+    });
+  });
+
+  test('searches across item names, tags, custom fields, and descriptions', async () => {
+    const byName = await handleDemoRequest<PageItem>('/api/v1/search?q=drill', { method: 'GET' }, store);
+    expect(byName.items[0]?.id).toBe(20);
+
+    const byField = await handleDemoRequest<PageItem>('/api/v1/search?q=BrewLab', { method: 'GET' }, store);
+    expect(byField.total).toBe(2);
+
+    const byTag = await handleDemoRequest<PageItem>('/api/v1/search?q=seasonal', { method: 'GET' }, store);
+    expect(byTag.total).toBe(2);
+
+    const byDescription = await handleDemoRequest<PageItem>(
+      '/api/v1/search?q=blow-molded',
+      { method: 'GET' },
+      store,
+    );
+    expect(byDescription.items.map((item) => item.id)).toEqual([19]);
+  });
+
+  test('creates, patches, adjusts quantity, tags, and deletes an item', async () => {
+    const created = await handleDemoRequest<Item>(
+      '/api/v1/items',
+      jsonInit('POST', { name: '  Digital Multimeter ', location_id: 2, extra: { brand: 'VoltCore' } }),
+      store,
+    );
+    expect(created.name).toBe('Digital Multimeter');
+    expect(created.quantity).toBe(1);
+    expect(created.extra).toEqual({ brand: 'VoltCore', condition: 'Good' });
+
+    const patched = await handleDemoRequest<Item>(
+      `/api/v1/items/${created.id}`,
+      jsonInit('PATCH', { location_id: null, extra: { brand: null, warranty_months: 12 } }),
+      store,
+    );
+    expect(patched.location_id).toBeNull();
+    expect(patched.extra).toEqual({ condition: 'Good', warranty_months: 12 });
+
+    const adjusted = await handleDemoRequest<Item>(
+      `/api/v1/items/${created.id}/adjust`,
+      jsonInit('POST', { delta: 2 }),
+      store,
+    );
+    expect(adjusted.quantity).toBe(3);
+
+    await expect(
+      handleDemoRequest(`/api/v1/items/${created.id}/adjust`, jsonInit('POST', { delta: -5 }), store),
+    ).rejects.toMatchObject({ status: 422, code: 'validation' });
+
+    await handleDemoRequest(`/api/v1/items/${created.id}/tags/2`, { method: 'PUT' }, store);
+    const itemTags = await handleDemoRequest<Tag[]>(`/api/v1/items/${created.id}/tags`, { method: 'GET' }, store);
+    expect(itemTags.map((t) => t.name)).toEqual(['electronics']);
+
+    await handleDemoRequest(`/api/v1/items/${created.id}/tags/2`, { method: 'DELETE' }, store);
+    await handleDemoRequest(`/api/v1/items/${created.id}`, { method: 'DELETE' }, store);
+    await expect(handleDemoRequest(`/api/v1/items/${created.id}`, { method: 'GET' }, store)).rejects.toMatchObject({
+      status: 404,
+      code: 'not_found',
+    });
+  });
+
+  test('handles location tree, cycle rejection, and guarded delete modes', async () => {
+    const tree = await handleDemoRequest<LocationNode[]>('/api/v1/locations/tree', { method: 'GET' }, store);
+    expect(tree.map((node) => node.name)).toEqual(['Garage', 'Home Office', 'Kitchen', 'Utility Closet']);
+
+    // Cannot place Garage (1) inside its child Workbench (2)
+    await expect(
+      handleDemoRequest('/api/v1/locations/1', jsonInit('PATCH', { parent_id: 2 }), store),
+    ).rejects.toMatchObject({ status: 422, code: 'validation' });
+
+    // Non-empty delete refuses without mode; invalid mode or missing target returns 422
+    await expect(handleDemoRequest('/api/v1/locations/2', { method: 'DELETE' }, store)).rejects.toMatchObject({
+      status: 409,
+      code: 'not_empty',
+    });
+    await expect(
+      handleDemoRequest('/api/v1/locations/2?mode=invalid', { method: 'DELETE' }, store),
+    ).rejects.toMatchObject({ status: 422, code: 'validation' });
+    await expect(
+      handleDemoRequest('/api/v1/locations/2?mode=reassign_to', { method: 'DELETE' }, store),
+    ).rejects.toMatchObject({ status: 422, code: 'validation' });
+
+    // Reassign contents of Workbench (2) to Tool Cabinet (3)
+    await handleDemoRequest('/api/v1/locations/2?mode=reassign_to&target=3', { method: 'DELETE' }, store);
+    const drill = await handleDemoRequest<Item>('/api/v1/items/20', { method: 'GET' }, store);
+    expect(drill.location_id).toBe(3);
+
+    // Unlink Garage (1): child locations move to top-level and direct items lose location
+    await handleDemoRequest('/api/v1/locations/1?mode=unlink', { method: 'DELETE' }, store);
+    const cabinet = await handleDemoRequest<Location>('/api/v1/locations/3', { method: 'GET' }, store);
+    expect(cabinet.parent_id).toBeNull();
+    const pump = await handleDemoRequest<Item>('/api/v1/items/9', { method: 'GET' }, store);
+    expect(pump.location_id).toBeNull();
+  });
+
+  test('manages custom fields, presets, reordering, and guarded deletion', async () => {
+    const presetAdded = await handleDemoRequest<FieldDefinition[]>(
+      '/api/v1/fields/presets',
+      jsonInit('POST', { preset: 'hardware' }),
+      store,
+    );
+    expect(presetAdded.map((f) => f.key)).toEqual(['architecture', 'memory', 'connectivity']);
+
+    // Applying the same preset again fails with 409 conflict
+    await expect(
+      handleDemoRequest('/api/v1/fields/presets', jsonInit('POST', { preset: 'hardware' }), store),
+    ).rejects.toMatchObject({ status: 409, code: 'conflict' });
+
+    const before = await handleDemoRequest<FieldDefinition[]>('/api/v1/fields/item', { method: 'GET' }, store);
+    const reversedKeys = before.map((f) => f.key).reverse();
+    const reordered = await handleDemoRequest<FieldDefinition[]>(
+      '/api/v1/fields/item',
+      jsonInit('PUT', { keys: reversedKeys }),
+      store,
+    );
+    expect(reordered.map((f) => f.key)).toEqual(reversedKeys);
+
+    // Deleting a field with values refuses unless mode=discard_values; invalid mode returns 422
+    await expect(handleDemoRequest('/api/v1/fields/item/brand', { method: 'DELETE' }, store)).rejects.toMatchObject({
+      status: 409,
+      code: 'field_has_values',
+    });
+    await expect(
+      handleDemoRequest('/api/v1/fields/item/brand?mode=invalid', { method: 'DELETE' }, store),
+    ).rejects.toMatchObject({ status: 422, code: 'validation' });
+
+    const deletion = await handleDemoRequest<FieldDeletion>(
+      '/api/v1/fields/item/brand?mode=discard_values',
+      { method: 'DELETE' },
+      store,
+    );
+    expect(deletion.discarded).toBeGreaterThan(0);
+    const drill = await handleDemoRequest<Item>('/api/v1/items/20', { method: 'GET' }, store);
+    expect('brand' in drill.extra).toBe(false);
+  });
+
+  test('manages tags with case-insensitive uniqueness', async () => {
+    const created = await handleDemoRequest<Tag>('/api/v1/tags', jsonInit('POST', { name: 'Workshop' }), store);
+    await expect(
+      handleDemoRequest('/api/v1/tags', jsonInit('POST', { name: 'workshop' }), store),
+    ).rejects.toMatchObject({ status: 409, code: 'conflict' });
+
+    const renamed = await handleDemoRequest<Tag>(
+      `/api/v1/tags/${created.id}`,
+      jsonInit('PATCH', { name: 'Bench' }),
+      store,
+    );
+    expect(renamed.name).toBe('Bench');
+
+    await handleDemoRequest(`/api/v1/tags/${created.id}`, { method: 'DELETE' }, store);
+    const page = await handleDemoRequest<PageTag>('/api/v1/tags', { method: 'GET' }, store);
+    expect(page.items.some((t) => t.id === created.id)).toBe(false);
+  });
+
+  test('uploads and deletes attachments and revokes object URLs on delete and reset', async () => {
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const createSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:demo-upload-1');
+
+    // Seeded attachment exists and has a URL
+    const seeded = await handleDemoRequest<PageAttachment>(
+      '/api/v1/items/20/attachments',
+      { method: 'GET' },
+      store,
+    );
+    expect(seeded.total).toBe(2);
+    expect(demoAttachmentUrl(seeded.items[0]!.id)).not.toBe('');
+
+    const uploaded = await handleDemoRequest<Attachment>(
+      '/api/v1/items/20/attachments?filename=receipt.html',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/html' },
+        body: new Blob(['<script>alert(1)</script>'], { type: 'text/html' }),
+      },
+      store,
+    );
+    expect(createSpy).toHaveBeenCalledTimes(1);
+    expect((createSpy.mock.calls[0]?.[0] as Blob).type).toBe('application/octet-stream');
+    expect(uploaded.mime_type).toBe('text/html');
+    expect(demoAttachmentUrl(uploaded.id)).toBe('blob:demo-upload-1');
+    expect(uploaded.size_bytes).toBe(25);
+
+    await handleDemoRequest(`/api/v1/attachments/${uploaded.id}`, { method: 'DELETE' }, store);
+    expect(revokeSpy).toHaveBeenCalledWith('blob:demo-upload-1');
+    expect(demoAttachmentUrl(uploaded.id)).toBe('');
+
+    // Preserves Blob.type when Content-Type is '*/*' and preserves Uint8Array bodies
+    createSpy.mockReturnValue('blob:demo-upload-png');
+    const inferredMime = await handleDemoRequest<Attachment>(
+      '/api/v1/items/20/attachments?filename=photo.png',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': '*/*' },
+        body: new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'image/png' }),
+      },
+      store,
+    );
+    expect(inferredMime.mime_type).toBe('image/png');
+    expect((createSpy.mock.calls[1]?.[0] as Blob).type).toBe('image/png');
+
+    createSpy.mockReturnValue('blob:demo-upload-bin');
+    const binaryUpload = await handleDemoRequest<Attachment>(
+      '/api/v1/items/20/attachments?filename=dump.bin',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body: new Uint8Array([10, 20, 30]),
+      },
+      store,
+    );
+    expect(binaryUpload.size_bytes).toBe(3);
+
+    // Upload onto an item that survives until resetDemoStore, so reset specifically revokes its blob URL
+    createSpy.mockReturnValue('blob:demo-upload-2');
+    const singleton = getDemoStore();
+    const extra = await handleDemoRequest<Attachment>(
+      '/api/v1/items/19/attachments?filename=note.txt',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain' },
+        body: new Blob(['Temp'], { type: 'text/plain' }),
+      },
+      singleton,
+    );
+    await handleDemoRequest('/api/v1/items/20', { method: 'DELETE' }, singleton);
+
+    revokeSpy.mockClear();
+    resetDemoStore();
+
+    expect(revokeSpy).toHaveBeenCalledWith('blob:demo-upload-2');
+    expect(demoAttachmentUrl(extra.id)).toBe('');
+    const restored = await handleDemoRequest<Item>('/api/v1/items/20', { method: 'GET' }, singleton);
+    expect(restored.name).toBe('18V Brushless Cordless Drill');
+  });
+
+  test('lists, creates, and revokes demo API keys', async () => {
+    const initial = await handleDemoRequest<ApiKey[]>('/api/v1/api-keys', { method: 'GET' }, store);
+    expect(initial).toHaveLength(2);
+
+    const created = await handleDemoRequest<NewApiKey>(
+      '/api/v1/api-keys',
+      jsonInit('POST', { name: 'Backup script', scope: 'read', password: 'demo-password' }),
+      store,
+    );
+    expect(created.key.name).toBe('Backup script');
+    expect(created.token).toMatch(/^pinv_[0-9a-f]{64}$/);
+
+    await expect(
+      handleDemoRequest(
+        '/api/v1/api-keys',
+        jsonInit('POST', { name: 'backup script', scope: 'read', password: 'demo-password' }),
+        store,
+      ),
+    ).rejects.toMatchObject({ status: 409, code: 'conflict' });
+
+    await handleDemoRequest(`/api/v1/api-keys/${created.key.id}`, { method: 'DELETE' }, store);
+    const after = await handleDemoRequest<ApiKey[]>('/api/v1/api-keys', { method: 'GET' }, store);
+    expect(after).toHaveLength(2);
+  });
+
+  test('rejects unknown demo endpoints with 404 ApiError', async () => {
+    await expect(handleDemoRequest('/api/v1/does-not-exist', { method: 'GET' }, store)).rejects.toBeInstanceOf(
+      ApiError,
+    );
+  });
+});
