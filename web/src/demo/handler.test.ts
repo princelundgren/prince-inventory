@@ -16,6 +16,7 @@ import type {
   Passkey,
   SessionState,
   Tag,
+  TagCount,
 } from '../api/generated/model';
 import { ApiError } from '../api/request';
 import { demoAttachmentUrl } from './attachment-urls';
@@ -559,7 +560,15 @@ describe('demo handler and store', () => {
     ).rejects.toMatchObject({ status: 404, code: 'not_found' });
 
     // Item-only filters on location fields -> 422
-    for (const query of ['archived=include', 'location=1', 'nested=true', 'tag=1', 'field=brand%3DX', 'q=a']) {
+    for (const query of [
+      'archived=include',
+      'location=1',
+      'nested=true',
+      'tag=1',
+      'tag_mode=any',
+      'field=brand%3DX',
+      'q=a',
+    ]) {
       await expect(
         handleDemoRequest(`/api/v1/fields/location/access_notes/values?${query}`, { method: 'GET' }, store),
       ).rejects.toMatchObject({ status: 422, code: 'validation' });
@@ -577,6 +586,140 @@ describe('demo handler and store', () => {
     ).rejects.toMatchObject({ status: 422, code: 'validation' });
     await expect(
       handleDemoRequest('/api/v1/fields/item/brand/values?bogus=1', { method: 'GET' }, store),
+    ).rejects.toMatchObject({ status: 400, code: 'invalid_request' });
+  });
+
+  test('combines same-key field filters with OR, different keys with AND, and supports tag_mode=any', async () => {
+    const apex = await handleDemoRequest<PageItem>(
+      '/api/v1/items?field=brand%3DApexTools',
+      { method: 'GET' },
+      store,
+    );
+    const brew = await handleDemoRequest<PageItem>(
+      '/api/v1/items?field=brand%3DBrewLab',
+      { method: 'GET' },
+      store,
+    );
+    const eitherBrand = await handleDemoRequest<PageItem>(
+      '/api/v1/items?field=brand%3DApexTools&field=brand%3DBrewLab',
+      { method: 'GET' },
+      store,
+    );
+    expect(eitherBrand.total).toBe(apex.total + brew.total);
+    expect(
+      eitherBrand.items.every(
+        (item) => item.extra.brand === 'ApexTools' || item.extra.brand === 'BrewLab',
+      ),
+    ).toBe(true);
+
+    // Cross-key AND combined with same-key OR
+    const filtered = await handleDemoRequest<PageItem>(
+      '/api/v1/items?field=brand%3DApexTools&field=brand%3DBrewLab&field=power_source%3DBattery',
+      { method: 'GET' },
+      store,
+    );
+    expect(filtered.total).toBeGreaterThan(0);
+    expect(filtered.total).toBeLessThan(eitherBrand.total);
+    expect(
+      filtered.items.every(
+        (item) =>
+          (item.extra.brand === 'ApexTools' || item.extra.brand === 'BrewLab') &&
+          Array.isArray(item.extra.power_source) &&
+          item.extra.power_source.includes('Battery'),
+      ),
+    ).toBe(true);
+
+    // tag_mode=any matches items having either tag, while default (all) requires both
+    const allMode = await handleDemoRequest<PageItem>(
+      '/api/v1/items?tag=3&tag=7',
+      { method: 'GET' },
+      store,
+    );
+    const anyMode = await handleDemoRequest<PageItem>(
+      '/api/v1/items?tag=3&tag=7&tag_mode=any',
+      { method: 'GET' },
+      store,
+    );
+    expect(anyMode.total).toBeGreaterThan(allMode.total);
+
+    await expect(
+      handleDemoRequest('/api/v1/items?tag=3&tag_mode=some', { method: 'GET' }, store),
+    ).rejects.toMatchObject({ status: 400, code: 'invalid_request' });
+  });
+
+  test('lists tag counts with filters, search, sorting, and error handling', async () => {
+    // Create an unused tag to confirm zero-count tags are omitted
+    const unused = await handleDemoRequest<Tag>(
+      '/api/v1/tags',
+      jsonInit('POST', { name: 'zzz-unused' }),
+      store,
+    );
+
+    const counts = await handleDemoRequest<TagCount[]>(
+      '/api/v1/tags/counts',
+      { method: 'GET' },
+      store,
+    );
+    expect(counts.length).toBeGreaterThan(0);
+    expect(counts.some((entry) => entry.id === unused.id)).toBe(false);
+    for (let i = 1; i < counts.length; i += 1) {
+      const prev = counts[i - 1]!;
+      const curr = counts[i]!;
+      expect(
+        prev.count > curr.count ||
+          (prev.count === curr.count && prev.name.toLowerCase() <= curr.name.toLowerCase()),
+      ).toBe(true);
+    }
+
+    const scoped = await handleDemoRequest<TagCount[]>(
+      '/api/v1/tags/counts?location=1&nested=true&q=drill',
+      { method: 'GET' },
+      store,
+    );
+    expect(scoped.length).toBeGreaterThan(0);
+    expect(scoped.every((entry) => entry.count === 1)).toBe(true);
+
+    const blankQ = await handleDemoRequest<TagCount[]>(
+      '/api/v1/tags/counts?q=%20%20',
+      { method: 'GET' },
+      store,
+    );
+    expect(blankQ).toEqual([]);
+
+    // Punctuation-only tokens are ignored consistently across search and facet counts
+    const withAmpersand = await handleDemoRequest<PageItem>(
+      '/api/v1/search?q=drill%20%26',
+      { method: 'GET' },
+      store,
+    );
+    const countsWithAmpersand = await handleDemoRequest<TagCount[]>(
+      '/api/v1/tags/counts?q=drill%20%26',
+      { method: 'GET' },
+      store,
+    );
+    expect(withAmpersand.total).toBeGreaterThan(0);
+    expect(countsWithAmpersand.length).toBeGreaterThan(0);
+    expect(countsWithAmpersand.every((entry) => entry.count <= withAmpersand.total)).toBe(true);
+
+    const onlyPunctuation = await handleDemoRequest<PageItem>(
+      '/api/v1/search?q=%26%26',
+      { method: 'GET' },
+      store,
+    );
+    expect(onlyPunctuation.total).toBe(0);
+    expect(onlyPunctuation.items).toEqual([]);
+
+    await expect(
+      handleDemoRequest('/api/v1/tags/counts?nested=true', { method: 'GET' }, store),
+    ).rejects.toMatchObject({ status: 422, code: 'validation' });
+    await expect(
+      handleDemoRequest(`/api/v1/tags/counts?q=${'a'.repeat(101)}`, { method: 'GET' }, store),
+    ).rejects.toMatchObject({ status: 422, code: 'validation' });
+    await expect(
+      handleDemoRequest('/api/v1/tags/counts?tag_mode=bogus', { method: 'GET' }, store),
+    ).rejects.toMatchObject({ status: 400, code: 'invalid_request' });
+    await expect(
+      handleDemoRequest('/api/v1/tags/counts?unknown=1', { method: 'GET' }, store),
     ).rejects.toMatchObject({ status: 400, code: 'invalid_request' });
   });
 

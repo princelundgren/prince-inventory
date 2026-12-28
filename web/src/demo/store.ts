@@ -16,6 +16,7 @@ import type {
   ItemDraft,
   ItemPatch,
   ListItemsArchived,
+  ListItemsTagMode,
   Location,
   LocationDraft,
   LocationNode,
@@ -28,6 +29,7 @@ import type {
   QuantityAdjustment,
   Scope,
   Tag,
+  TagCount,
   TagDraft,
 } from '../api/generated/model';
 import { ApiError } from '../api/request';
@@ -139,11 +141,19 @@ function presetChoice(
   };
 }
 
+function searchTokens(q: string): string[] {
+  return q
+    .toLowerCase()
+    .split(/[\s\0-\x1f]+/)
+    .filter((word) => /[\p{L}\p{N}]/u.test(word));
+}
+
 export interface ItemQueryOptions {
   q?: string;
   location?: number;
   nested?: boolean;
   tags: number[];
+  tagMode?: ListItemsTagMode;
   fields: string[];
   archived: ListItemsArchived;
   limit: number;
@@ -216,8 +226,11 @@ export class DemoStore {
     if (rawQuery.length > 100) {
       throw new ApiError(422, 'validation', 'query is too long');
     }
-    const tokens = rawQuery.toLowerCase().split(/\s+/).filter(Boolean);
     const filtered = this.filterItems(options);
+    const tokens = searchTokens(rawQuery);
+    if (tokens.length === 0) {
+      return paginate([], options.limit, options.offset);
+    }
 
     const scored: { item: Item; score: number }[] = [];
     for (const item of filtered) {
@@ -634,6 +647,30 @@ export class DemoStore {
     return paginate(list, limit, offset);
   }
 
+  listTagCounts(options?: FieldValueQueryOptions): TagCount[] {
+    const matching = this.matchingItems(options);
+
+    const counts = new Map<number, number>();
+    for (const item of matching) {
+      const tagIds = this.itemTags.get(item.id);
+      if (!tagIds) {
+        continue;
+      }
+      for (const tagId of tagIds) {
+        if (this.tags.has(tagId)) {
+          counts.set(tagId, (counts.get(tagId) ?? 0) + 1);
+        }
+      }
+    }
+
+    return [...counts.entries()]
+      .map(([id, count]) => {
+        const tag = this.tags.get(id)!;
+        return { id: tag.id, name: tag.name, count };
+      })
+      .sort((a, b) => b.count - a.count || compareValueOrder(a.name, b.name));
+  }
+
   getTag(id: number): Tag {
     const tag = this.tags.get(id);
     if (!tag) {
@@ -706,27 +743,7 @@ export class DemoStore {
     if (entityType === 'location') {
       extras = [...this.locations.values()].map((loc) => loc.extra);
     } else {
-      const filtered = this.filterItems({
-        location: options?.location,
-        nested: options?.nested,
-        tags: options?.tags ?? [],
-        fields: options?.fields ?? [],
-        archived: options?.archived ?? 'exclude',
-      });
-      if (options?.q !== undefined) {
-        const tokens = options.q
-          .toLowerCase()
-          .split(/[\s\0-\x1f]+/)
-          .filter((word) => /[\p{L}\p{N}]/u.test(word));
-        if (tokens.length === 0) {
-          return [];
-        }
-        extras = filtered
-          .filter((item) => this.scoreItem(item, tokens) > 0)
-          .map((item) => item.extra);
-      } else {
-        extras = filtered.map((item) => item.extra);
-      }
+      extras = this.matchingItems(options).map((item) => item.extra);
     }
 
     const counts = new Map<string, number>();
@@ -756,6 +773,28 @@ export class DemoStore {
     return [...counts.entries()]
       .map(([value, count]) => ({ value, count }))
       .sort((a, b) => b.count - a.count || compareValueOrder(a.value, b.value));
+  }
+
+  private matchingItems(options?: FieldValueQueryOptions): Item[] {
+    if (options?.q !== undefined && [...options.q].length > 100) {
+      throw new ApiError(422, 'validation', 'query is too long');
+    }
+    const filtered = this.filterItems({
+      location: options?.location,
+      nested: options?.nested,
+      tags: options?.tags ?? [],
+      tagMode: options?.tagMode,
+      fields: options?.fields ?? [],
+      archived: options?.archived ?? 'exclude',
+    });
+    if (options?.q === undefined) {
+      return filtered;
+    }
+    const tokens = searchTokens(options.q);
+    if (tokens.length === 0) {
+      return [];
+    }
+    return filtered.filter((item) => this.scoreItem(item, tokens) > 0);
   }
 
   createField(entityType: EntityType, key: string, draft: FieldDraft): FieldDefinition {
@@ -1021,7 +1060,8 @@ export class DemoStore {
     }
 
     const definitions = this.entityFields('item');
-    const fieldChecks = options.fields.map((raw) => {
+    const fieldGroups = new Map<string, { def: FieldDefinition; expected: unknown[] }>();
+    for (const raw of options.fields) {
       const separator = raw.indexOf('=');
       if (separator <= 0) {
         throw new ApiError(422, 'validation', `field filter '${raw}' must be key=value`);
@@ -1031,8 +1071,13 @@ export class DemoStore {
       const def = requireDefinedField(definitions, key);
       const parsed = parseFilterValue(def, rawValue);
       validateSingleFilterValue(def, parsed);
-      return { def, expected: parsed };
-    });
+      const group = fieldGroups.get(def.key);
+      if (group) {
+        group.expected.push(parsed);
+      } else {
+        fieldGroups.set(def.key, { def, expected: [parsed] });
+      }
+    }
 
     const matches: Item[] = [];
     for (const item of this.items.values()) {
@@ -1049,13 +1094,23 @@ export class DemoStore {
       }
       if (options.tags.length > 0) {
         const tagSet = this.itemTags.get(item.id);
-        if (!tagSet || options.tags.some((tagId) => !tagSet.has(tagId))) {
+        const matchedTags =
+          tagSet !== undefined &&
+          (options.tagMode === 'any'
+            ? options.tags.some((tagId) => tagSet.has(tagId))
+            : options.tags.every((tagId) => tagSet.has(tagId)));
+        if (!matchedTags) {
           continue;
         }
       }
-      if (
-        fieldChecks.some(({ def, expected }) => !matchesFieldFilter(def, item.extra[def.key], expected))
-      ) {
+      let fieldsMatch = true;
+      for (const { def, expected } of fieldGroups.values()) {
+        if (!expected.some((value) => matchesFieldFilter(def, item.extra[def.key], value))) {
+          fieldsMatch = false;
+          break;
+        }
+      }
+      if (!fieldsMatch) {
         continue;
       }
       matches.push(item);
