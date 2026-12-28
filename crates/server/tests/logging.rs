@@ -1,5 +1,7 @@
 //! What the real server writes to its log.
 
+#[path = "common/codes.rs"]
+mod codes;
 mod common;
 
 use std::io::{BufRead, BufReader};
@@ -9,8 +11,10 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
+use codes::{SECRET, app_code, turn_codes_on, wrong_code};
 use common::{http, service};
 use prince_inventory_core::{AttachmentTarget, ItemDraft};
+use prince_inventory_server::db;
 use reqwest::{Client, StatusCode, header};
 use serde_json::json;
 use tokio::task::JoinSet;
@@ -164,6 +168,111 @@ async fn setup_and_sign_ins_are_logged_without_their_secrets() {
 }
 
 #[tokio::test]
+async fn codes_are_logged_as_events_without_the_codes() {
+    let (service, dir) = service().await;
+    service.set_first_password(PASSWORD).await.unwrap();
+    let typed = [
+        "aaaa-bbbb-cccc-dddd",
+        "eeee-ffff-gggg-hhhh",
+        "iiii-jjjj-kkkk-llll",
+    ];
+    let stored = typed.map(|code| code.replace('-', "").to_uppercase());
+    turn_codes_on(dir.path(), &stored.each_ref().map(String::as_str)).await;
+    // One wrong code short of the lock.
+    let url = format!("sqlite://{}", dir.path().join("inventory.db").display());
+    let pool = db::connect_sqlite(&url).await.unwrap();
+    sqlx::query("UPDATE codes SET wrong_in_a_row = 9")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let server = Server::start(dir.path());
+    let log_in = async |code: &str| {
+        let body = json!({ "password": PASSWORD, "code": code });
+        let url = format!("{}/auth/login", server.base);
+        Client::new().post(url).json(&body).send().await.unwrap()
+    };
+    let (wrong, right) = (wrong_code(SECRET), app_code(SECRET, 0));
+
+    assert_eq!(log_in(&wrong).await.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(log_in(&right).await.status(), StatusCode::UNAUTHORIZED);
+    let signed_in = log_in(typed[0]).await;
+    assert_eq!(signed_in.status(), StatusCode::NO_CONTENT);
+    let cookie = signed_in.headers()[header::SET_COOKIE].to_str().unwrap();
+    let cookie = cookie.split(';').next().unwrap().to_owned();
+    // The second asks for a name that is taken, so its recovery code is not used.
+    let mut created = Vec::new();
+    for code in &typed[1..] {
+        let draft = json!({"name": "tablet", "scope": "read", "password": PASSWORD, "code": code});
+        let request = Client::new().post(format!("{}/api-keys", server.base));
+        let request = request.header(header::COOKIE, &cookie).json(&draft);
+        created.push(request.send().await.unwrap().status());
+    }
+    assert_eq!(created, [StatusCode::CREATED, StatusCode::CONFLICT]);
+    let change = async |path: &str, body: serde_json::Value| {
+        let request = Client::new().post(format!("{}/{path}", server.base));
+        let request = request.header(header::COOKIE, &cookie).json(&body);
+        request.send().await.unwrap()
+    };
+    let with = |code: &str| json!({"password": PASSWORD, "code": code});
+    let replaced = change("auth/codes/recovery", with(typed[2])).await;
+    let replaced: serde_json::Value = replaced.json().await.unwrap();
+    let new_code = replaced["recovery_codes"][0].as_str().unwrap();
+    let off = change("auth/codes/off", with(new_code)).await;
+    assert_eq!(off.status(), StatusCode::NO_CONTENT);
+    let off_again = change("auth/codes/off", json!({"password": PASSWORD})).await;
+    assert_eq!(off_again.status(), StatusCode::NO_CONTENT);
+    let started = change("auth/codes/start", json!({"password": PASSWORD})).await;
+    let started: serde_json::Value = started.json().await.unwrap();
+    let base32 = started["secret"].as_str().unwrap();
+    let secret = totp_rs::Secret::try_from_base32(base32).unwrap();
+    let first_wrong = wrong_code(secret.as_bytes());
+    let first = app_code(secret.as_bytes(), 0);
+    let refused = change("auth/codes", json!({"code": first_wrong})).await;
+    assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+    let on = change("auth/codes", json!({"code": first})).await;
+    let on: serde_json::Value = on.json().await.unwrap();
+    let shown = on["recovery_codes"][0].as_str().unwrap();
+
+    let log = server.stop();
+    let count = |event: &str| log.iter().filter(|line| line.contains(event)).count();
+    for (event, times) in [
+        ("wrong code, after the right password", 1),
+        ("codes locked after too many wrong codes", 1),
+        ("codes are locked, and the password is known", 1),
+        ("recovery code used", 4),
+        ("recovery codes replaced", 1),
+        ("codes turned off", 1),
+        ("wrong first code for a new secret", 1),
+        ("codes turned on", 1),
+    ] {
+        assert_eq!(count(event), times, "{event}: {log:#?}");
+    }
+    // Without the times, whose digits could be a code's by chance.
+    let said: String = log
+        .iter()
+        .filter_map(|line| line.split_once(' '))
+        .map(|(_, said)| said)
+        .collect();
+    let secrets = [
+        PASSWORD,
+        &wrong,
+        &right,
+        &first_wrong,
+        &first,
+        base32,
+        new_code,
+        shown,
+    ];
+    for secret in secrets
+        .into_iter()
+        .chain(typed)
+        .chain(stored.iter().map(String::as_str))
+    {
+        assert!(!said.contains(secret), "{secret}: {log:#?}");
+    }
+}
+
+#[tokio::test]
 async fn a_created_and_a_revoked_api_key_are_logged_on_one_line_each() {
     let (service, dir) = service().await;
     service.set_first_password(PASSWORD).await.unwrap();
@@ -178,7 +287,7 @@ async fn a_created_and_a_revoked_api_key_are_logged_on_one_line_each() {
     let cookie = signed_in.headers()[header::SET_COOKIE].to_str().unwrap();
     let cookie = cookie.split(';').next().unwrap().to_owned();
     let keys = format!("{}/api-keys", server.base);
-    let draft = json!({ "name": "tablet\nforged line", "scope": "manage" });
+    let draft = json!({ "name": "tablet\nforged line", "scope": "manage", "password": PASSWORD });
 
     let created = Client::new()
         .post(&keys)

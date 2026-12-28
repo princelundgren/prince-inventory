@@ -1,16 +1,17 @@
 //! API keys, which only the admin's session manages.
 
-use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::{Extension, Json};
 use axum_extra::extract::cookie::CookieJar;
-use prince_inventory_core::{ApiKey, ApiKeyDraft, ApiKeyId, NewApiKey};
+use prince_inventory_core::{ApiKey, ApiKeyId, ApiKeyRequest, NewApiKey};
 
-use super::extract::{JsonBody, PathParam};
-use super::gate::SESSION_COOKIE;
+use super::extract::{PathParam, SecretBody};
+use super::gate::session_of;
 use super::problem::{ApiError, Problems};
 use super::{Created, created};
 use crate::service::Service;
+use crate::sign_in::SignIn;
 
 /// List API keys by name
 #[utoipa::path(
@@ -29,7 +30,7 @@ pub(super) async fn list_api_keys(
 #[utoipa::path(
     post,
     path = "/api-keys",
-    request_body = ApiKeyDraft,
+    request_body = ApiKeyRequest,
     responses(
         (status = 201, description = "The key and its token", body = NewApiKey,
             headers(("Location" = String, description = "The path that revokes the key"))),
@@ -37,18 +38,11 @@ pub(super) async fn list_api_keys(
     )
 )]
 pub(super) async fn create_api_key(
-    State(service): State<Service>,
+    Extension(sign_in): Extension<SignIn>,
     jar: CookieJar,
-    JsonBody(draft): JsonBody<ApiKeyDraft>,
+    SecretBody(request): SecretBody<ApiKeyRequest>,
 ) -> Result<Created<NewApiKey>, ApiError> {
-    let session = jar
-        .get(SESSION_COOKIE)
-        .ok_or_else(ApiError::unauthenticated)?;
-    // The session may have been ended while the body arrived.
-    let new = service
-        .create_api_key_for_session(session.value(), &draft)
-        .await?
-        .ok_or_else(ApiError::unauthenticated)?;
+    let new = sign_in.create_api_key(session_of(&jar)?, request).await?;
     Ok(created(format!("/api/v1/api-keys/{}", new.key.id.0), new))
 }
 

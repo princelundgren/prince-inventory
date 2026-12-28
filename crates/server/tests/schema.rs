@@ -51,11 +51,13 @@ async fn migrations_run_twice_and_create_the_tables() {
             "admin",
             "api_keys",
             "attachments",
+            "codes",
             "extra_field_definitions",
             "item_tags",
             "items",
             "locations",
             "pending_blobs",
+            "recovery_codes",
             "sessions",
             "tags",
         ]

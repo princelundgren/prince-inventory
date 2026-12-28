@@ -39,13 +39,36 @@ pub struct ApiKey {
     pub created_at: String,
 }
 
-/// What a new API key is made from. Read from JSON, an unknown member is refused.
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// What a new API key is made from.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApiKeyDraft {
     pub name: String,
     pub scope: Scope,
+}
+
+/// What asking for a new API key takes: its name and scope, the admin password again and, while
+/// codes are on, a code from the authenticator app or a recovery code.
+/// Read from JSON, an unknown member is refused.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApiKeyRequest {
+    pub name: String,
+    pub scope: Scope,
+    pub password: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+}
+
+impl fmt::Debug for ApiKeyRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ApiKeyRequest")
+            .field("name", &self.name)
+            .field("scope", &self.scope)
+            .field("password", &"[REDACTED]")
+            .field("code", &"[REDACTED]")
+            .finish()
+    }
 }
 
 /// A key just created, with the token that is shown this once.
@@ -84,18 +107,120 @@ pub struct SessionState {
     pub state: SignInState,
 }
 
-/// What signing in takes. Read from JSON, an unknown member is refused.
+/// What a change to how to sign in takes: the admin password again and, while codes are on, a
+/// code from the authenticator app or a recovery code. Read from JSON, an unknown member is
+/// refused.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Confirmation {
+    pub password: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+}
+
+impl fmt::Debug for Confirmation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Confirmation")
+            .field("password", &"[REDACTED]")
+            .field("code", &"[REDACTED]")
+            .finish()
+    }
+}
+
+/// A new secret for an authenticator app, not yet in use.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CodeSecret {
+    /// In base32, to type into the app.
+    pub secret: String,
+    /// The `otpauth` address of the secret, to show as a QR code.
+    pub url: String,
+}
+
+impl fmt::Debug for CodeSecret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CodeSecret")
+            .field("secret", &"[REDACTED]")
+            .field("url", &"[REDACTED]")
+            .finish()
+    }
+}
+
+/// The code that turns codes on, from the app that was given the new secret. Read from JSON, an
+/// unknown member is refused.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FirstCode {
+    pub code: String,
+}
+
+impl fmt::Debug for FirstCode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FirstCode")
+            .field("code", &"[REDACTED]")
+            .finish()
+    }
+}
+
+/// The answer to turning codes on; the recovery codes are in this answer only.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CodesTurnedOn {
+    pub recovery_codes: Vec<String>,
+    /// The names of the API keys that still work.
+    pub api_keys: Vec<String>,
+}
+
+impl fmt::Debug for CodesTurnedOn {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CodesTurnedOn")
+            .field("recovery_codes", &"[REDACTED]")
+            .field("api_keys", &self.api_keys)
+            .finish()
+    }
+}
+
+/// New recovery codes, which are in this answer only.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecoveryCodes {
+    pub recovery_codes: Vec<String>,
+}
+
+impl fmt::Debug for RecoveryCodes {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RecoveryCodes")
+            .field("recovery_codes", &"[REDACTED]")
+            .finish()
+    }
+}
+
+/// Whether codes are on, and how many recovery codes are left.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CodesState {
+    pub on: bool,
+    pub recovery_codes_left: u32,
+}
+
+/// What signing in takes: the password and, while codes are on, a code from the authenticator app
+/// or a recovery code. Read from JSON, an unknown member is refused.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LoginRequest {
     pub password: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
 }
 
 impl fmt::Debug for LoginRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("LoginRequest")
             .field("password", &"[REDACTED]")
+            .field("code", &"[REDACTED]")
             .finish()
     }
 }
@@ -127,13 +252,21 @@ mod tests {
         let secret = "correct horse battery".to_owned();
         let login = LoginRequest {
             password: secret.clone(),
+            code: Some(secret.clone()),
         };
         let setup = SetupRequest {
             token: secret.clone(),
             password: secret.clone(),
         };
 
-        let printed = format!("{login:?}{setup:?}");
+        let key = ApiKeyRequest {
+            name: "tablet".to_owned(),
+            scope: Scope::Read,
+            password: secret.clone(),
+            code: Some(secret.clone()),
+        };
+
+        let printed = format!("{login:?}{setup:?}{key:?}");
 
         assert!(!printed.contains(&secret), "{printed}");
     }
@@ -150,17 +283,51 @@ mod tests {
 
     #[test]
     fn keys_have_the_documented_json_form() {
-        let draft = ApiKeyDraft {
+        let request = ApiKeyRequest {
             name: "tablet".to_owned(),
             scope: Scope::Read,
+            password: "p".to_owned(),
+            code: None,
         };
 
         assert_eq!(serde_json::to_string(&ApiKeyId(7)).unwrap(), "7");
         for scope in [Scope::Read, Scope::Write, Scope::Manage] {
             assert_eq!(serde_json::to_value(scope).unwrap(), scope.as_str());
         }
-        let read = serde_json::from_str::<ApiKeyDraft>;
-        assert_eq!(read(r#"{"name":"tablet","scope":"read"}"#).unwrap(), draft);
-        assert!(read(r#"{"name":"tablet","scope":"read","extra":1}"#).is_err());
+        let read = serde_json::from_str::<ApiKeyRequest>;
+        let body = r#"{"name":"tablet","scope":"read","password":"p"}"#;
+        assert_eq!(read(body).unwrap(), request);
+        assert!(read(r#"{"name":"tablet","scope":"read"}"#).is_err());
+        let extra = r#"{"name":"tablet","scope":"read","password":"p","extra":1}"#;
+        assert!(read(extra).is_err());
+    }
+
+    #[test]
+    fn debug_output_omits_the_secrets_of_codes() {
+        let secret = "hunter2".to_owned();
+
+        let printed = format!(
+            "{:?}{:?}{:?}{:?}{:?}",
+            Confirmation {
+                password: secret.clone(),
+                code: Some(secret.clone()),
+            },
+            CodeSecret {
+                secret: secret.clone(),
+                url: secret.clone(),
+            },
+            FirstCode {
+                code: secret.clone(),
+            },
+            CodesTurnedOn {
+                recovery_codes: vec![secret.clone()],
+                api_keys: Vec::new(),
+            },
+            RecoveryCodes {
+                recovery_codes: vec![secret.clone()],
+            },
+        );
+
+        assert!(!printed.contains(&secret), "{printed}");
     }
 }

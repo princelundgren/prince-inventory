@@ -77,7 +77,8 @@ struct Args {
 enum Command {
     /// Print the OpenAPI description of the API and exit, without touching any file.
     Openapi,
-    /// Set a new admin password, read from the terminal or standard input, and end every session.
+    /// Set a new admin password, read from the terminal or standard input, turn codes off and end
+    /// every session.
     ResetPassword,
 }
 
@@ -180,7 +181,7 @@ async fn reset_password(database_url: &str) -> Result<(), Box<dyn std::error::Er
         .map_err(|error| error.to_string())?;
     pool.close().await;
 
-    println!("The password is reset and every session has ended.");
+    println!("The password is reset, codes are off and every session has ended.");
     if keys.is_empty() {
         println!("There are no API keys.");
     } else {

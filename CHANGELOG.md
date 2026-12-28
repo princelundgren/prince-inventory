@@ -4,7 +4,16 @@ What changes for those who use PrinceInventory. Versions before 0.3.0 are on the
 
 ## Unreleased
 
+The database changes: an older server does not start with it, so export before you upgrade. The backup format is the same as in 0.3.1.
+
+### Breaking changes
+
+- **Creating an API key** takes the password: `POST /api/v1/api-keys` needs `password` beside `name` and `scope`, and the web app asks for it. A session alone no longer makes a key.
+
+### New
+
 - At a terminal, `pinv` asks GitHub at most once a day for the latest version, and says when it is newer. `update_check = false` in its config file or `PINV_NO_UPDATE_CHECK` turns that off.
+- **Codes from an authenticator app** can be turned on in the web app, under Settings and Sign-in, or through the API, under `/api/v1/auth/codes`. While they are on, signing in and creating an API key ask for a code after the password, or for a recovery code. After 10 wrong codes in a row only a recovery code signs in. `reset-password` turns codes off.
 
 ## v0.3.1
 

@@ -35,7 +35,7 @@ async fn first_run() -> (SignIn, Service, TempDir) {
 async fn the_password_starts_a_session() {
     let (sign_in, service, _dir) = set_up().await;
 
-    let session = sign_in.log_in(PASSWORD.to_owned()).await.unwrap();
+    let session = sign_in.log_in(PASSWORD.to_owned(), None).await.unwrap();
 
     assert!(service.session_is_valid(&session).await.unwrap());
 }
@@ -45,7 +45,7 @@ async fn a_wrong_password_holds_the_turn_for_a_second() {
     let (sign_in, _service, _dir) = set_up().await;
     let started = Instant::now();
 
-    let refused = sign_in.log_in(WRONG.to_owned()).await;
+    let refused = sign_in.log_in(WRONG.to_owned(), None).await;
 
     assert!(matches!(refused, Err(SignInError::WrongPassword)));
     assert!(started.elapsed() >= Duration::from_secs(1));
@@ -61,7 +61,7 @@ async fn signing_in_before_a_password_is_set_is_answered_at_once() {
     tokio::time::sleep(Duration::from_millis(100)).await;
     let started = Instant::now();
 
-    let refused = sign_in.log_in(PASSWORD.to_owned()).await;
+    let refused = sign_in.log_in(PASSWORD.to_owned(), None).await;
 
     assert!(matches!(refused, Err(SignInError::SetupRequired)));
     assert!(started.elapsed() < Duration::from_millis(500));
@@ -128,7 +128,7 @@ async fn only_five_guesses_are_taken_in_at_once() {
     for _ in 0..8 {
         let guessing = sign_in.clone();
         guesses.spawn(async move {
-            let outcome = guessing.log_in(WRONG.to_owned()).await;
+            let outcome = guessing.log_in(WRONG.to_owned(), None).await;
             (outcome, started.elapsed())
         });
     }
@@ -140,7 +140,7 @@ async fn only_five_guesses_are_taken_in_at_once() {
         matches!(outcome, Err(SignInError::Busy)) && *after < Duration::from_millis(900)
     });
     assert_eq!(refused_at_once.count(), 3, "{outcomes:?}");
-    sign_in.log_in(PASSWORD.to_owned()).await.unwrap();
+    sign_in.log_in(PASSWORD.to_owned(), None).await.unwrap();
 }
 
 #[tokio::test]

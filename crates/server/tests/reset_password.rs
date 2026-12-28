@@ -1,5 +1,7 @@
 //! The `reset-password` command and the first password from the environment, on the real binary.
 
+#[path = "common/codes.rs"]
+mod codes;
 mod common;
 
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
@@ -374,4 +376,20 @@ fn help_does_not_show_the_password() {
     let help = String::from_utf8(output.stdout).unwrap();
     assert!(help.contains("reset-password"), "{help}");
     assert!(!help.contains(NEW) && !help.contains(VARIABLE), "{help}");
+}
+
+#[tokio::test]
+async fn a_reset_turns_codes_off() {
+    let (service, dir) = service().await;
+    service.set_first_password(OLD).await.unwrap();
+    codes::turn_codes_on(dir.path(), &["ABCDEFGHIJKLMNOP"]).await;
+
+    let output = reset(dir.path(), &format!("{NEW}\n"));
+
+    let said = String::from_utf8(output.stdout).unwrap();
+    assert!(said.contains("codes are off"), "{said}");
+    let pool = pool(dir.path()).await;
+    let left = "SELECT (SELECT COUNT(*) FROM codes) + (SELECT COUNT(*) FROM recovery_codes)";
+    let left: i64 = sqlx::query_scalar(left).fetch_one(&pool).await.unwrap();
+    assert_eq!(left, 0);
 }

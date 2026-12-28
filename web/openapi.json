@@ -52,7 +52,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ApiKeyDraft"
+                "$ref": "#/components/schemas/ApiKeyRequest"
               }
             }
           },
@@ -284,9 +284,205 @@
         ]
       }
     },
+    "/api/v1/auth/codes": {
+      "get": {
+        "summary": "Whether codes are on, and how many recovery codes are left",
+        "operationId": "get_codes",
+        "responses": {
+          "200": {
+            "description": "Where codes stand",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodesState"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Turn codes on with a first code from the new secret",
+        "operationId": "turn_codes_on",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FirstCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Codes are on, every earlier session has ended and this browser has a new session cookie",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodesTurnedOn"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/codes/off": {
+      "post": {
+        "summary": "Turn codes off",
+        "operationId": "turn_codes_off",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Confirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Codes are off"
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/codes/recovery": {
+      "post": {
+        "summary": "Replace the recovery codes",
+        "operationId": "replace_recovery_codes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Confirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The new recovery codes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCodes"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/codes/start": {
+      "post": {
+        "summary": "Make a new secret for an authenticator app",
+        "operationId": "start_codes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Confirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The secret, which waits 5 minutes for its first code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodeSecret"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/auth/login": {
       "post": {
-        "summary": "Sign in with the password",
+        "summary": "Sign in with the password and, while codes are on, a code",
         "operationId": "log_in",
         "requestBody": {
           "content": {
@@ -2639,15 +2835,30 @@
           }
         }
       },
-      "ApiKeyDraft": {
+      "ApiKeyId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "Identifies an API key; never reused."
+      },
+      "ApiKeyRequest": {
         "type": "object",
-        "description": "What a new API key is made from. Read from JSON, an unknown member is refused.",
+        "description": "What asking for a new API key takes: its name and scope, the admin password again and, while\ncodes are on, a code from the authenticator app or a recovery code.\nRead from JSON, an unknown member is refused.",
         "required": [
           "name",
-          "scope"
+          "scope",
+          "password"
         ],
         "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "name": {
+            "type": "string"
+          },
+          "password": {
             "type": "string"
           },
           "scope": {
@@ -2655,11 +2866,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "ApiKeyId": {
-        "type": "integer",
-        "format": "int64",
-        "description": "Identifies an API key; never reused."
       },
       "Attachment": {
         "allOf": [
@@ -2746,6 +2952,84 @@
           }
         ],
         "description": "The record an attachment belongs to."
+      },
+      "CodeSecret": {
+        "type": "object",
+        "description": "A new secret for an authenticator app, not yet in use.",
+        "required": [
+          "secret",
+          "url"
+        ],
+        "properties": {
+          "secret": {
+            "type": "string",
+            "description": "In base32, to type into the app."
+          },
+          "url": {
+            "type": "string",
+            "description": "The `otpauth` address of the secret, to show as a QR code."
+          }
+        }
+      },
+      "CodesState": {
+        "type": "object",
+        "description": "Whether codes are on, and how many recovery codes are left.",
+        "required": [
+          "on",
+          "recovery_codes_left"
+        ],
+        "properties": {
+          "on": {
+            "type": "boolean"
+          },
+          "recovery_codes_left": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "CodesTurnedOn": {
+        "type": "object",
+        "description": "The answer to turning codes on; the recovery codes are in this answer only.",
+        "required": [
+          "recovery_codes",
+          "api_keys"
+        ],
+        "properties": {
+          "api_keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The names of the API keys that still work."
+          },
+          "recovery_codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "Confirmation": {
+        "type": "object",
+        "description": "What a change to how to sign in takes: the admin password again and, while codes are on, a\ncode from the authenticator app or a recovery code. Read from JSON, an unknown member is\nrefused.",
+        "required": [
+          "password"
+        ],
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "password": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "EntityType": {
         "type": "string",
@@ -2906,6 +3190,19 @@
       "Filename": {
         "type": "string",
         "description": "The name a file was uploaded with: a single path component, kept as metadata only."
+      },
+      "FirstCode": {
+        "type": "object",
+        "description": "The code that turns codes on, from the app that was given the new secret. Read from JSON, an\nunknown member is refused.",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "HealthStatus": {
         "type": "object",
@@ -3244,11 +3541,17 @@
       },
       "LoginRequest": {
         "type": "object",
-        "description": "What signing in takes. Read from JSON, an unknown member is refused.",
+        "description": "What signing in takes: the password and, while codes are on, a code from the authenticator app\nor a recovery code. Read from JSON, an unknown member is refused.",
         "required": [
           "password"
         ],
         "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "password": {
             "type": "string"
           }
@@ -3607,6 +3910,21 @@
           }
         },
         "additionalProperties": false
+      },
+      "RecoveryCodes": {
+        "type": "object",
+        "description": "New recovery codes, which are in this answer only.",
+        "required": [
+          "recovery_codes"
+        ],
+        "properties": {
+          "recovery_codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
       },
       "Scope": {
         "type": "string",

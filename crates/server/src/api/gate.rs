@@ -143,6 +143,13 @@ fn session_token(headers: &HeaderMap) -> Option<String> {
     Some(cookie.value().to_owned())
 }
 
+/// The token of the session cookie, for a handler behind [`Access::Admin`] that acts for it.
+pub(super) fn session_of(jar: &CookieJar) -> Result<String, ApiError> {
+    let cookie = jar.get(SESSION_COOKIE);
+    let cookie = cookie.ok_or_else(ApiError::unauthenticated)?;
+    Ok(cookie.value().to_owned())
+}
+
 /// Whether the request carries the cookie of a valid session.
 pub(super) async fn has_session(service: &Service, headers: &HeaderMap) -> Result<bool, ApiError> {
     let Some(token) = session_token(headers) else {

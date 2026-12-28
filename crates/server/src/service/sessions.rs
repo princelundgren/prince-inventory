@@ -1,6 +1,7 @@
 use sqlx::sqlite::SqliteConnection;
 
-use super::{Service, ServiceResult};
+use super::codes::{Purpose, now, use_code};
+use super::{Outcome, Refusal, Service, ServiceResult};
 use crate::token::{digest, new_token};
 
 /// The token a request came with.
@@ -22,50 +23,85 @@ impl Credential {
     }
 }
 
-const FIND_SESSION: &str = "SELECT 1 FROM sessions \
+const FIND_SESSION: &str = "SELECT expires_at FROM sessions \
     WHERE token_hash = ? AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
+
+/// The expiry time of a session that is still valid.
+pub(super) async fn session_expires_at(
+    conn: &mut SqliteConnection,
+    token: &str,
+) -> ServiceResult<Option<String>> {
+    sqlx::query_scalar(FIND_SESSION)
+        .bind(digest(token))
+        .fetch_optional(conn)
+        .await
+        .map_err(Into::into)
+}
+
+async fn add_session(
+    conn: &mut SqliteConnection,
+    expires_at: Option<&str>,
+) -> ServiceResult<String> {
+    let token = new_token()?;
+    sqlx::query(
+        "INSERT INTO sessions (token_hash, expires_at) \
+         VALUES (?, coalesce(?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+30 days')))",
+    )
+    .bind(digest(&token))
+    .bind(expires_at)
+    .execute(conn)
+    .await?;
+    Ok(token)
+}
+
+/// Adds a session, deleting the expired ones, and returns its token.
+pub(super) async fn insert_session(conn: &mut SqliteConnection) -> ServiceResult<String> {
+    sqlx::query("DELETE FROM sessions WHERE expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')")
+        .execute(&mut *conn)
+        .await?;
+    add_session(conn, None).await
+}
+
+/// Adds a session that ends at `expires_at`, and returns its token.
+pub(super) async fn insert_session_until(
+    conn: &mut SqliteConnection,
+    expires_at: &str,
+) -> ServiceResult<String> {
+    add_session(conn, Some(expires_at)).await
+}
 
 impl Service {
     /// Starts a session of 30 days and returns its token, which is not stored. Deletes the
     /// expired sessions.
     pub async fn start_session(&self) -> ServiceResult<String> {
-        let token = new_token()?;
-        self.insert_session(&token, None).await?;
+        let mut tx = self.begin_write().await?;
+        let token = insert_session(&mut tx).await?;
+        tx.commit().await?;
         Ok(token)
     }
 
-    /// As [`Service::start_session`], unless the password's hash is no longer `password_hash`.
+    /// Starts the session of a sign-in, in one transaction: the password's hash is still
+    /// `password_hash`, and `code`, while codes are on, is right and is used up.
     pub(crate) async fn start_session_for(
         &self,
         password_hash: &str,
-    ) -> ServiceResult<Option<String>> {
-        let token = new_token()?;
-        let started = self.insert_session(&token, Some(password_hash)).await?;
-        Ok(started.then_some(token))
-    }
-
-    async fn insert_session(
-        &self,
-        token: &str,
-        password_hash: Option<&str>,
-    ) -> ServiceResult<bool> {
+        code: Option<&str>,
+    ) -> Outcome<String> {
         let mut tx = self.begin_write().await?;
-        sqlx::query(
-            "DELETE FROM sessions WHERE expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
-        )
-        .execute(&mut *tx)
-        .await?;
-        let inserted = sqlx::query(
-            "INSERT INTO sessions (token_hash, expires_at) \
-             SELECT ?1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+30 days') \
-             WHERE ?2 IS NULL OR EXISTS (SELECT 1 FROM admin WHERE password_hash = ?2)",
-        )
-        .bind(digest(token))
-        .bind(password_hash)
-        .execute(&mut *tx)
-        .await?;
-        tx.commit().await?;
-        Ok(inserted.rows_affected() == 1)
+        let same = sqlx::query("SELECT 1 FROM admin WHERE password_hash = ?")
+            .bind(password_hash)
+            .fetch_optional(&mut *tx)
+            .await?;
+        if same.is_none() {
+            return Ok(Err(Refusal::Stale));
+        }
+        let mut used = match use_code(tx, code, Purpose::SignIn, now()?).await? {
+            Ok(used) => used,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        let token = insert_session(&mut used.tx).await?;
+        used.commit().await?;
+        Ok(Ok(token))
     }
 
     /// Whether the token is that of a session neither ended nor expired.
@@ -87,7 +123,7 @@ impl Service {
 #[cfg(test)]
 mod tests {
     use crate::db;
-    use crate::service::{Service, reset_password};
+    use crate::service::{Refusal, Service, reset_password};
 
     #[tokio::test]
     async fn a_password_checked_before_a_reset_starts_no_session() {
@@ -101,10 +137,12 @@ mod tests {
             .unwrap();
         let checked = service.verified_password_hash("the old password").await;
         let checked = checked.unwrap().unwrap();
-        assert!(service.start_session_for(&checked).await.unwrap().is_some());
+        let started = service.start_session_for(&checked, None).await;
+        assert!(started.unwrap().is_ok());
 
         reset_password(&pool, "the new password").await.unwrap();
 
-        assert_eq!(service.start_session_for(&checked).await.unwrap(), None);
+        let refused = service.start_session_for(&checked, None).await;
+        assert_eq!(refused.unwrap(), Err(Refusal::Stale));
     }
 }

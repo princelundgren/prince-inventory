@@ -56,7 +56,8 @@ impl<T: DeserializeOwned + Send> FromRequest<Service> for JsonBody<T> {
     }
 }
 
-/// A JSON body with a secret, for a public route: a refusal does not quote it.
+/// A JSON body with a secret: a refusal does not quote it. It asks for no caller, which the
+/// handler's turn does for a change to how to sign in.
 pub(super) struct SecretBody<T>(pub(super) T);
 
 impl<T: DeserializeOwned + Send> FromRequest<Service> for SecretBody<T> {

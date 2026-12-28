@@ -24,6 +24,7 @@ import { ItemsPage } from './pages/ItemsPage';
 import { ItemLabelPage, LabelsPage } from './pages/LabelsPage';
 import { EditLocationPage, NewLocationPage } from './pages/LocationFormPage';
 import { LocationPage } from './pages/LocationPage';
+import { SignInSettingsPage } from './pages/SignInSettingsPage';
 import { SessionGate } from './SessionGate';
 
 const queryClient = createQueryClient();
@@ -128,6 +129,7 @@ const router = createBrowserRouter([
           { path: '/locations/:id/edit', element: <EditLocationPage /> },
           { path: '/settings/api-keys', element: <ApiKeysPage /> },
           { path: '/settings/fields', element: <FieldSettingsPage /> },
+          { path: '/settings/sign-in', element: <SignInSettingsPage /> },
           ...(['item', 'location'] as const).flatMap((entityType) => [
             {
               path: `/settings/fields/${entityType}/new`,
