@@ -9,10 +9,10 @@ use axum::routing::any;
 use common::{TEST_KEY, serve, serve_with_upload_limit};
 use prince_inventory_client::{ClientError, InventoryClient};
 use prince_inventory_core::{
-    ArchivedFilter, AttachmentTarget, DeleteMode, EntityType, FieldDeleteMode, FieldDraft,
-    FieldFilter, FieldKey, FieldPreset, FieldType, FieldValueCount, Filename, ItemDraft,
-    ItemFilter, ItemId, ItemPatch, LocationDraft, LocationFilter, LocationPatch, MimeType,
-    PageRequest, TagCount, TagDraft, TagMode,
+    ArchivedFilter, AttachmentTarget, CommentDraft, CommentTarget, DeleteMode, EntityType,
+    FieldDeleteMode, FieldDraft, FieldFilter, FieldKey, FieldPreset, FieldType, FieldValueCount,
+    Filename, ItemDraft, ItemFilter, ItemId, ItemPatch, LocationDraft, LocationFilter,
+    LocationPatch, MimeType, PageRequest, TagCount, TagDraft, TagMode,
 };
 use prince_inventory_server::service::Service;
 use tempfile::TempDir;
@@ -439,4 +439,59 @@ async fn a_redirect_is_an_error_and_is_not_followed() {
         uploaded.await,
         Err(ClientError::UnexpectedStatus { status: 307, .. })
     ));
+}
+
+#[tokio::test]
+async fn comments_are_managed_on_items_and_locations() {
+    let (client, _service, _dir) = client().await;
+    let item = client.create_item(&ItemDraft::new("drill")).await.unwrap();
+    let location = client
+        .create_location(&LocationDraft::new("bench"))
+        .await
+        .unwrap();
+
+    let added = client
+        .create_comment(
+            CommentTarget::Item(item.id),
+            &CommentDraft {
+                body: "Checked brushes".to_owned(),
+            },
+        )
+        .await
+        .unwrap();
+    let loc_comment = client
+        .create_comment(
+            CommentTarget::Location(location.id),
+            &CommentDraft {
+                body: "Top drawer".to_owned(),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(client.get_comment(added.id).await.unwrap(), added);
+    let page = client
+        .list_comments(CommentTarget::Item(item.id), PageRequest::default())
+        .await
+        .unwrap();
+    assert_eq!(page.items, std::slice::from_ref(&added));
+    let loc_page = client
+        .list_comments(CommentTarget::Location(location.id), PageRequest::default())
+        .await
+        .unwrap();
+    assert_eq!(loc_page.items, [loc_comment]);
+
+    let edited = client
+        .edit_comment(
+            added.id,
+            &CommentDraft {
+                body: "Replaced brushes".to_owned(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(edited.body, "Replaced brushes");
+
+    client.delete_comment(added.id).await.unwrap();
+    assert_refused(client.get_comment(added.id).await, 404, "not_found");
 }

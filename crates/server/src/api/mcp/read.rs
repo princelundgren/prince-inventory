@@ -1,8 +1,9 @@
 //! The tools a `read` key may use. None of them changes anything.
 
 use prince_inventory_core::{
-    ArchivedFilter, EntityType, FieldDefinition, Item, ItemId, LocationId, LocationNode,
-    MAX_FILTER_VALUES, MAX_SEARCH_QUERY_LEN, Page, PageRequest, Quantity, Tag, TagMode,
+    ArchivedFilter, Comment, CommentTarget, EntityType, FieldDefinition, Item, ItemId, LocationId,
+    LocationNode, MAX_FILTER_VALUES, MAX_SEARCH_QUERY_LEN, Page, PageRequest, Quantity, Tag,
+    TagMode,
 };
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::{tool, tool_router};
@@ -44,11 +45,25 @@ struct FieldArguments {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct CommentListArguments {
+    /// Whether the comments belong to an item or a location
+    #[schemars(with = "String", extend("enum" = ["item", "location"]))]
+    entity_type: EntityType,
+    /// The ID of the item or location
+    entity_id: i64,
+    /// Page size from 1 to 200; 50 if left out
+    limit: Option<i64>,
+    /// How many comments to skip
+    offset: Option<i64>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct SearchArguments {
-    /// Words an item must all have, in its name, description, tags or custom fields; the last also
-    /// matches as a prefix. Forms of a word are not matched, so search for the singular, or the
-    /// start of the word, before saying that an item is not there. Leave out to list the newest
-    /// items first
+    /// Words an item must all have, in its name, description, tags, custom fields or comments; the
+    /// last also matches as a prefix. Forms of a word are not matched, so search for the singular,
+    /// or the start of the word, before saying that an item is not there. Leave out to list the
+    /// newest items first
     #[serde(default)]
     #[schemars(length(max = MAX_SEARCH_QUERY_LEN))]
     query: String,
@@ -102,7 +117,8 @@ impl Mcp {
     #[tool(
         description = "Find items by words, location, tag, custom field or whether archived, \
                        best match first, or list them. Answers one page and the total; get_item \
-                       has an item's description and custom fields",
+                       has an item's description and custom fields, and list_comments its \
+                       comments, where a word may have matched",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn search_items(
@@ -197,5 +213,20 @@ impl Mcp {
         Ok(Reply(
             self.service.list_fields(arguments.entity_type).await?,
         ))
+    }
+
+    #[tool(
+        description = "One page of the comments on an item or a location, oldest first, with \
+                       their IDs, timestamps and the total",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn list_comments(
+        &self,
+        Parameters(arguments): Parameters<Args<CommentListArguments>>,
+    ) -> Answer<Page<Comment>> {
+        let arguments = arguments.read()?;
+        let page = PageRequest::new(arguments.limit, arguments.offset)?;
+        let target = CommentTarget::new(arguments.entity_type, arguments.entity_id);
+        Ok(Reply(self.service.list_comments(target, page).await?))
     }
 }

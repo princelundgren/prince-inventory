@@ -1,4 +1,5 @@
 mod attachments;
+mod comments;
 mod connection;
 mod context;
 mod error;
@@ -21,6 +22,7 @@ use clap::error::ErrorKind;
 use clap::{CommandFactory, Parser, Subcommand};
 
 use crate::attachments::AttachmentCommand;
+use crate::comments::CommentCommand;
 use crate::connection::ConnectionOptions;
 use crate::context::Context;
 use crate::error::CliError;
@@ -74,6 +76,9 @@ enum Command {
     /// List, add, save and delete the files of items and locations
     #[command(subcommand)]
     Attach(AttachmentCommand),
+    /// List, add, edit and delete comments on items and locations
+    #[command(subcommand)]
+    Comment(CommentCommand),
     /// Save the inventory to a new file, as a backup or for a spreadsheet
     Export(ExportArgs),
     /// Restore a backup, or add the items of a Homebox
@@ -98,7 +103,8 @@ impl Command {
             )
             | Self::Field(FieldCommand::List { .. })
             | Self::Tag(TagCommand::List { .. })
-            | Self::Attach(AttachmentCommand::List { .. } | AttachmentCommand::Get { .. }) => false,
+            | Self::Attach(AttachmentCommand::List { .. } | AttachmentCommand::Get { .. })
+            | Self::Comment(CommentCommand::List { .. }) => false,
             Self::Item(
                 ItemCommand::Add(_)
                 | ItemCommand::Edit(_)
@@ -120,6 +126,11 @@ impl Command {
             )
             | Self::Tag(TagCommand::Add { .. } | TagCommand::Delete { .. })
             | Self::Attach(AttachmentCommand::Add(_) | AttachmentCommand::Delete { .. })
+            | Self::Comment(
+                CommentCommand::Add { .. }
+                | CommentCommand::Edit { .. }
+                | CommentCommand::Delete { .. },
+            )
             | Self::Import(ImportCommand::Archive { .. } | ImportCommand::Homebox(_)) => true,
         }
     }
@@ -198,6 +209,7 @@ async fn run(cli: Cli, format: Format) -> Result<bool, CliError> {
         Command::Field(command) => fields::run(&context()?, command).await?,
         Command::Tag(command) => tags::run(&context()?, command).await?,
         Command::Attach(command) => attachments::run(&context()?, command).await?,
+        Command::Comment(command) => comments::run(&context()?, command).await?,
         Command::Export(args) => exports::run(&context()?, args).await?,
         Command::Import(command) => imports::run(&context()?, command).await?,
         Command::Skill => skill::print()?,
