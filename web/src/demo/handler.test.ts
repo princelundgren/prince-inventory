@@ -174,6 +174,103 @@ describe('demo handler and store', () => {
     });
   });
 
+  test('sets and replaces item tags atomically on create and patch in demo store', async () => {
+    const beforeCount = (
+      await handleDemoRequest<PageItem>('/api/v1/items?archived=include', { method: 'GET' }, store)
+    ).total;
+
+    // Unknown tag on create throws 404 and does not create the item
+    await expect(
+      handleDemoRequest(
+        '/api/v1/items',
+        jsonInit('POST', { name: 'Ghost Item', tag_ids: [2, 9999] }),
+        store,
+      ),
+    ).rejects.toMatchObject({ status: 404, code: 'not_found' });
+    const afterFailedCount = (
+      await handleDemoRequest<PageItem>('/api/v1/items?archived=include', { method: 'GET' }, store)
+    ).total;
+    expect(afterFailedCount).toBe(beforeCount);
+
+    // Create with deduplicated tag_ids
+    const created = await handleDemoRequest<Item>(
+      '/api/v1/items',
+      jsonInit('POST', { name: 'Bench Vise', tag_ids: [2, 7, 2] }),
+      store,
+    );
+    const createdTags = await handleDemoRequest<Tag[]>(
+      `/api/v1/items/${created.id}/tags`,
+      { method: 'GET' },
+      store,
+    );
+    expect(createdTags.map((t) => t.id).sort((a, b) => a - b)).toEqual([2, 7]);
+
+    // Patch omitting tag_ids leaves tags untouched
+    const renamed = await handleDemoRequest<Item>(
+      `/api/v1/items/${created.id}`,
+      jsonInit('PATCH', { name: 'Heavy Bench Vise' }),
+      store,
+    );
+    const afterRenameTags = await handleDemoRequest<Tag[]>(
+      `/api/v1/items/${created.id}/tags`,
+      { method: 'GET' },
+      store,
+    );
+    expect(afterRenameTags.map((t) => t.id).sort((a, b) => a - b)).toEqual([2, 7]);
+
+    // Patch with null tag_ids is refused with 422
+    await expect(
+      handleDemoRequest(`/api/v1/items/${created.id}`, jsonInit('PATCH', { tag_ids: null }), store),
+    ).rejects.toMatchObject({ status: 422, code: 'validation' });
+
+    // Patch with unknown tag rolls back both name and tag changes
+    await expect(
+      handleDemoRequest(
+        `/api/v1/items/${created.id}`,
+        jsonInit('PATCH', { name: 'Rolled Back', tag_ids: [8, 9999] }),
+        store,
+      ),
+    ).rejects.toMatchObject({ status: 404, code: 'not_found' });
+    const unchanged = await handleDemoRequest<Item>(
+      `/api/v1/items/${created.id}`,
+      { method: 'GET' },
+      store,
+    );
+    expect(unchanged.name).toBe(renamed.name);
+    const unchangedTags = await handleDemoRequest<Tag[]>(
+      `/api/v1/items/${created.id}/tags`,
+      { method: 'GET' },
+      store,
+    );
+    expect(unchangedTags.map((t) => t.id).sort((a, b) => a - b)).toEqual([2, 7]);
+
+    // Patch with only tag_ids replaces tags atomically
+    await handleDemoRequest<Item>(
+      `/api/v1/items/${created.id}`,
+      jsonInit('PATCH', { tag_ids: [8, 8] }),
+      store,
+    );
+    const replacedTags = await handleDemoRequest<Tag[]>(
+      `/api/v1/items/${created.id}/tags`,
+      { method: 'GET' },
+      store,
+    );
+    expect(replacedTags.map((t) => t.id)).toEqual([8]);
+
+    // Patch with empty tag_ids clears tags
+    await handleDemoRequest<Item>(
+      `/api/v1/items/${created.id}`,
+      jsonInit('PATCH', { tag_ids: [] }),
+      store,
+    );
+    const clearedTags = await handleDemoRequest<Tag[]>(
+      `/api/v1/items/${created.id}/tags`,
+      { method: 'GET' },
+      store,
+    );
+    expect(clearedTags).toEqual([]);
+  });
+
   test('handles location tree, cycle rejection, and guarded delete modes', async () => {
     const tree = await handleDemoRequest<LocationNode[]>('/api/v1/locations/tree', { method: 'GET' }, store);
     expect(tree.map((node) => node.name)).toEqual(['Garage', 'Home Office', 'Kitchen', 'Utility Closet']);
