@@ -7,7 +7,9 @@
   "scripts": {
     "generate": "orval",
     "dev": "pnpm generate && vite",
+    "dev:demo": "pnpm generate && VITE_DEMO=1 vite",
     "build": "pnpm typecheck && vite build",
+    "build:demo": "pnpm typecheck && VITE_DEMO=1 vite build --outDir dist-demo",
     "preview": "vite preview",
     "typecheck": "pnpm generate && tsc --noEmit",
     "test": "pnpm generate && vitest run",

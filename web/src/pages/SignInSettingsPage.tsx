@@ -29,13 +29,25 @@ export function SignInSettingsPage() {
   return (
     <RecordPage title="Sign-in">
       <SettingsTabs page="sign-in" />
+      {import.meta.env.VITE_DEMO === '1' && (
+        <Banner
+          status="info"
+          title="Demo mode"
+          description="Authenticator codes and passkeys require a running PrinceInventory server."
+        />
+      )}
       <VStack as="section" gap={3} aria-label="Codes">
         <Heading level={2}>Codes</Heading>
-        <Codes state={codes.data} hasPasskeys={passkeys.data.length > 0} onChange={setChange} />
+        <Codes
+          state={codes.data}
+          hasPasskeys={passkeys.data.length > 0}
+          isDemo={import.meta.env.VITE_DEMO === '1'}
+          onChange={setChange}
+        />
       </VStack>
       <VStack as="section" gap={3} aria-label="Passkeys">
         <Heading level={2}>Passkeys</Heading>
-        <Passkeys passkeys={passkeys.data} />
+        <Passkeys passkeys={passkeys.data} isDemo={import.meta.env.VITE_DEMO === '1'} />
       </VStack>
       <CodesDialog
         change={change}
@@ -49,12 +61,14 @@ export function SignInSettingsPage() {
 interface CodesProps {
   state: CodesState;
   hasPasskeys: boolean;
+  isDemo: boolean;
   onChange: (change: CodesChange) => void;
 }
 
 function Codes({
   state: { on, recovery_codes_left: left },
   hasPasskeys,
+  isDemo,
   onChange,
 }: CodesProps) {
   if (!on) {
@@ -70,7 +84,12 @@ function Codes({
           }
         />
         <HStack>
-          <Button label="Turn codes on" variant="primary" onClick={() => onChange('on')} />
+          <Button
+            label="Turn codes on"
+            variant="primary"
+            isDisabled={isDemo}
+            onClick={() => onChange('on')}
+          />
         </HStack>
       </>
     );
@@ -88,21 +107,34 @@ function Codes({
           : `${left} recovery ${left === 1 ? 'code is' : 'codes are'} left.`}
       </Text>
       <HStack gap={2} wrap="wrap">
-        <Button label="New recovery codes" onClick={() => onChange('recovery')} />
-        <Button label="Turn codes off" variant="ghost" onClick={() => onChange('off')} />
+        <Button
+          label="New recovery codes"
+          isDisabled={isDemo}
+          onClick={() => onChange('recovery')}
+        />
+        <Button
+          label="Turn codes off"
+          variant="ghost"
+          isDisabled={isDemo}
+          onClick={() => onChange('off')}
+        />
       </HStack>
     </>
   );
 }
 
-function Passkeys({ passkeys }: { passkeys: Passkey[] }) {
+function Passkeys({ passkeys, isDemo }: { passkeys: Passkey[]; isDemo: boolean }) {
   const obstacle = passkeyObstacle(window);
   return (
     <>
       <Text color="secondary">
         A passkey signs in with your fingerprint, face or PIN, without the password or a code.
       </Text>
-      {obstacle === undefined ? (
+      {isDemo ? (
+        <HStack>
+          <Button label="Add a passkey" isDisabled />
+        </HStack>
+      ) : obstacle === undefined ? (
         <HStack>
           <AddPasskeyButton />
         </HStack>

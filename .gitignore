@@ -16,6 +16,7 @@
 # Node / Vite
 web/node_modules
 web/dist
+web/dist-demo
 web/.vite
 web/src/api/generated
 

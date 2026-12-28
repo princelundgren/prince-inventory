@@ -35,6 +35,7 @@ export function ConfirmationFields({
     <>
       <TextInput
         label="Your password"
+        description={import.meta.env.VITE_DEMO === '1' ? 'Any password works in demo mode.' : undefined}
         type="password"
         autoComplete="current-password"
         isRequired
