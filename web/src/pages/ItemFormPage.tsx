@@ -1,10 +1,12 @@
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { TextInput } from '@astryxdesign/core/TextInput';
+import { Tokenizer } from '@astryxdesign/core/Tokenizer';
+import { VStack } from '@astryxdesign/core/VStack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { createItem, patchItem } from '../api/generated/client';
-import type { FieldDefinition, Item, LocationNode } from '../api/generated/model';
+import type { FieldDefinition, Item, ItemPatch, LocationNode, Tag } from '../api/generated/model';
 import { hasCode } from '../api/request';
 import { fieldTexts } from '../fields/field-form';
 import { FieldControls, useRefusedDates } from '../fields/FieldControls';
@@ -12,11 +14,15 @@ import { fieldLabel } from '../fields/field-values';
 import { itemFieldsQuery } from '../fields/fields-query';
 import { inLocation, listAddress, readWholeNumber } from '../items/item-filter';
 import { EMPTY_ITEM, hasChanges, itemChanges, itemForm, type ItemForm } from '../items/item-form';
-import { itemQuery } from '../items/item-query';
+import { itemQuery, itemTagsQuery } from '../items/item-query';
+import { keepTagsWhileErasing } from '../items/ItemTags';
 import { locationPath, locationsQuery } from '../locations/locations-query';
 import { LocationSelector } from '../locations/LocationSelector';
-import { isCurrent, useFirst } from './form-data';
+import { resolveTags } from '../tags/save-tags';
+import { tagOption, tagSource, type TagOption } from '../tags/tag-options';
+import { tagsQuery } from '../tags/tags-query';
 import { errorStatus } from './error-status';
+import { isCurrent, useFirst } from './form-data';
 import { FormPage } from './FormPage';
 import { ItemNotFound, NotLoaded } from './missing-data';
 
@@ -25,13 +31,16 @@ export function NewItemPage() {
   const [params] = useSearchParams();
   const fields = useQuery(itemFieldsQuery);
   const tree = useQuery(locationsQuery);
+  const tags = useQuery(tagsQuery);
 
   const start = useFirst(
-    isCurrent(fields) && isCurrent(tree) ? { fields: fields.data, tree: tree.data } : undefined,
+    isCurrent(fields) && isCurrent(tree) && isCurrent(tags)
+      ? { fields: fields.data, tree: tree.data, tags: tags.data }
+      : undefined,
   );
 
   if (start === undefined) {
-    return <NotLoaded title="Could not get the form" queries={[fields, tree]} />;
+    return <NotLoaded title="Could not get the form" queries={[fields, tree, tags]} />;
   }
   const location = readWholeNumber(params.get('location') ?? '');
   const isKnown = location !== undefined && locationPath(start.tree, location).length > 0;
@@ -56,21 +65,43 @@ export function EditItemPage() {
 
 function StoredItemForm({ id }: { id: number }) {
   const item = useQuery(itemQuery(id));
+  const itemTags = useQuery(itemTagsQuery(id));
   const fields = useQuery(itemFieldsQuery);
   const tree = useQuery(locationsQuery);
+  const allTags = useQuery(tagsQuery);
   const start = useFirst(
-    isCurrent(item) && isCurrent(fields) && isCurrent(tree)
-      ? { item: item.data, fields: fields.data, tree: tree.data }
+    isCurrent(item) &&
+      isCurrent(itemTags) &&
+      isCurrent(fields) &&
+      isCurrent(tree) &&
+      isCurrent(allTags)
+      ? {
+          item: item.data,
+          itemTags: itemTags.data,
+          fields: fields.data,
+          tree: tree.data,
+          tags: allTags.data,
+        }
       : undefined,
   );
 
   if (start !== undefined) {
-    return <ItemFields opened={itemForm(start.item, start.fields)} {...start} />;
+    return (
+      <ItemFields
+        item={start.item}
+        opened={itemForm(start.item, start.fields, start.itemTags)}
+        fields={start.fields}
+        tree={start.tree}
+        tags={start.tags}
+      />
+    );
   }
-  if (hasCode(item.error, 'not_found')) {
+  if (hasCode(item.error, 'not_found') || hasCode(itemTags.error, 'not_found')) {
     return <ItemNotFound />;
   }
-  return <NotLoaded title="Could not get the item" queries={[item, fields, tree]} />;
+  return (
+    <NotLoaded title="Could not get the item" queries={[item, itemTags, fields, tree, allTags]} />
+  );
 }
 
 interface ItemFieldsProps {
@@ -80,17 +111,46 @@ interface ItemFieldsProps {
   opened: ItemForm;
   fields: FieldDefinition[];
   tree: LocationNode[];
+  tags: Tag[];
 }
 
-function ItemFields({ item, opened: firstOpened, fields, tree }: ItemFieldsProps) {
+function ItemFields({ item, opened: firstOpened, fields, tree, tags }: ItemFieldsProps) {
   const [opened] = useState(firstOpened);
   const [form, setForm] = useState(opened);
+  const [knownTags, setKnownTags] = useState(tags);
   const { hasRefusedDate, onRefusedDate } = useRefusedDates();
   const [isChecked, setIsChecked] = useState(false);
   const queryClient = useQueryClient();
+  const source = useMemo(() => tagSource(knownTags), [knownTags]);
   const change = (changed: Partial<ItemForm>) => setForm((form) => ({ ...form, ...changed }));
   const changes = itemChanges(item === undefined ? EMPTY_ITEM : opened, form, fields);
   const { patch, quantityProblem, fieldProblems } = changes;
+
+  const onTagCreated = (option: TagOption, created: Tag) => {
+    const replacement = tagOption(created);
+    setKnownTags((prev) => (prev.some((tag) => tag.id === created.id) ? prev : [...prev, created]));
+    queryClient.setQueryData(tagsQuery.queryKey, (prev) => {
+      if (prev === undefined || prev.some((tag) => tag.id === created.id)) {
+        return prev;
+      }
+      return [...prev, created].sort((a, b) =>
+        a.name.toLowerCase().localeCompare(b.name.toLowerCase()),
+      );
+    });
+    void queryClient.invalidateQueries({ queryKey: tagsQuery.queryKey });
+    setForm((prev) => {
+      const next: TagOption[] = [];
+      const seen = new Set<string>();
+      for (const current of prev.tags) {
+        const mapped = current.id === option.id ? replacement : current;
+        if (!seen.has(mapped.id)) {
+          seen.add(mapped.id);
+          next.push(mapped);
+        }
+      }
+      return { ...prev, tags: next };
+    });
+  };
 
   return (
     <FormPage
@@ -101,10 +161,21 @@ function ItemFields({ item, opened: firstOpened, fields, tree }: ItemFieldsProps
         return quantityProblem === undefined && fieldProblems.size === 0 && !hasRefusedDate;
       }}
       save={async () => {
+        let nextPatch: ItemPatch = patch;
+        let savedTags: Tag[] | undefined;
+        if (changes.tagsChanged) {
+          savedTags = await resolveTags(form.tags, onTagCreated);
+          nextPatch = { ...patch, tag_ids: savedTags.map((tag) => tag.id) };
+        }
         const saved = await (item === undefined
-          ? createItem({ ...patch, name: form.name })
-          : patchItem(item.id, patch));
+          ? createItem({ ...nextPatch, name: form.name })
+          : patchItem(item.id, nextPatch));
         queryClient.setQueryData(itemQuery(saved.id).queryKey, saved);
+        if (savedTags !== undefined) {
+          queryClient.setQueryData(itemTagsQuery(saved.id).queryKey, savedTags);
+        } else if (item === undefined) {
+          queryClient.setQueryData(itemTagsQuery(saved.id).queryKey, []);
+        }
         return `/items/${saved.id}`;
       }}
       cancelHref={item === undefined ? listOf(opened.location) : `/items/${item.id}`}
@@ -112,6 +183,7 @@ function ItemFields({ item, opened: firstOpened, fields, tree }: ItemFieldsProps
         name: 'Name',
         description: 'Description',
         quantity: 'Quantity',
+        tags: 'Tags',
         ...Object.fromEntries(fields.map((field) => [`extra.${field.key}`, fieldLabel(field)])),
       }}
     >
@@ -151,6 +223,19 @@ function ItemFields({ item, opened: firstOpened, fields, tree }: ItemFieldsProps
             onChange={(location) => change({ location })}
             placeholder="None"
           />
+          <VStack width="100%" onKeyDownCapture={keepTagsWhileErasing}>
+            <Tokenizer
+              label="Tags"
+              placeholder="Add a tag"
+              width="100%"
+              searchSource={source}
+              value={form.tags}
+              onChange={(tags) => change({ tags })}
+              hasEntriesOnFocus
+              hasCreate
+              status={errorStatus(problemOf('tags'))}
+            />
+          </VStack>
           <FieldControls
             definitions={fields}
             texts={form.fields}

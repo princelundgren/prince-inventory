@@ -27,10 +27,33 @@ export function tagSource(tags: Tag[]): SearchSource<TagOption> {
   };
 }
 
+/** Deduplicated IDs of the chosen tags that already exist on the server. */
+export function uniqueTagIds(chosen: TagOption[]): number[] {
+  return [...new Set(chosen.flatMap(({ auxiliaryData }) => auxiliaryData?.tagId ?? []))];
+}
+
+/** Whether two tag selections differ, ignoring the order of existing tags. */
+export function tagsChanged(before: TagOption[], after: TagOption[]): boolean {
+  if (after.some(({ auxiliaryData }) => auxiliaryData?.tagId === undefined)) {
+    return true;
+  }
+  const beforeIds = new Set(uniqueTagIds(before));
+  const afterIds = new Set(uniqueTagIds(after));
+  if (beforeIds.size !== afterIds.size) {
+    return true;
+  }
+  for (const id of beforeIds) {
+    if (!afterIds.has(id)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** What makes the tags of an item the chosen ones: names to create, and IDs to add and remove. */
 export function tagChanges(stored: Tag[], chosen: TagOption[]) {
   const storedIds = new Set(stored.map(({ id }) => id));
-  const chosenIds = new Set(chosen.flatMap(({ auxiliaryData }) => auxiliaryData?.tagId ?? []));
+  const chosenIds = new Set(uniqueTagIds(chosen));
   return {
     created: chosen
       .filter(({ auxiliaryData }) => auxiliaryData?.tagId === undefined)

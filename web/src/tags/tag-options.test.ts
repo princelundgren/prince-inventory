@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { tagChanges, tagOption, tagSource } from './tag-options';
+import { tagChanges, tagOption, tagsChanged, tagSource, uniqueTagIds } from './tag-options';
 
 const cable = { id: 1, name: 'cable' };
 const usb = { id: 2, name: 'USB' };
@@ -30,4 +30,17 @@ test('changes nothing when the tags are the same', () => {
     added: [],
     removed: [],
   });
+});
+
+test('detects tag selection changes while ignoring order', () => {
+  expect(tagsChanged([], [])).toBe(false);
+  expect(tagsChanged([tagOption(cable), tagOption(usb)], [tagOption(usb), tagOption(cable)])).toBe(
+    false,
+  );
+  expect(tagsChanged([tagOption(cable)], [])).toBe(true);
+  expect(tagsChanged([], [tagOption(cable)])).toBe(true);
+  expect(tagsChanged([tagOption(cable)], [tagOption(cable), { id: 'new', label: 'new' }])).toBe(
+    true,
+  );
+  expect(uniqueTagIds([tagOption(cable), tagOption(usb), tagOption(cable)])).toEqual([1, 2]);
 });

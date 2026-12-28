@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import type { FieldDefinition, Item } from '../api/generated/model';
+import type { FieldDefinition, Item, Tag } from '../api/generated/model';
+import { tagOption } from '../tags/tag-options';
 import { EMPTY_ITEM, hasChanges, itemChanges, itemForm } from './item-form';
 
 const voltage: FieldDefinition = {
@@ -14,6 +15,9 @@ const voltage: FieldDefinition = {
   sort_order: 0,
 };
 
+const tools: Tag = { id: 1, name: 'tools' };
+const cordless: Tag = { id: 2, name: 'cordless' };
+
 const drill: Item = {
   id: 1,
   name: 'Drill',
@@ -25,12 +29,22 @@ const drill: Item = {
   created_at: '2026-12-25T00:00:00.000Z',
   updated_at: '2026-12-25T00:00:00.000Z',
 };
-const opened = itemForm(drill, [voltage]);
+const opened = itemForm(drill, [voltage], [tools, cordless]);
 
 test('sends nothing when nothing was changed', () => {
   const changes = itemChanges(opened, { ...opened }, [voltage]);
 
   expect(changes.patch).toEqual({});
+  expect(changes.tagsChanged).toBe(false);
+  expect(hasChanges(changes)).toBe(false);
+});
+
+test('ignores reordering of existing tags', () => {
+  const reordered = { ...opened, tags: [tagOption(cordless), tagOption(tools)] };
+  const changes = itemChanges(opened, reordered, [voltage]);
+
+  expect(changes.patch).toEqual({});
+  expect(changes.tagsChanged).toBe(false);
   expect(hasChanges(changes)).toBe(false);
 });
 
@@ -38,6 +52,7 @@ test('sends only what was changed', () => {
   const renamed = itemChanges(opened, { ...opened, name: 'Saw' }, [voltage]);
 
   expect(renamed.patch).toEqual({ name: 'Saw' });
+  expect(renamed.tagsChanged).toBe(false);
   expect(hasChanges(renamed)).toBe(true);
   expect(itemChanges(opened, { ...opened, description: '' }, [voltage]).patch).toEqual({
     description: '',
@@ -50,6 +65,27 @@ test('sends only what was changed', () => {
   });
 });
 
+test('tracks existing, cleared, and newly typed tag changes', () => {
+  const removedOne = itemChanges(opened, { ...opened, tags: [tagOption(tools)] }, [voltage]);
+  expect(removedOne.tagsChanged).toBe(true);
+  expect(removedOne.patch).toEqual({ tag_ids: [1] });
+  expect(hasChanges(removedOne)).toBe(true);
+
+  const cleared = itemChanges(opened, { ...opened, tags: [] }, [voltage]);
+  expect(cleared.tagsChanged).toBe(true);
+  expect(cleared.patch).toEqual({ tag_ids: [] });
+  expect(hasChanges(cleared)).toBe(true);
+
+  const withNew = itemChanges(
+    opened,
+    { ...opened, tags: [...opened.tags, { id: 'workshop', label: 'workshop' }] },
+    [voltage],
+  );
+  expect(withNew.tagsChanged).toBe(true);
+  expect(withNew.patch).toEqual({});
+  expect(hasChanges(withNew)).toBe(true);
+});
+
 test('takes an item out of its location', () => {
   expect(itemChanges(opened, { ...opened, location: '' }, [voltage]).patch).toEqual({
     location_id: null,
@@ -57,12 +93,22 @@ test('takes an item out of its location', () => {
 });
 
 test('sends all that is filled in for a new item', () => {
-  const filled = { ...EMPTY_ITEM, name: 'Saw', quantity: '1', location: '3', fields: { voltage: '' } };
+  const filled = {
+    ...EMPTY_ITEM,
+    name: 'Saw',
+    quantity: '1',
+    location: '3',
+    tags: [tagOption(tools)],
+    fields: { voltage: '' },
+  };
 
-  expect(itemChanges(EMPTY_ITEM, filled, [voltage]).patch).toEqual({
+  const changes = itemChanges(EMPTY_ITEM, filled, [voltage]);
+  expect(changes.tagsChanged).toBe(true);
+  expect(changes.patch).toEqual({
     name: 'Saw',
     quantity: 1,
     location_id: 3,
+    tag_ids: [1],
   });
 });
 

@@ -6,6 +6,7 @@ What changes for those who use PrinceInventory. Versions before 0.3.0 are on the
 
 ### New
 
+- Item tags can be set atomically when creating or editing an item via `tag_ids` on `POST /api/v1/items` and `PATCH /api/v1/items/{id}`, in `pinv item add --tag` as a single request, and directly in the web app's item form.
 - A static browser demo (`VITE_DEMO=1`, `pnpm --dir web dev:demo`) runs the web app with sample household data in memory without a server, with a **Reset demo** button and automatic GitHub Pages deployment.
 
 ## v0.4.0
