@@ -1,11 +1,17 @@
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { PowerSearch } from '@astryxdesign/core/PowerSearch';
-import { useQuery } from '@tanstack/react-query';
+import type { SearchSource } from '@astryxdesign/core/Typeahead';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
-import { itemFieldsQuery } from '../fields/fields-query';
+import { fieldValuesQuery, itemFieldsQuery } from '../fields/fields-query';
 import { tagsQuery } from '../tags/tags-query';
-import { filterConfig, tokensOf, withTokens } from './filter-tokens';
+import {
+  createFieldValueSearchSource,
+  filterConfig,
+  tokensOf,
+  withTokens,
+} from './filter-tokens';
 import type { ItemFilter } from './item-filter';
 
 interface ItemFilterBarProps {
@@ -13,13 +19,28 @@ interface ItemFilterBarProps {
   onChange: (filter: ItemFilter) => void;
 }
 
-/** Shows and changes the tags, custom fields and archived items of the filter. */
+/** Unified smart search and filter bar with value-only autocomplete. */
 export function ItemFilterBar({ filter, onChange }: ItemFilterBarProps) {
+  const queryClient = useQueryClient();
   const tags = useQuery(tagsQuery);
   const fields = useQuery(itemFieldsQuery);
+  const fieldValueSources = useMemo(() => {
+    const sources: Record<string, SearchSource> = {};
+    for (const field of fields.data ?? []) {
+      if (field.field_type === 'text') {
+        sources[field.key] = createFieldValueSearchSource(() =>
+          queryClient.fetchQuery({
+            ...fieldValuesQuery('item', field.key),
+            staleTime: 30_000,
+          }),
+        );
+      }
+    }
+    return sources;
+  }, [fields.data, queryClient]);
   const config = useMemo(
-    () => filterConfig(tags.data ?? [], fields.data ?? []),
-    [tags.data, fields.data],
+    () => filterConfig(tags.data ?? [], fields.data ?? [], fieldValueSources),
+    [tags.data, fields.data, fieldValueSources],
   );
   const failed = [tags, fields].filter(({ isLoadingError }) => isLoadingError);
 
@@ -41,8 +62,9 @@ export function ItemFilterBar({ filter, onChange }: ItemFilterBarProps) {
   }
   return (
     <PowerSearch
-      label="Filter items"
-      placeholder="Filter by tag, field or archived"
+      label="Search and filter items"
+      placeholder="Search items, tags, or fields…"
+      startIcon="search"
       config={config}
       filters={tokensOf(filter, config)}
       onChange={(tokens) => onChange(withTokens(filter, tokens))}
