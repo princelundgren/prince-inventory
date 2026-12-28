@@ -465,6 +465,16 @@ The top bar leads to the settings, the item list to a new item and to the page o
 
 **Phones**: Every page works at 390 pixels wide.
 
+### Static demo mode
+
+A static build (`VITE_DEMO=1`, `pnpm --dir web dev:demo`, `pnpm --dir web build:demo`) runs the web app entirely in the browser without a server or Service Worker, for UI development and the public GitHub Pages site (`https://princelundgren.github.io/prince-inventory/`).
+
+- **Zero production bleed**: Every demo branch is guarded by a compile-time `import.meta.env.VITE_DEMO === '1'` check with lazy `import(...)` into `web/src/demo/`. Normal builds (`web/dist`, embedded into `prince-inventory-server`) tree-shake all demo code and sample assets out; CI checks `web/dist` to ensure none remain.
+- **In-memory store**: `web/src/demo/` seeds realistic household locations, items, tags, typed custom fields, starter presets, demo API keys, and small bundled PNG/PDF sample attachments, all strictly typed against the generated OpenAPI models. Uploads create temporary in-session `Blob` URLs that are revoked on attachment deletion and when clicking **Reset demo** (which restores seed data and resets TanStack Query caches); reloading the page also restores seed data.
+- **Subpath and routing**: Demo builds use `createHashRouter`, `${import.meta.env.BASE_URL}logo.svg`, and hash-aware QR label URLs (`${origin}${BASE_URL}#/items/{id}`) so deep links and assets work under `/prince-inventory/` on GitHub Pages without server rewrites.
+- **Auth boundaries**: `GET /api/v1/auth/session` answers `signed_in` immediately so visitors skip setup and sign-in. **Settings → Sign-in** shows an info banner noting that authenticator codes and passkeys require a running server and disables those actions; unsupported auth, export, and import writes return `ApiError(403, 'demo_disabled', ...)`.
+- **Publishing**: `.github/workflows/demo-pages.yml` builds with `--base /prince-inventory/` on `push` to `main` (and `workflow_dispatch`) and deploys to GitHub Pages with SHA-pinned actions and least-privilege permissions.
+
 ## Container image
 
 - **Contents**: The server with the web app embedded, on Distroless `cc`, which has the C library but no shell and no package manager. It runs as an unprivileged user and writes only to `/data`. There is no `HEALTHCHECK`, since the image has no program to ask with; `GET /api/v1/health` is for the orchestrator.

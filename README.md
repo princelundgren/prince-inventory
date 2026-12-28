@@ -17,6 +17,8 @@ Keeps track of what you own and where it is: the drill in the shed, its serial n
 
 There are two parts to install. The **server** holds the data and includes the web app. **`pinv`** is the command line, for the terminal and scripts. You need it for backups.
 
+Want to try it first? Open the [live demo](https://princelundgren.github.io/prince-inventory/): it runs in your browser with sample household data, and changes stay in the current tab until you click **Reset demo** or reload.
+
 ## Install the server
 
 You need [Docker](https://docs.docker.com/get-started/get-docker/).
@@ -204,6 +206,12 @@ Run the server and the web app in two terminals, and open the address that Vite 
 ```bash
 cargo run -p prince-inventory-server
 pnpm --dir web install && pnpm --dir web dev
+```
+
+To work on the web app without running the server, start the in-memory static demo instead:
+
+```bash
+pnpm --dir web install && pnpm --dir web dev:demo
 ```
 
 [AGENTS.md](AGENTS.md) has the checks to run before a pull request, and [docs/design.md](docs/design.md) says how it works and why, with the alternatives it was compared with. Report bugs in the [issues](https://github.com/princelundgren/prince-inventory/issues).
