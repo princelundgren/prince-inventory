@@ -80,7 +80,8 @@ async fn an_upload_whose_session_was_reset_while_held_open_stores_nothing() {
 async fn a_key_requested_with_a_session_that_ended_is_not_created() {
     let (base, service, dir) = serve().await;
     let headers = session(&service).await + "Content-Type: application/json\r\n";
-    let body = r#"{"name":"intruder","scope":"manage","password":"correct horse battery"}"#;
+    // The password after the reset, so that only the ended session refuses this.
+    let body = r#"{"name":"intruder","scope":"manage","password":"a new admin password"}"#;
     let held = HeldRequest::open(&base, "POST", "api-keys", &headers, body).await;
 
     reset(&dir).await;

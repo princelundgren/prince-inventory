@@ -409,7 +409,11 @@ async fn a_passkey_whose_counter_did_not_rise_is_logged() {
 
     let log = server.stop();
     let warning = "passkey refused: its counter did not rise, so it may be copied";
-    assert!(log.iter().any(|line| line.contains(warning)), "{log:#?}");
+    assert!(
+        log.iter()
+            .any(|line| line.contains(warning) && line.contains(r#"name="phone""#)),
+        "{log:#?}"
+    );
 }
 
 #[tokio::test]
