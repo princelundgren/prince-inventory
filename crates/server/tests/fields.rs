@@ -2,8 +2,9 @@ mod common;
 
 use common::{define, service};
 use prince_inventory_core::{
-    ArchivedFilter, EntityType, FieldDeleteMode, FieldDraft, FieldKey, FieldPreset, FieldType,
-    ItemDraft, ItemId, ItemPatch, LocationDraft, LocationId, LocationPatch, MAX_FIELDS_PER_ENTITY,
+    ArchivedFilter, EntityType, FieldDeleteMode, FieldDraft, FieldFilter, FieldKey, FieldPreset,
+    FieldType, FieldValueCount, ItemDraft, ItemFilter, ItemId, ItemPatch, LocationDraft,
+    LocationFilter, LocationId, LocationPatch, MAX_FIELDS_PER_ENTITY, MAX_SEARCH_QUERY_LEN,
     PageRequest, ValidationError,
 };
 use prince_inventory_server::service::{Service, ServiceError};
@@ -810,4 +811,319 @@ async fn a_preset_must_fit_under_the_field_limit() {
         keys(&service, EntityType::Item).await.len(),
         MAX_FIELDS_PER_ENTITY
     );
+}
+
+#[tokio::test]
+async fn field_values_counts_all_types_sorted_by_count_then_case_insensitive_value() {
+    let (service, _dir) = service().await;
+    for (name, field_type) in [
+        ("brand", FieldType::Text),
+        ("watts", FieldType::Integer),
+        ("weight", FieldType::Float),
+        ("cordless", FieldType::Boolean),
+        ("bought", FieldType::Date),
+        ("manual", FieldType::Url),
+    ] {
+        define(&service, EntityType::Item, name, field_type).await;
+    }
+    let mut grade = FieldDraft::new("Grade", FieldType::Choice);
+    grade.choices = ["Pro", "Home"].map(str::to_owned).to_vec();
+    service
+        .create_field(EntityType::Item, &key("grade"), &grade)
+        .await
+        .unwrap();
+    service
+        .create_field(
+            EntityType::Item,
+            &key("radio"),
+            &choices(&["Wi-Fi", "LoRa", "Bluetooth"]),
+        )
+        .await
+        .unwrap();
+    define(&service, EntityType::Location, "zone", FieldType::Text).await;
+    define(&service, EntityType::Location, "heated", FieldType::Boolean).await;
+
+    item_with(
+        &service,
+        json!({
+            "brand": "Makita",
+            "watts": 70,
+            "weight": 2.5,
+            "cordless": true,
+            "bought": "2025-01-10",
+            "manual": "https://example.com/a",
+            "grade": "Pro",
+            "radio": ["Wi-Fi", "LoRa"]
+        }),
+        false,
+    )
+    .await;
+    item_with(
+        &service,
+        json!({
+            "brand": "Bosch",
+            "watts": 70,
+            "weight": 2.5,
+            "cordless": true,
+            "bought": "2025-01-10",
+            "manual": "https://example.com/b",
+            "grade": "Home",
+            "radio": ["LoRa", "Bluetooth"]
+        }),
+        false,
+    )
+    .await;
+    item_with(
+        &service,
+        json!({
+            "brand": "Bosch",
+            "watts": 120,
+            "weight": 1.25,
+            "cordless": false,
+            "bought": "2024-06-01",
+            "grade": "Pro",
+            "radio": ["LoRa"]
+        }),
+        false,
+    )
+    .await;
+    item_with(&service, json!({"brand": "alpha"}), false).await;
+    // Archived item is excluded by default.
+    item_with(
+        &service,
+        json!({"brand": "Makita", "cordless": false}),
+        true,
+    )
+    .await;
+
+    location_with(&service, json!({"zone": "north", "heated": true})).await;
+    location_with(&service, json!({"zone": "Garage", "heated": false})).await;
+    location_with(&service, json!({"zone": "Garage", "heated": true})).await;
+
+    let count = |value: &str, count: i64| FieldValueCount {
+        value: value.to_owned(),
+        count,
+    };
+    let values = |entity, name| {
+        let service = service.clone();
+        async move {
+            service
+                .list_field_values(entity, &key(name), None, None)
+                .await
+                .unwrap()
+        }
+    };
+
+    assert_eq!(
+        values(EntityType::Item, "brand").await,
+        [count("Bosch", 2), count("alpha", 1), count("Makita", 1)]
+    );
+    assert_eq!(
+        values(EntityType::Item, "watts").await,
+        [count("70", 2), count("120", 1)]
+    );
+    assert_eq!(
+        values(EntityType::Item, "weight").await,
+        [count("2.5", 2), count("1.25", 1)]
+    );
+    assert_eq!(
+        values(EntityType::Item, "cordless").await,
+        [count("true", 2), count("false", 1)]
+    );
+    assert_eq!(
+        values(EntityType::Item, "bought").await,
+        [count("2025-01-10", 2), count("2024-06-01", 1)]
+    );
+    assert_eq!(
+        values(EntityType::Item, "manual").await,
+        [
+            count("https://example.com/a", 1),
+            count("https://example.com/b", 1)
+        ]
+    );
+    assert_eq!(
+        values(EntityType::Item, "grade").await,
+        [count("Pro", 2), count("Home", 1)]
+    );
+    assert_eq!(
+        values(EntityType::Item, "radio").await,
+        [count("LoRa", 3), count("Bluetooth", 1), count("Wi-Fi", 1)]
+    );
+    assert_eq!(
+        values(EntityType::Location, "zone").await,
+        [count("Garage", 2), count("north", 1)]
+    );
+    assert_eq!(
+        values(EntityType::Location, "heated").await,
+        [count("true", 2), count("false", 1)]
+    );
+
+    let included = ItemFilter::from(ArchivedFilter::Include);
+    assert_eq!(
+        service
+            .list_field_values(EntityType::Item, &key("brand"), Some(&included), None)
+            .await
+            .unwrap(),
+        [count("Bosch", 2), count("Makita", 2), count("alpha", 1)]
+    );
+}
+
+#[tokio::test]
+async fn field_values_scopes_items_and_rejects_location_filters_and_missing_keys() {
+    let (service, _dir) = service().await;
+    define(&service, EntityType::Item, "brand", FieldType::Text).await;
+    define(&service, EntityType::Item, "volts", FieldType::Integer).await;
+    define(&service, EntityType::Location, "zone", FieldType::Text).await;
+
+    let room = service
+        .create_location(&LocationDraft::new("Room"))
+        .await
+        .unwrap()
+        .id;
+    let mut drawer_draft = LocationDraft::new("Drawer");
+    drawer_draft.parent_id = Some(room);
+    let drawer = service.create_location(&drawer_draft).await.unwrap().id;
+    let tag = service.create_tag("power").await.unwrap().id;
+
+    let mut drill = ItemDraft::new("Cordless drill");
+    drill.location_id = Some(drawer);
+    drill.extra = extra(json!({"brand": "Makita", "volts": 18}));
+    let drill_id = service.create_item(&drill).await.unwrap().id;
+    service.add_item_tag(drill_id, tag).await.unwrap();
+
+    let mut saw = ItemDraft::new("Hand saw");
+    saw.location_id = Some(room);
+    saw.extra = extra(json!({"brand": "Bahco", "volts": 0}));
+    service.create_item(&saw).await.unwrap();
+
+    let filter = ItemFilter {
+        archived: ArchivedFilter::Exclude,
+        location: Some(LocationFilter {
+            id: room,
+            nested: true,
+        }),
+        tags: vec![tag],
+        fields: vec![FieldFilter::parse("volts=18").unwrap()],
+    };
+    let scoped = service
+        .list_field_values(
+            EntityType::Item,
+            &key("brand"),
+            Some(&filter),
+            Some("drill"),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        scoped,
+        [FieldValueCount {
+            value: "Makita".to_owned(),
+            count: 1
+        }]
+    );
+
+    let blank_q = service
+        .list_field_values(EntityType::Item, &key("brand"), None, Some("   "))
+        .await
+        .unwrap();
+    assert!(blank_q.is_empty());
+
+    let missing = service
+        .list_field_values(EntityType::Location, &key("brand"), None, None)
+        .await;
+    assert!(matches!(missing, Err(ServiceError::FieldNotFound { .. })));
+
+    let loc_filtered = service
+        .list_field_values(
+            EntityType::Location,
+            &key("zone"),
+            Some(&ItemFilter::default()),
+            None,
+        )
+        .await;
+    assert!(matches!(
+        loc_filtered,
+        Err(ServiceError::Validation(
+            ValidationError::LocationFieldFiltersNotAllowed
+        ))
+    ));
+
+    let long_q = "a".repeat(MAX_SEARCH_QUERY_LEN + 1);
+    let too_long = service
+        .list_field_values(EntityType::Item, &key("brand"), None, Some(&long_q))
+        .await;
+    assert!(matches!(
+        too_long,
+        Err(ServiceError::Validation(
+            ValidationError::SearchQueryTooLong { .. }
+        ))
+    ));
+}
+
+#[tokio::test]
+async fn field_values_preserves_float_precision_and_merges_equal_numbers() {
+    let (service, _dir) = service().await;
+    define(&service, EntityType::Item, "ratio", FieldType::Float).await;
+
+    let precise = "189.34415275559326";
+    let precise_json: serde_json::Value = serde_json::from_str(precise).unwrap();
+    let large_a: i64 = 9_007_199_254_740_992;
+    let large_b: i64 = 9_007_199_254_740_993;
+    let max_u64: u64 = u64::MAX;
+    item_with(&service, json!({"ratio": precise_json}), false).await;
+    item_with(&service, json!({"ratio": 8}), false).await;
+    item_with(&service, json!({"ratio": 8.0}), false).await;
+    item_with(&service, json!({"ratio": large_a}), false).await;
+    item_with(&service, json!({"ratio": large_b}), false).await;
+    item_with(&service, json!({"ratio": max_u64}), false).await;
+
+    let values = service
+        .list_field_values(EntityType::Item, &key("ratio"), None, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        values,
+        [
+            FieldValueCount {
+                value: "8".to_owned(),
+                count: 2
+            },
+            FieldValueCount {
+                value: max_u64.to_string(),
+                count: 1
+            },
+            FieldValueCount {
+                value: precise.to_owned(),
+                count: 1
+            },
+            FieldValueCount {
+                value: large_a.to_string(),
+                count: 1
+            },
+            FieldValueCount {
+                value: large_b.to_string(),
+                count: 1
+            },
+        ]
+    );
+
+    // Every returned float string round-trips back through the item filter.
+    for (value, expected) in [
+        (precise.to_owned(), 1),
+        ("8".to_owned(), 2),
+        (large_a.to_string(), 1),
+        (large_b.to_string(), 1),
+    ] {
+        let filtered = service
+            .list_items(
+                &ItemFilter {
+                    fields: vec![FieldFilter::parse(&format!("ratio={value}")).unwrap()],
+                    ..Default::default()
+                },
+                PageRequest::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(filtered.total, expected, "filter ratio={value}");
+    }
 }

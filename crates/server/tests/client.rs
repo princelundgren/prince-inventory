@@ -10,8 +10,9 @@ use common::{TEST_KEY, serve, serve_with_upload_limit};
 use prince_inventory_client::{ClientError, InventoryClient};
 use prince_inventory_core::{
     ArchivedFilter, AttachmentTarget, DeleteMode, EntityType, FieldDeleteMode, FieldDraft,
-    FieldFilter, FieldKey, FieldPreset, FieldType, Filename, ItemDraft, ItemFilter, ItemId,
-    ItemPatch, LocationDraft, LocationFilter, LocationPatch, MimeType, PageRequest, TagDraft,
+    FieldFilter, FieldKey, FieldPreset, FieldType, FieldValueCount, Filename, ItemDraft,
+    ItemFilter, ItemId, ItemPatch, LocationDraft, LocationFilter, LocationPatch, MimeType,
+    PageRequest, TagDraft,
 };
 use prince_inventory_server::service::Service;
 use tempfile::TempDir;
@@ -207,6 +208,41 @@ async fn fields_and_presets_are_managed() {
     let mut item = ItemDraft::new("screw");
     item.extra.insert("size".to_owned(), 3.into());
     client.create_item(&item).await.unwrap();
+    assert_eq!(
+        client
+            .list_field_values(entity, &key, None, None)
+            .await
+            .unwrap(),
+        [FieldValueCount {
+            value: "3".to_owned(),
+            count: 1
+        }]
+    );
+    assert_eq!(
+        client
+            .list_field_values(entity, &key, Some(&ItemFilter::default()), Some("screw"))
+            .await
+            .unwrap(),
+        [FieldValueCount {
+            value: "3".to_owned(),
+            count: 1
+        }]
+    );
+    let archived = ItemFilter::from(ArchivedFilter::Only);
+    assert!(
+        client
+            .list_field_values(entity, &key, Some(&archived), None)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        client
+            .list_field_values(entity, &key, None, Some("hammer"))
+            .await
+            .unwrap()
+            .is_empty()
+    );
     let kept = client.delete_field(entity, &key, FieldDeleteMode::RefuseIfUsed);
     assert_refused(kept.await, 409, "field_has_values");
     let discarded = client.delete_field(entity, &key, FieldDeleteMode::DiscardValues);
