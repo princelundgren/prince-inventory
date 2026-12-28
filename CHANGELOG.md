@@ -2,7 +2,7 @@
 
 What changes for those who use PrinceInventory. Versions before 0.3.0 are on the [releases page](https://github.com/princelundgren/prince-inventory/releases).
 
-## Unreleased
+## v0.4.0
 
 The database changes: an older server does not start with it, so export before you upgrade. The backup format is the same as in 0.3.1.
 
