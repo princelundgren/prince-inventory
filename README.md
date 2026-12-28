@@ -150,7 +150,7 @@ To copy the files instead, stop the server first, and copy the whole volume.
 
 ## Forgot the password, or lost the authenticator app?
 
-If you lost the app, sign in with a passkey, or with a recovery code instead of a code. To replace the app, open **Settings → Sign-in**, turn codes off (which takes another recovery code), and turn them on again with the new app. Without a passkey and with fewer than two recovery codes, or without the password:
+If you lost the app, sign in with a passkey, or with a recovery code instead of a code. To replace the app, open **Settings → Sign-in**, turn codes off, which takes a recovery code that is not used yet, and turn them on again with the new app. If you cannot sign in, or have no recovery code left to turn codes off, or do not know the password:
 
 ```bash
 docker exec -it prince-inventory prince-inventory reset-password
@@ -164,7 +164,7 @@ Set these with `-e` in `docker run`. Without Docker, they work as environment va
 
 | Variable | Default in the container | Sets |
 | --- | --- | --- |
-| `PRINCE_INVENTORY_PUBLIC_URL` | none | The addresses the server answers to, each with `https://` or `http://`, separated by commas. Passkeys work at an `https://` one whose port matches the browser's. `localhost` and IP addresses always work |
+| `PRINCE_INVENTORY_PUBLIC_URL` | none | The addresses the server answers to, each with `https://` or `http://`, separated by commas. It always answers to `localhost` and IP addresses. Passkeys work at `localhost`, and at an `https://` host name listed here whose port matches the browser's, but not at an IP address |
 | `PRINCE_INVENTORY_MAX_UPLOAD_BYTES` | `104857600` (100 MiB) | The largest file, in bytes |
 | `PRINCE_INVENTORY_MAX_IMPORT_BYTES` | `10737418240` (10 GiB) | The largest archive to restore, in bytes |
 | `PRINCE_INVENTORY_ADMIN_PASSWORD` | none | The first password, instead of the setup token; ignored once one is set. It stays readable in `docker inspect` |

@@ -162,18 +162,31 @@ impl SignIn {
         let waiting = waiting.ok_or(SignInError::PasskeyRefused)?;
         let signed: PublicKeyCredential = credential(answer.credential)?;
         // Not logged: a stranger could cause this at will, and the error quotes what was sent.
-        let result = waiting
+        let result = match waiting
             .webauthn
             .finish_passkey_authentication(&signed, &waiting.state)
-            .map_err(|error| {
+        {
+            Ok(result) => result,
+            Err(error) => {
                 // Only a right signature gets this far, so a stranger cannot fill the log with it.
                 if matches!(error, WebauthnError::CredentialPossibleCompromise) {
+                    // The warning matters more than the label, so a failed lookup does not stop it.
+                    let passkey = self
+                        .service
+                        .passkey_label(signed.raw_id.as_ref())
+                        .await
+                        .ok()
+                        .flatten();
+                    let (id, name) = passkey.unzip();
                     tracing::warn!(
+                        id,
+                        name = name.as_deref().map(tracing::field::debug),
                         "passkey refused: its counter did not rise, so it may be copied"
                     );
                 }
-                SignInError::PasskeyRefused
-            })?;
+                return Err(SignInError::PasskeyRefused);
+            }
+        };
         let token = self.service.start_session_with_passkey(&result).await?;
         token.ok_or(SignInError::PasskeyRefused)
     }

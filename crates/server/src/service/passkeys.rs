@@ -45,6 +45,19 @@ impl Service {
         credentials_of(&mut conn, host).await
     }
 
+    /// The id and name of the passkey with `credential_id`, for warning logs.
+    pub(crate) async fn passkey_label(
+        &self,
+        credential_id: &[u8],
+    ) -> ServiceResult<Option<(i64, String)>> {
+        let row = sqlx::query("SELECT id, name FROM passkeys WHERE credential_id = ?")
+            .bind(credential_id)
+            .fetch_optional(&self.pool)
+            .await?;
+        row.map(|row| Ok((row.try_get("id")?, row.try_get("name")?)))
+            .transpose()
+    }
+
     /// Starts the session of a sign-in with a passkey, in one transaction: the passkey is still
     /// stored and its counter has not been passed. Unlocks codes. `None` if refused.
     pub(crate) async fn start_session_with_passkey(
