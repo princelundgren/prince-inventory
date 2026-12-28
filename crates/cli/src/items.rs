@@ -1,5 +1,3 @@
-use std::fmt;
-
 use clap::{Args, Subcommand, ValueEnum};
 use prince_inventory_client::{ClientError, InventoryClient};
 use prince_inventory_core::{
@@ -230,11 +228,11 @@ async fn add(context: &Context, args: AddArgs) -> Result<(), CliError> {
         draft.quantity = Quantity::new(quantity)?;
     }
     draft.location_id = args.location_id.map(LocationId);
-    let changes: Vec<TagChange> = find_tags(&context.client, &args.tag)
-        .await?
-        .into_iter()
-        .map(|tag| TagChange::Add(tag.id))
-        .collect();
+    for tag in find_tags(&context.client, &args.tag).await? {
+        if !draft.tag_ids.contains(&tag.id) {
+            draft.tag_ids.push(tag.id);
+        }
+    }
     draft.extra = extra::patch(&context.client, EntityType::Item, &args.set, &[]).await?;
     check_extra_size(&draft.extra)?;
 
@@ -243,12 +241,10 @@ async fn add(context: &Context, args: AddArgs) -> Result<(), CliError> {
         if let Some(location) = draft.location_id {
             context.client.get_location(location).await?;
         }
-        let mut plan = vec![write];
-        plan.extend(changes.iter().map(|change| change.planned("{id}")));
-        return context.print_plan(&plan);
+        return context.print_plan(&[write]);
     }
     let item = context.client.create_item(&draft).await?;
-    finish(context, item.id, Some(item), vec![write], &changes).await
+    finish(context, item.id, Some(item), vec![write], &[]).await
 }
 
 async fn edit(context: &Context, args: EditArgs) -> Result<(), CliError> {
@@ -294,7 +290,7 @@ async fn edit(context: &Context, args: EditArgs) -> Result<(), CliError> {
             check_extra_size(&patch.apply(&item).extra)?;
         }
         let mut plan: Vec<PlannedWrite> = write.into_iter().collect();
-        plan.extend(changes.iter().map(|change| change.planned(id.0)));
+        plan.extend(changes.iter().map(|change| change.planned(id)));
         return context.print_plan(&plan);
     }
     let patched = match write {
@@ -370,12 +366,12 @@ enum TagChange {
 
 impl TagChange {
     /// The write that makes the change to `item`.
-    fn planned(self, item: impl fmt::Display) -> PlannedWrite {
+    fn planned(self, item: ItemId) -> PlannedWrite {
         let (method, tag) = match self {
             Self::Add(tag) => ("PUT", tag),
             Self::Remove(tag) => ("DELETE", tag),
         };
-        PlannedWrite::new(method, format_args!("items/{item}/tags/{}", tag.0))
+        PlannedWrite::new(method, format_args!("items/{}/tags/{}", item.0, tag.0))
     }
 
     async fn send(self, client: &InventoryClient, item: ItemId) -> Result<(), ClientError> {
@@ -399,7 +395,7 @@ async fn finish(
         if let Err(error) = change.send(&context.client, id).await {
             return Err(CliError::from(error).after(id.0, done));
         }
-        done.push(change.planned(id.0));
+        done.push(change.planned(id));
     }
     let shown = match tagged(&context.client, id, written).await {
         Ok(tagged) => print_tagged(context, &tagged, &[]).await,

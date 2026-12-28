@@ -189,6 +189,24 @@ const ADD: &[&str] = &[
 async fn an_item_is_added_with_fields_and_tags() {
     let (pinv, _service, _dir) = inventory().await;
 
+    let plan = json_of(&pinv, &[ADD, &["--tag", "tools", "--dry-run"]].concat()).await;
+    assert_eq!(
+        plan["requests"],
+        json!([{
+            "method": "POST",
+            "path": "/api/v1/items",
+            "body": {
+                "name": "Drill",
+                "description": "Cordless",
+                "quantity": 2,
+                "location_id": null,
+                "extra": {"serial": "A=1"},
+                "archived": false,
+                "tag_ids": [1]
+            }
+        }])
+    );
+
     let added = json_of(&pinv, ADD).await;
 
     assert_eq!(added["name"], "Drill");
@@ -241,49 +259,50 @@ async fn failing_after_the_item(tag_write: StatusCode) -> String {
 }
 
 #[tokio::test]
-async fn a_failed_tag_reports_the_item_and_what_was_done() {
+async fn a_failed_read_back_after_add_reports_the_item_and_what_was_done() {
     let args = ["item", "add", "--name", "Drill", "--tag", "tools"];
     let created = json!({"method": "POST", "path": "/api/v1/items", "body": {"name": "Drill",
         "description": "", "quantity": 1, "location_id": null, "extra": {}, "archived": false,
-        "tag_ids": []}});
-    let tagged = json!({"method": "PUT", "path": "/api/v1/items/7/tags/3"});
+        "tag_ids": [3]}});
 
-    for (tag_write, done) in [
-        (StatusCode::INTERNAL_SERVER_ERROR, json!([created])),
-        // The tag is added, and reading the tags back fails.
-        (StatusCode::NO_CONTENT, json!([created, tagged])),
-    ] {
-        let pinv = Pinv::new(&failing_after_the_item(tag_write).await);
+    // Creating the item with tags succeeds, and reading the tags back fails.
+    let pinv = Pinv::new(&failing_after_the_item(StatusCode::INTERNAL_SERVER_ERROR).await);
 
-        let json = pinv.run(&[&args[..], &["--json"]].concat()).await;
-        let text = pinv.run(&args).await;
+    let json = pinv.run(&[&args[..], &["--json"]].concat()).await;
+    let text = pinv.run(&args).await;
 
-        assert_eq!((json.code, json.stdout.as_str()), (Some(1), ""));
-        let error: Value = serde_json::from_str(&json.stderr).unwrap();
-        assert_eq!((&error["id"], &error["status"]), (&json!(7), &json!(500)));
-        assert_eq!(error["done"], done);
-        assert!(text.stderr.contains("item #7"), "{}", text.stderr);
-        assert!(
-            text.stderr.contains("\nPOST /api/v1/items\n"),
-            "{}",
-            text.stderr
-        );
-    }
+    assert_eq!((json.code, json.stdout.as_str()), (Some(1), ""));
+    let error: Value = serde_json::from_str(&json.stderr).unwrap();
+    assert_eq!((&error["id"], &error["status"]), (&json!(7), &json!(500)));
+    assert_eq!(error["done"], json!([created]));
+    assert!(text.stderr.contains("item #7"), "{}", text.stderr);
+    assert!(
+        text.stderr.contains("\nPOST /api/v1/items\n"),
+        "{}",
+        text.stderr
+    );
 }
 
 #[tokio::test]
 async fn a_failed_tag_reports_the_edit_that_was_done() {
-    let pinv = Pinv::new(&failing_after_the_item(StatusCode::INTERNAL_SERVER_ERROR).await);
     let edit = ["item", "edit", "7", "--name", "Saw", "--add-tag", "tools"];
+    let patched = json!({"method": "PATCH", "path": "/api/v1/items/7", "body": {"name": "Saw"}});
+    let tagged = json!({"method": "PUT", "path": "/api/v1/items/7/tags/3"});
 
-    let run = pinv.run(&[&edit[..], &["--json"]].concat()).await;
+    for (tag_write, done) in [
+        (StatusCode::INTERNAL_SERVER_ERROR, json!([patched])),
+        // The tag is added, and reading the tags back fails.
+        (StatusCode::NO_CONTENT, json!([patched, tagged])),
+    ] {
+        let pinv = Pinv::new(&failing_after_the_item(tag_write).await);
 
-    let error: Value = serde_json::from_str(&run.stderr).unwrap();
-    assert_eq!(error["id"], 7);
-    assert_eq!(
-        error["done"],
-        json!([{"method": "PATCH", "path": "/api/v1/items/7", "body": {"name": "Saw"}}])
-    );
+        let run = pinv.run(&[&edit[..], &["--json"]].concat()).await;
+
+        assert_eq!((run.code, run.stdout.as_str()), (Some(1), ""));
+        let error: Value = serde_json::from_str(&run.stderr).unwrap();
+        assert_eq!((&error["id"], &error["status"]), (&json!(7), &json!(500)));
+        assert_eq!(error["done"], done);
+    }
 }
 
 /// The first item with its tags, without the times that tell two servers apart.
