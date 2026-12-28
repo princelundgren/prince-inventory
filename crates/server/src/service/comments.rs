@@ -14,7 +14,6 @@ macro_rules! select_comments {
         )
     };
 }
-#[allow(unused_imports)]
 pub(super) use select_comments;
 
 impl Service {

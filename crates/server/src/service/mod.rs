@@ -108,7 +108,7 @@ pub enum ServiceError {
     ArchiveTooLarge(u64),
     #[error(
         "the inventory is not empty: an archive is restored only into one without items, \
-         locations, tags, custom fields and attachments"
+         locations, tags, custom fields, attachments and comments"
     )]
     InventoryNotEmpty,
     #[error("the session or API key of the request has ended")]

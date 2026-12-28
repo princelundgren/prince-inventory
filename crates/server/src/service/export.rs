@@ -19,6 +19,7 @@ use tokio::io::{AsyncRead, AsyncWriteExt, ReadBuf};
 use tokio_util::sync::CancellationToken;
 
 use super::attachments::{attachment_from_row, run_to_completion, select_attachments};
+use super::comments::{comment_from_row, select_comments};
 use super::fields::{field_from_row, select_fields};
 use super::items::item_from_row;
 use super::locations::location_from_row;
@@ -260,6 +261,16 @@ impl Service {
                     });
                     checker.attachment(attachment)
                 },
+            )
+            .await?;
+        inventory
+            .copy_section(
+                &mut tx,
+                stop,
+                "comment",
+                select_comments!("WHERE id > ? ORDER BY id LIMIT ?"),
+                comment_from_row,
+                |comment| checker.comment(comment),
             )
             .await?;
 
@@ -534,7 +545,8 @@ async fn last_ids(conn: &mut SqliteConnection) -> ServiceResult<LastIds> {
         "SELECT (SELECT seq FROM sqlite_sequence WHERE name = 'items') AS item, \
          (SELECT seq FROM sqlite_sequence WHERE name = 'locations') AS location, \
          (SELECT seq FROM sqlite_sequence WHERE name = 'tags') AS tag, \
-         (SELECT seq FROM sqlite_sequence WHERE name = 'attachments') AS attachment",
+         (SELECT seq FROM sqlite_sequence WHERE name = 'attachments') AS attachment, \
+         (SELECT seq FROM sqlite_sequence WHERE name = 'comments') AS comment",
     )
     .fetch_one(conn)
     .await?;
@@ -547,6 +559,7 @@ async fn last_ids(conn: &mut SqliteConnection) -> ServiceResult<LastIds> {
         location: last("location")?,
         tag: last("tag")?,
         attachment: last("attachment")?,
+        comment: last("comment")?,
     })
 }
 

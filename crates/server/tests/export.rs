@@ -44,6 +44,7 @@ async fn records(service: &Service) -> Value {
     tags.sort_by_key(|tag| tag.id.0);
     let mut items = Vec::new();
     let mut attachments = Vec::new();
+    let mut comments = Vec::new();
     for item in service
         .list_items(&Default::default(), all)
         .await
@@ -66,15 +67,20 @@ async fn records(service: &Service) -> Value {
         let id = prince_inventory_core::AttachmentId(id);
         attachments.push(service.get_attachment(id).await.unwrap());
     }
+    for id in 1..=2 {
+        let id = prince_inventory_core::CommentId(id);
+        comments.push(service.get_comment(id).await.unwrap());
+    }
     json!({
         "format": "prince-inventory",
-        "version": 1,
-        "last_ids": {"item": 2, "location": 2, "tag": 2, "attachment": 2},
+        "version": 2,
+        "last_ids": {"item": 2, "location": 2, "tag": 2, "attachment": 2, "comment": 3},
         "fields": fields,
         "locations": locations,
         "tags": tags,
         "items": items,
         "attachments": attachments,
+        "comments": comments,
     })
 }
 
@@ -98,6 +104,7 @@ async fn inventory_json_holds_every_record_in_its_order_and_leaves_no_file() {
         "tags",
         "items",
         "attachments",
+        "comments",
     ];
     let places = members.map(|member| content.find(&format!("\"{member}\":")).unwrap());
     assert!(places.is_sorted(), "{places:?}");
@@ -112,9 +119,16 @@ async fn an_empty_inventory_has_no_records_and_no_last_ids() {
     let document: Value = serde_json::from_slice(&content).unwrap();
     assert_eq!(
         document["last_ids"],
-        json!({"item": 0, "location": 0, "tag": 0, "attachment": 0})
+        json!({"item": 0, "location": 0, "tag": 0, "attachment": 0, "comment": 0})
     );
-    for kind in ["fields", "locations", "tags", "items", "attachments"] {
+    for kind in [
+        "fields",
+        "locations",
+        "tags",
+        "items",
+        "attachments",
+        "comments",
+    ] {
         assert_eq!(document[kind], json!([]), "{kind}");
     }
 }
@@ -153,6 +167,10 @@ async fn a_record_a_restore_would_refuse_is_named() {
         (
             "UPDATE attachments SET filename = 'a/b' WHERE id = 2",
             "attachment 2",
+        ),
+        (
+            "UPDATE comments SET body = ' lead' WHERE id = 1",
+            "comment 1",
         ),
         (
             "UPDATE locations SET parent_id = 9 WHERE id = 1",

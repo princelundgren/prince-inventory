@@ -4,7 +4,7 @@
 use std::fs;
 
 use prince_inventory_core::{
-    AttachmentTarget, EntityType, FieldType, ItemDraft, LocationDraft, LocationPatch,
+    AttachmentTarget, CommentTarget, EntityType, FieldType, ItemDraft, LocationDraft, LocationPatch,
 };
 use prince_inventory_server::db;
 use prince_inventory_server::service::{Export, Service};
@@ -34,8 +34,8 @@ pub fn temporary_files(dir: &TempDir) -> usize {
         .count()
 }
 
-/// Two fields, a location inside a later one, two tags, an item before a deleted one, and the
-/// same file on the item and a location.
+/// Two fields, a location inside a later one, two tags, an item before a deleted one, the same
+/// file on the item and a location, and a comment on each before a deleted one.
 pub async fn inventory() -> (Service, TempDir) {
     let (service, dir) = service().await;
     define(&service, EntityType::Item, "serial", FieldType::Text).await;
@@ -73,6 +73,19 @@ pub async fn inventory() -> (Service, TempDir) {
             .await
             .unwrap();
     }
+    service
+        .create_comment(CommentTarget::Item(drill.id), "Replaced gearbox")
+        .await
+        .unwrap();
+    service
+        .create_comment(CommentTarget::Location(garage.id), "Dry wall")
+        .await
+        .unwrap();
+    let gone_comment = service
+        .create_comment(CommentTarget::Item(drill.id), "stale")
+        .await
+        .unwrap();
+    service.delete_comment(gone_comment.id).await.unwrap();
     (service, dir)
 }
 

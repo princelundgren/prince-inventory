@@ -1,6 +1,6 @@
 //! The `inventory.json` of an archive: an object with `format`, `version`, `last_ids`, `fields`,
-//! `locations`, `tags`, `items` and `attachments`, in that order, so that it can be written and
-//! read one record at a time.
+//! `locations`, `tags`, `items`, `attachments` and (from version 2) `comments`, in that order, so
+//! that it can be written and read one record at a time.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -9,15 +9,15 @@ use serde_json::{Map, Value};
 use thiserror::Error;
 
 use crate::{
-    Attachment, AttachmentTarget, EntityType, FieldDefinition, Item, Location,
-    MAX_FIELDS_PER_ENTITY, MAX_LOCATION_DEPTH, Tag, TagId, ValidationError, check_extra,
-    check_extra_size, tag_name_key, validate_description, validate_name,
+    Attachment, AttachmentTarget, Comment, CommentTarget, EntityType, FieldDefinition, Item,
+    Location, MAX_FIELDS_PER_ENTITY, MAX_LOCATION_DEPTH, Tag, TagId, ValidationError, check_extra,
+    check_extra_size, tag_name_key, validate_comment, validate_description, validate_name,
 };
 
 /// The `format` of `inventory.json`.
 pub const ARCHIVE_FORMAT: &str = "prince-inventory";
 /// The `version` of `inventory.json`.
-pub const ARCHIVE_VERSION: u32 = 1;
+pub const ARCHIVE_VERSION: u32 = 2;
 /// The most bytes `inventory.json` can have.
 pub const MAX_ARCHIVE_JSON_BYTES: u64 = 256 * 1024 * 1024;
 /// The most bytes one record of `inventory.json` can have.
@@ -40,6 +40,7 @@ pub struct LastIds {
     pub location: i64,
     pub tag: i64,
     pub attachment: i64,
+    pub comment: i64,
 }
 
 /// An item with the IDs of its tags.
@@ -76,6 +77,7 @@ pub struct ArchiveChecker {
     tag_names: HashSet<String>,
     items: HashSet<i64>,
     attachments: HashSet<i64>,
+    comments: HashSet<i64>,
 }
 
 struct Reason(String);
@@ -109,6 +111,7 @@ impl ArchiveChecker {
             ("location", last_ids.location),
             ("tag", last_ids.tag),
             ("attachment", last_ids.attachment),
+            ("comment", last_ids.comment),
         ] {
             if !(0..=max).contains(&last) {
                 return Err(ArchiveError {
@@ -127,6 +130,7 @@ impl ArchiveChecker {
             tag_names: HashSet::new(),
             items: HashSet::new(),
             attachments: HashSet::new(),
+            comments: HashSet::new(),
         })
     }
 
@@ -157,6 +161,11 @@ impl ArchiveChecker {
     pub fn attachment(&mut self, attachment: &Attachment) -> Result<(), ArchiveError> {
         let checked = self.check_attachment(attachment);
         named(|| format!("attachment {}", attachment.id.0), checked)
+    }
+
+    pub fn comment(&mut self, comment: &Comment) -> Result<(), ArchiveError> {
+        let checked = self.check_comment(comment);
+        named(|| format!("comment {}", comment.id.0), checked)
     }
 
     /// Checks what only all locations together can show: that every parent exists, and that none
@@ -296,6 +305,28 @@ impl ArchiveChecker {
         check_time(&attachment.created_at)?;
         unused(self.attachments.insert(attachment.id.0))
     }
+
+    fn check_comment(&mut self, comment: &Comment) -> Result<(), Reason> {
+        check_id(comment.id.0, self.last_ids.comment)?;
+        let target = comment.target;
+        let exists = match target {
+            CommentTarget::Item(id) => self.items.contains(&id.0),
+            CommentTarget::Location(id) => self.locations.contains_key(&id.0),
+        };
+        if !exists {
+            return Err(Reason(format!(
+                "{} {} does not exist",
+                target.entity_type().as_str(),
+                target.entity_id()
+            )));
+        }
+        if validate_comment(&comment.body)? != comment.body {
+            return Err("the body has space around it".into());
+        }
+        check_time(&comment.created_at)?;
+        check_time(&comment.updated_at)?;
+        unused(self.comments.insert(comment.id.0))
+    }
 }
 
 fn named(record: impl FnOnce() -> String, checked: Result<(), Reason>) -> Result<(), ArchiveError> {
@@ -361,6 +392,7 @@ mod tests {
         location: 200_000,
         tag: 9,
         attachment: 9,
+        comment: 9,
     };
 
     fn field() -> FieldDefinition {
@@ -417,6 +449,14 @@ mod tests {
         with(attachment, change)
     }
 
+    fn comment(change: Value) -> Comment {
+        let comment = json!({
+            "id": 1, "entity_type": "item", "entity_id": 2, "body": "Replaced chuck",
+            "created_at": TIME, "updated_at": TIME,
+        });
+        with(comment, change)
+    }
+
     /// A checker that has taken one record of each kind.
     fn fed() -> ArchiveChecker {
         let mut checker = ArchiveChecker::new(LAST).unwrap();
@@ -431,6 +471,7 @@ mod tests {
         checker.tag(&tag(1, "Ärlig")).unwrap();
         checker.item(&item(json!({}))).unwrap();
         checker.attachment(&attachment(json!({}))).unwrap();
+        checker.comment(&comment(json!({}))).unwrap();
         checker
     }
 
@@ -445,7 +486,10 @@ mod tests {
     fn records_that_fit_are_taken() {
         let mut checker = fed();
         let on_location = json!({"id": 2, "entity_type": "location", "entity_id": 1});
-        checker.attachment(&attachment(on_location)).unwrap();
+        checker
+            .attachment(&attachment(on_location.clone()))
+            .unwrap();
+        checker.comment(&comment(on_location)).unwrap();
 
         assert_eq!(checker.finish(), Ok(()));
     }
@@ -488,6 +532,26 @@ mod tests {
             let record = format!("attachment {}", attachment.id.0);
 
             assert_refused(fed().attachment(&attachment), &record, reason);
+        }
+        for (change, reason) in [
+            (json!({"id": 0}), "not positive"),
+            (json!({"id": 10}), "higher than the last one"),
+            (json!({"entity_id": 3}), "item 3 does not exist"),
+            (
+                json!({"entity_type": "location"}),
+                "location 2 does not exist",
+            ),
+            (json!({"body": ""}), "empty"),
+            (json!({"body": " Note"}), "space around it"),
+            (json!({"body": "a".repeat(16385)}), "comment"),
+            (json!({"created_at": "2026-01-31"}), "form"),
+            (json!({"updated_at": "2026-01-31"}), "form"),
+            (json!({}), "used twice"),
+        ] {
+            let comment = comment(change);
+            let record = format!("comment {}", comment.id.0);
+
+            assert_refused(fed().comment(&comment), &record, reason);
         }
         for (change, reason) in [
             (json!({"id": 0}), "not positive"),

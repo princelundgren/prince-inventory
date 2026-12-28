@@ -4,6 +4,7 @@ mod api_keys;
 mod attachments;
 mod auth;
 mod codes;
+mod comments;
 mod cross_site;
 mod drain;
 mod export;
@@ -90,6 +91,9 @@ fn documented_routes() -> OpenApiRouter<Service> {
         .routes(routes!(attachments::get_attachment))
         .routes(routes!(attachments::download_attachment))
         .routes(routes!(attachments::download_thumbnail))
+        .routes(routes!(comments::list_item_comments))
+        .routes(routes!(comments::list_location_comments))
+        .routes(routes!(comments::get_comment))
         .routes(routes!(fields::list_fields))
         .routes(routes!(fields::get_field))
         .routes(routes!(fields::list_field_values))
@@ -111,6 +115,9 @@ fn documented_routes() -> OpenApiRouter<Service> {
         .routes(routes!(attachments::upload_item_attachment))
         .routes(routes!(attachments::upload_location_attachment))
         .routes(routes!(attachments::delete_attachment))
+        .routes(routes!(comments::create_item_comment))
+        .routes(routes!(comments::create_location_comment))
+        .routes(routes!(comments::edit_comment, comments::delete_comment))
         .routes(routes!(tags::create_tag))
         .routes(routes!(tags::rename_tag, tags::delete_tag))
         .routes(routes!(tags::add_item_tag, tags::remove_item_tag));
