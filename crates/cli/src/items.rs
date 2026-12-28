@@ -280,6 +280,7 @@ async fn edit(context: &Context, args: EditArgs) -> Result<(), CliError> {
         location_id: None,
         extra: (!extra.is_empty()).then_some(extra),
         archived: (args.archive || args.unarchive).then_some(args.archive),
+        tag_ids: None,
     };
     if patch.is_empty() && changes.is_empty() {
         return Err(CliError::validation("nothing to change"));

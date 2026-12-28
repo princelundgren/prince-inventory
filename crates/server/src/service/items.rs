@@ -9,6 +9,7 @@ use sqlx::types::Json;
 use super::attachments::{delete_attachment_rows, run_to_completion};
 use super::fields::{check_record_extra_patch, extra_for_new_record};
 use super::item_filter::{Conditions, meets_filter};
+use super::tags::replace_item_tags;
 use super::{Entity, Service, ServiceError, ServiceResult, require};
 
 macro_rules! select_items {
@@ -44,7 +45,11 @@ impl Service {
         .await
         .map_err(|err| missing_location(err, draft.location_id))?
         .last_insert_rowid();
-        let item = fetch_item(&mut tx, ItemId(id)).await?;
+        let item_id = ItemId(id);
+        if !draft.tag_ids.is_empty() {
+            replace_item_tags(&mut tx, item_id, &draft.tag_ids).await?;
+        }
+        let item = fetch_item(&mut tx, item_id).await?;
         tx.commit().await?;
         Ok(item)
     }
@@ -116,6 +121,9 @@ impl Service {
         .execute(&mut *tx)
         .await
         .map_err(|err| missing_location(err, draft.location_id))?;
+        if let Some(tag_ids) = &patch.tag_ids {
+            replace_item_tags(&mut tx, id, tag_ids).await?;
+        }
         let item = fetch_item(&mut tx, id).await?;
         tx.commit().await?;
         Ok(item)

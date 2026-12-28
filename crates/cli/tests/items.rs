@@ -244,7 +244,8 @@ async fn failing_after_the_item(tag_write: StatusCode) -> String {
 async fn a_failed_tag_reports_the_item_and_what_was_done() {
     let args = ["item", "add", "--name", "Drill", "--tag", "tools"];
     let created = json!({"method": "POST", "path": "/api/v1/items", "body": {"name": "Drill",
-        "description": "", "quantity": 1, "location_id": null, "extra": {}, "archived": false}});
+        "description": "", "quantity": 1, "location_id": null, "extra": {}, "archived": false,
+        "tag_ids": []}});
     let tagged = json!({"method": "PUT", "path": "/api/v1/items/7/tags/3"});
 
     for (tag_write, done) in [

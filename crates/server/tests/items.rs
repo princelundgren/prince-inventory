@@ -3,7 +3,7 @@ mod common;
 use common::{define, service};
 use prince_inventory_core::{
     ArchivedFilter, EntityType, FieldType, ItemDraft, ItemId, ItemPatch, LocationDraft, LocationId,
-    LocationPatch, MAX_DESCRIPTION_LEN, PageRequest, Quantity, ValidationError,
+    LocationPatch, MAX_DESCRIPTION_LEN, PageRequest, Quantity, TagId, ValidationError,
 };
 use prince_inventory_server::service::{Entity, ServiceError};
 use serde_json::json;
@@ -392,4 +392,132 @@ async fn extra_is_limited_in_size_as_a_whole() {
         .unwrap();
     let renamed = service.patch_item(id, &rename("awl")).await.unwrap();
     assert_eq!(renamed.name, "awl");
+}
+
+#[tokio::test]
+async fn items_can_be_created_and_patched_with_tags_atomically() {
+    let (service, _dir) = service().await;
+    let tools = service.create_tag("tools").await.unwrap();
+    let spare = service.create_tag("spare").await.unwrap();
+    let cordless = service.create_tag("cordless").await.unwrap();
+
+    // Unknown tag on create rolls back the entire item insert.
+    let mut bad_draft = ItemDraft::new("ghost");
+    bad_draft.tag_ids = vec![tools.id, TagId(999)];
+    assert!(matches!(
+        service.create_item(&bad_draft).await,
+        Err(ServiceError::NotFound {
+            entity: Entity::Tag,
+            id: 999
+        })
+    ));
+    assert!(
+        service
+            .list_items(&ArchivedFilter::Include.into(), PageRequest::default())
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
+
+    // Create with duplicate tag IDs deduplicates and indexes tags for search.
+    let mut draft = ItemDraft::new("drill");
+    draft.tag_ids = vec![tools.id, spare.id, tools.id];
+    let created = service.create_item(&draft).await.unwrap();
+    assert_eq!(
+        service.item_tags(created.id).await.unwrap(),
+        vec![spare.clone(), tools.clone()]
+    );
+    let found = service
+        .search_items(
+            "spare",
+            &ArchivedFilter::Exclude.into(),
+            PageRequest::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(found.items.len(), 1);
+    assert_eq!(found.items[0].id, created.id);
+
+    // Patch omitting tag_ids leaves tags untouched.
+    let renamed = service
+        .patch_item(created.id, &rename("driver"))
+        .await
+        .unwrap();
+    assert_eq!(
+        service.item_tags(created.id).await.unwrap(),
+        vec![spare.clone(), tools.clone()]
+    );
+
+    // Patch with unknown tag rolls back both field and tag changes.
+    let mut bad_patch = rename("rolled back");
+    bad_patch.tag_ids = Some(vec![cordless.id, TagId(888)]);
+    assert!(matches!(
+        service.patch_item(created.id, &bad_patch).await,
+        Err(ServiceError::NotFound {
+            entity: Entity::Tag,
+            id: 888
+        })
+    ));
+    assert_eq!(service.get_item(created.id).await.unwrap(), renamed);
+    assert_eq!(
+        service.item_tags(created.id).await.unwrap(),
+        vec![spare.clone(), tools.clone()]
+    );
+
+    // Patch with only tag_ids updates updated_at, replaces tags atomically, and updates search.
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    let retagged = service
+        .patch_item(
+            created.id,
+            &ItemPatch {
+                tag_ids: Some(vec![cordless.id, tools.id, cordless.id]),
+                ..ItemPatch::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_ne!(retagged.updated_at, renamed.updated_at);
+    assert_eq!(
+        service.item_tags(created.id).await.unwrap(),
+        vec![cordless.clone(), tools.clone()]
+    );
+    assert!(
+        service
+            .search_items(
+                "spare",
+                &ArchivedFilter::Exclude.into(),
+                PageRequest::default()
+            )
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
+    assert_eq!(
+        service
+            .search_items(
+                "cordless",
+                &ArchivedFilter::Exclude.into(),
+                PageRequest::default()
+            )
+            .await
+            .unwrap()
+            .items
+            .len(),
+        1
+    );
+
+    // Patch with empty tag_ids clears all tags.
+    service
+        .patch_item(
+            created.id,
+            &ItemPatch {
+                tag_ids: Some(Vec::new()),
+                ..ItemPatch::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert!(service.item_tags(created.id).await.unwrap().is_empty());
 }

@@ -205,6 +205,7 @@ impl Mcp {
             location_id: new.location_id.map(LocationId),
             extra: new.extra,
             archived: new.archived,
+            tag_ids: Vec::new(),
         };
         Ok(Reply(self.service.create_item(&draft).await?))
     }
@@ -228,6 +229,7 @@ impl Mcp {
             location_id: change.location_id.map(|id| id.map(LocationId)),
             extra: change.extra,
             archived: change.archived,
+            tag_ids: None,
         };
         let id = ItemId(change.id);
         Ok(Reply(self.service.patch_item(id, &patch).await?))
