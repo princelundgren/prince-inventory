@@ -1,8 +1,9 @@
 use prince_inventory_core::{
     EntityType, FieldDefinition, FieldDeleteMode, FieldDeletion, FieldDraft, FieldKey, FieldPreset,
-    PresetRequest,
+    FieldValueCount, ItemFilter, PresetRequest,
 };
 
+use crate::items::filter_query;
 use crate::{ClientError, InventoryClient};
 
 impl InventoryClient {
@@ -20,6 +21,25 @@ impl InventoryClient {
         key: &FieldKey,
     ) -> Result<FieldDefinition, ClientError> {
         let request = self.http.get(self.field_url(entity, key));
+        self.json(request).await
+    }
+
+    /// Distinct non-empty values stored for a field with their record counts, most used first.
+    pub async fn list_field_values(
+        &self,
+        entity: EntityType,
+        key: &FieldKey,
+        filter: Option<&ItemFilter>,
+        query: Option<&str>,
+    ) -> Result<Vec<FieldValueCount>, ClientError> {
+        let url = format!("{}/values", self.field_url(entity, key));
+        let mut request = self.http.get(url);
+        if let Some(filter) = filter {
+            request = request.query(&filter_query(filter));
+        }
+        if let Some(query) = query {
+            request = request.query(&[("q", query)]);
+        }
         self.json(request).await
     }
 

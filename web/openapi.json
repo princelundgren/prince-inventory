@@ -1350,6 +1350,139 @@
         ]
       }
     },
+    "/api/v1/fields/{entity_type}/{key}/values": {
+      "get": {
+        "summary": "List distinct stored values of a field with their record counts",
+        "operationId": "list_field_values",
+        "parameters": [
+          {
+            "name": "entity_type",
+            "in": "path",
+            "description": "What has the field",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "item",
+                "location"
+              ]
+            }
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "description": "The field",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Words an item must all have; the last also matches as a prefix (item fields only)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "archived",
+            "in": "query",
+            "description": "Whether archived items count (item fields only)",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Whether a list or a search looks at archived items.",
+              "enum": [
+                "exclude",
+                "include",
+                "only"
+              ]
+            }
+          },
+          {
+            "name": "location",
+            "in": "query",
+            "description": "Only items in this location (item fields only)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "nested",
+            "in": "query",
+            "description": "With `location`: whether items in the locations inside it count too (item fields only)",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "description": "Only items with this tag; given more than once, with every one of them (item fields only)",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          },
+          {
+            "name": "field",
+            "in": "query",
+            "description": "Only items whose custom field has this value, or has it among its choices, as `key=value`;\ngiven more than once, all must match (item fields only)",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Distinct stored values, most used first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FieldValueCount"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ]
+      }
+    },
     "/api/v1/health": {
       "get": {
         "summary": "Whether the server and its database answer",
@@ -3414,6 +3547,23 @@
           "url",
           "choice"
         ]
+      },
+      "FieldValueCount": {
+        "type": "object",
+        "description": "One distinct stored value of a custom field and how many records hold it.",
+        "required": [
+          "value",
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "value": {
+            "type": "string"
+          }
+        }
       },
       "FileContent": {
         "type": "string",
