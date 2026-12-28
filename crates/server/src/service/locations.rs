@@ -1,15 +1,16 @@
 use std::collections::HashMap;
 
 use prince_inventory_core::{
-    AttachmentId, AttachmentTarget, DeleteMode, EntityType, Location, LocationDraft, LocationId,
-    LocationNode, LocationPatch, MAX_LOCATION_DEPTH, Page, PageRequest, ValidationError,
-    check_extra_size, validate_description, validate_name,
+    AttachmentId, AttachmentTarget, CommentTarget, DeleteMode, EntityType, Location, LocationDraft,
+    LocationId, LocationNode, LocationPatch, MAX_LOCATION_DEPTH, Page, PageRequest,
+    ValidationError, check_extra_size, validate_description, validate_name,
 };
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
 use sqlx::types::Json;
 
 use super::attachments::{delete_attachment_rows, run_to_completion};
+use super::comments::delete_comment_rows;
 use super::fields::{check_record_extra_patch, extra_for_new_record};
 use super::{Entity, Service, ServiceError, ServiceResult, require};
 
@@ -141,8 +142,8 @@ impl Service {
         Ok(location)
     }
 
-    /// Deletes one location and its attachments; `mode` says what happens to its contents.
-    /// Items are never deleted.
+    /// Deletes one location with its attachments and comments; `mode` says what happens to its
+    /// contents. Items are never deleted.
     pub async fn delete_location(&self, id: LocationId, mode: DeleteMode) -> ServiceResult<()> {
         let service = self.clone();
         run_to_completion(async move {
@@ -162,6 +163,7 @@ impl Service {
                 }
             }
             let digests = delete_attachment_rows(&mut tx, AttachmentTarget::Location(id)).await?;
+            delete_comment_rows(&mut tx, CommentTarget::Location(id)).await?;
             sqlx::query("DELETE FROM locations WHERE id = ?")
                 .bind(id.0)
                 .execute(&mut *tx)

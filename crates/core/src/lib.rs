@@ -2,6 +2,7 @@ mod archive;
 mod archive_reader;
 mod attachment;
 mod auth;
+mod comment;
 mod field;
 mod hidden;
 mod homebox;
@@ -19,6 +20,7 @@ pub use archive::*;
 pub use archive_reader::*;
 pub use attachment::*;
 pub use auth::*;
+pub use comment::*;
 pub use field::*;
 pub use hidden::*;
 pub use homebox::*;
@@ -33,6 +35,8 @@ pub const MAX_FIELD_KEY_LEN: usize = 64;
 pub const MAX_NAME_LEN: usize = 256;
 /// The longest item or location description, in characters.
 pub const MAX_DESCRIPTION_LEN: usize = 16384;
+/// The longest comment body, in characters.
+pub const MAX_COMMENT_LEN: usize = MAX_DESCRIPTION_LEN;
 /// How many locations deep a location can be, a top-level one counting as the first.
 pub const MAX_LOCATION_DEPTH: usize = 32;
 pub const MAX_SEARCH_QUERY_LEN: usize = 100;
@@ -82,6 +86,10 @@ pub enum ValidationError {
     NameTooLong { max: usize, actual: usize },
     #[error("description exceeds maximum length of {max} characters (got {actual})")]
     DescriptionTooLong { max: usize, actual: usize },
+    #[error("comment body cannot be empty")]
+    EmptyComment,
+    #[error("comment exceeds maximum length of {max} characters (got {actual})")]
+    CommentTooLong { max: usize, actual: usize },
     #[error("extra exceeds maximum size of {max} bytes (got {actual})")]
     ExtraTooLarge { max: usize, actual: usize },
     #[error("locations cannot be nested more than {max} deep", max = MAX_LOCATION_DEPTH)]

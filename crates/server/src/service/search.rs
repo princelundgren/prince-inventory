@@ -9,9 +9,9 @@ use super::{Service, ServiceResult};
 
 impl Service {
     /// Items that meet the filter and contain every word of `query` in name, description,
-    /// tags or custom-field text and number values, best match first. The last word also matches
-    /// as a prefix. No words, no matches. A query longer than [`MAX_SEARCH_QUERY_LEN`] characters
-    /// is refused.
+    /// tags, custom-field text and number values, or comments, best match first. The last word
+    /// also matches as a prefix. No words, no matches. A query longer than
+    /// [`MAX_SEARCH_QUERY_LEN`] characters is refused.
     pub async fn search_items(
         &self,
         query: &str,
@@ -36,11 +36,16 @@ impl Service {
             .fetch_one(&mut *tx)
             .await?
             .try_get(0)?;
+        // Name matches stay ahead of tag/field matches, and both ahead of description/comment
+        // matches, even when an item has a long comment log.
         let select = select_items!(
-            "JOIN (SELECT rowid AS match_id, rank FROM item_search WHERE item_search MATCH ?7) \
+            "JOIN (SELECT rowid AS match_id, \
+             (bm25(item_search, 1.0, 0.0, 0.0, 0.0, 0.0) = 0) AS non_name, \
+             (bm25(item_search, 0.0, 0.0, 1.0, 1.0, 0.0) = 0) AS non_label, rank \
+             FROM item_search WHERE item_search MATCH ?7) \
              ON match_id = items.id WHERE ",
             meets_filter!(),
-            " ORDER BY rank, items.id LIMIT ?8 OFFSET ?9"
+            " ORDER BY non_name, non_label, rank, items.id LIMIT ?8 OFFSET ?9"
         );
         let rows = conditions
             .bind(sqlx::query(select))

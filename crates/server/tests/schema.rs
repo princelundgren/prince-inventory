@@ -52,6 +52,7 @@ async fn migrations_run_twice_and_create_the_tables() {
             "api_keys",
             "attachments",
             "codes",
+            "comments",
             "extra_field_definitions",
             "item_tags",
             "items",

@@ -1,12 +1,14 @@
 use prince_inventory_core::{
-    AttachmentId, AttachmentTarget, EntityType, Item, ItemDraft, ItemFilter, ItemId, ItemPatch,
-    LocationId, Page, PageRequest, Quantity, check_extra_size, validate_description, validate_name,
+    AttachmentId, AttachmentTarget, CommentTarget, EntityType, Item, ItemDraft, ItemFilter, ItemId,
+    ItemPatch, LocationId, Page, PageRequest, Quantity, check_extra_size, validate_description,
+    validate_name,
 };
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
 use sqlx::types::Json;
 
 use super::attachments::{delete_attachment_rows, run_to_completion};
+use super::comments::delete_comment_rows;
 use super::fields::{check_record_extra_patch, extra_for_new_record};
 use super::item_filter::{Conditions, meets_filter};
 use super::tags::replace_item_tags;
@@ -130,7 +132,7 @@ impl Service {
         Ok(item)
     }
 
-    /// Deletes the item with its attachments.
+    /// Deletes the item with its attachments and comments.
     pub async fn delete_item(&self, id: ItemId) -> ServiceResult<()> {
         let service = self.clone();
         run_to_completion(async move {
@@ -142,6 +144,8 @@ impl Service {
                 .bind(id.0)
                 .execute(&mut *tx)
                 .await?;
+            // After the item, or each deleted comment would index the item for search again.
+            delete_comment_rows(&mut tx, CommentTarget::Item(id)).await?;
             tx.commit().await?;
             service.release_blobs(digests).await;
             Ok(())

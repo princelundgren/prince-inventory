@@ -4,6 +4,7 @@ mod admin;
 mod api_keys;
 mod attachments;
 mod codes;
+mod comments;
 mod details;
 mod export;
 mod export_csv;
@@ -45,6 +46,7 @@ pub enum Entity {
     Location,
     Tag,
     Attachment,
+    Comment,
     ApiKey,
     Passkey,
 }
@@ -56,6 +58,7 @@ impl fmt::Display for Entity {
             Self::Location => "location",
             Self::Tag => "tag",
             Self::Attachment => "attachment",
+            Self::Comment => "comment",
             Self::ApiKey => "API key",
             Self::Passkey => "passkey",
         })
@@ -194,6 +197,7 @@ async fn require(conn: &mut SqliteConnection, entity: Entity, id: i64) -> Servic
         Entity::Location => "SELECT 1 FROM locations WHERE id = ?",
         Entity::Tag => "SELECT 1 FROM tags WHERE id = ?",
         Entity::Attachment => "SELECT 1 FROM attachments WHERE id = ?",
+        Entity::Comment => "SELECT 1 FROM comments WHERE id = ?",
         Entity::ApiKey => "SELECT 1 FROM api_keys WHERE id = ?",
         Entity::Passkey => "SELECT 1 FROM passkeys WHERE id = ?",
     };
