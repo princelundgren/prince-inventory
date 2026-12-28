@@ -11,6 +11,7 @@ import type {
   FieldOrder,
   FieldPreset,
   FieldType,
+  FieldValueCount,
   Item,
   ItemDraft,
   ItemPatch,
@@ -149,6 +150,8 @@ export interface ItemQueryOptions {
   offset: number;
 }
 
+export type FieldValueQueryOptions = Omit<ItemQueryOptions, 'limit' | 'offset'>;
+
 export class DemoStore {
   private locations = new Map<number, Location>();
   private tags = new Map<number, Tag>();
@@ -198,12 +201,14 @@ export class DemoStore {
   }
 
   listItems(options: ItemQueryOptions): PageItem {
+    validatePaging(options.limit, options.offset);
     const filtered = this.filterItems(options);
     filtered.sort((a, b) => b.id - a.id);
     return paginate(filtered, options.limit, options.offset);
   }
 
   searchItems(options: ItemQueryOptions): PageItem {
+    validatePaging(options.limit, options.offset);
     const rawQuery = options.q?.trim() ?? '';
     if (rawQuery === '') {
       throw new ApiError(422, 'validation', 'query cannot be blank');
@@ -680,6 +685,79 @@ export class DemoStore {
     return clone(found);
   }
 
+  listFieldValues(
+    entityType: EntityType,
+    key: string,
+    options?: FieldValueQueryOptions,
+  ): FieldValueCount[] {
+    validateFieldKey(key);
+    if (entityType === 'location' && options !== undefined) {
+      throw new ApiError(422, 'validation', 'filters apply only to item fields');
+    }
+    if (options?.q !== undefined && [...options.q].length > 100) {
+      throw new ApiError(422, 'validation', 'query is too long');
+    }
+    const found = this.fields.find((f) => f.entity_type === entityType && f.key === key);
+    if (!found) {
+      throw new ApiError(404, 'not_found', `field '${key}' does not exist`);
+    }
+
+    let extras: Record<string, unknown>[];
+    if (entityType === 'location') {
+      extras = [...this.locations.values()].map((loc) => loc.extra);
+    } else {
+      const filtered = this.filterItems({
+        location: options?.location,
+        nested: options?.nested,
+        tags: options?.tags ?? [],
+        fields: options?.fields ?? [],
+        archived: options?.archived ?? 'exclude',
+      });
+      if (options?.q !== undefined) {
+        const tokens = options.q
+          .toLowerCase()
+          .split(/[\s\0-\x1f]+/)
+          .filter((word) => /[\p{L}\p{N}]/u.test(word));
+        if (tokens.length === 0) {
+          return [];
+        }
+        extras = filtered
+          .filter((item) => this.scoreItem(item, tokens) > 0)
+          .map((item) => item.extra);
+      } else {
+        extras = filtered.map((item) => item.extra);
+      }
+    }
+
+    const counts = new Map<string, number>();
+    for (const extra of extras) {
+      if (!Object.hasOwn(extra, key)) {
+        continue;
+      }
+      const raw = extra[key];
+      if (raw === undefined || raw === null) {
+        continue;
+      }
+      const seen = new Set<string>();
+      const entries = Array.isArray(raw) ? raw : [raw];
+      for (const entry of entries) {
+        if (entry === undefined || entry === null) {
+          continue;
+        }
+        const text = String(entry);
+        if (text.trim() === '' || seen.has(text)) {
+          continue;
+        }
+        seen.add(text);
+        counts.set(text, (counts.get(text) ?? 0) + 1);
+      }
+    }
+
+    return [...counts.entries()]
+      .map(([value, count]) => ({ value, count }))
+      .sort((a, b) => b.count - a.count || compareValueOrder(a.value, b.value));
+  }
+
   createField(entityType: EntityType, key: string, draft: FieldDraft): FieldDefinition {
     validateFieldKey(key);
     const existing = this.entityFields(entityType);
@@ -918,8 +996,7 @@ export class DemoStore {
     this.apiKeys.delete(id);
   }
 
-  private filterItems(options: ItemQueryOptions): Item[] {
-    validatePaging(options.limit, options.offset);
+  private filterItems(options: FieldValueQueryOptions): Item[] {
     if (options.nested !== undefined && options.location === undefined) {
       throw new ApiError(422, 'validation', 'nested requires location');
     }
@@ -1381,6 +1458,15 @@ function matchesFieldFilter(def: FieldDefinition, stored: unknown, expected: unk
 
 function byName(a: { name: string }, b: { name: string }): number {
   return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+}
+
+function compareValueOrder(a: string, b: string): number {
+  const lowerA = a.toLowerCase();
+  const lowerB = b.toLowerCase();
+  if (lowerA !== lowerB) {
+    return lowerA < lowerB ? -1 : 1;
+  }
+  return a === b ? 0 : a < b ? -1 : 1;
 }
 
 function maxId(ids: Iterable<number>): number {

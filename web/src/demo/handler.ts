@@ -20,7 +20,12 @@ import type {
 } from '../api/generated/model';
 import { SignInState } from '../api/generated/model';
 import { ApiError } from '../api/request';
-import { DEFAULT_PAGE_LIMIT, type DemoStore, getDemoStore } from './store';
+import {
+  DEFAULT_PAGE_LIMIT,
+  type DemoStore,
+  type FieldValueQueryOptions,
+  getDemoStore,
+} from './store';
 
 const DEMO_DISABLED_MESSAGE =
   'This action requires a running PrinceInventory server and is disabled in demo mode.';
@@ -235,6 +240,13 @@ export async function handleDemoRequest<T>(
       return store.reorderFields(entityType, readJson<FieldOrder>(init)) as T;
     }
   }
+  const fieldValuesMatch = /^\/api\/v1\/fields\/([^/]+)\/([^/]+)\/values$/.exec(path);
+  if (fieldValuesMatch && method === 'GET') {
+    const entityType = readEntityType(fieldValuesMatch[1]!);
+    const key = decodeSegment(fieldValuesMatch[2]!);
+    const options = readFieldValuesQuery(params);
+    return store.listFieldValues(entityType, key, options) as T;
+  }
   const fieldMatch = /^\/api\/v1\/fields\/([^/]+)\/([^/]+)$/.exec(path);
   if (fieldMatch) {
     const entityType = readEntityType(fieldMatch[1]!);
@@ -349,6 +361,59 @@ function readPaging(params: URLSearchParams): { limit: number; offset: number } 
   const limit = limitRaw === null ? DEFAULT_PAGE_LIMIT : Number(limitRaw);
   const offset = offsetRaw === null ? 0 : Number(offsetRaw);
   return { limit, offset };
+}
+
+function readFieldValuesQuery(params: URLSearchParams): FieldValueQueryOptions | undefined {
+  const allowed = new Set(['q', 'archived', 'location', 'nested', 'tag', 'field']);
+  for (const name of params.keys()) {
+    if (!allowed.has(name)) {
+      throw new ApiError(400, 'invalid_request', `unknown query parameter '${name}'`);
+    }
+  }
+  const hasAny = [...allowed].some((name) => params.has(name));
+  if (!hasAny) {
+    return undefined;
+  }
+  const readSingle = (name: string): string | undefined => {
+    const all = params.getAll(name);
+    if (all.length > 1) {
+      throw new ApiError(400, 'invalid_request', `duplicate query parameter '${name}'`);
+    }
+    return all[0];
+  };
+  const q = readSingle('q');
+  const locationRaw = readSingle('location');
+  const location = locationRaw === undefined ? undefined : readId(locationRaw);
+  const nestedRaw = readSingle('nested');
+  const nested =
+    nestedRaw === undefined
+      ? undefined
+      : nestedRaw === 'true'
+        ? true
+        : nestedRaw === 'false'
+          ? false
+          : (() => {
+              throw new ApiError(400, 'invalid_request', `invalid nested value '${nestedRaw}'`);
+            })();
+  const tags = params.getAll('tag').map(readId);
+  const fields = params.getAll('field');
+  const archivedRaw = readSingle('archived');
+  if (
+    archivedRaw !== undefined &&
+    archivedRaw !== 'exclude' &&
+    archivedRaw !== 'include' &&
+    archivedRaw !== 'only'
+  ) {
+    throw new ApiError(400, 'invalid_request', `invalid archived value '${archivedRaw}'`);
+  }
+  return {
+    q,
+    location,
+    nested,
+    tags,
+    fields,
+    archived: (archivedRaw ?? 'exclude') as ListItemsArchived,
+  };
 }
 
 function readItemQuery(params: URLSearchParams, includeQuery: boolean) {
