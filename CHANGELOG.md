@@ -2,7 +2,9 @@
 
 What changes for those who use PrinceInventory. Versions before 0.3.0 are on the [releases page](https://github.com/princelundgren/prince-inventory/releases).
 
-## Unreleased
+## v0.3.1
+
+The database and the backup format are the same as in 0.3.0.
 
 - The app is called PrinceInventory, in one word. The commands and the names of the downloads stay as they are.
 - The app has a logo, which is also its icon in the browser and on a phone's home screen.
