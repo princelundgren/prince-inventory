@@ -1,6 +1,7 @@
 import type {
   ApiKey,
   Attachment,
+  Comment,
   FieldDefinition,
   Item,
   Location,
@@ -18,6 +19,7 @@ export interface DemoSeed {
   itemTags: Record<number, number[]>;
   attachments: Attachment[];
   attachmentUrls: Record<number, string>;
+  comments: Comment[];
   apiKeys: ApiKey[];
 }
 
@@ -652,6 +654,25 @@ export function createDemoSeed(): DemoSeed {
     3: workbenchPhotoUrl,
   };
 
+  const comments: Comment[] = [
+    {
+      id: 1,
+      entity_type: 'item',
+      entity_id: 20,
+      body: 'Charged both 4.0 Ah battery packs and checked chuck runout. Replacement brushes listed at https://example.com/parts/drill-brushes.',
+      created_at: '2026-01-12T18:30:00Z',
+      updated_at: '2026-01-12T18:30:00Z',
+    },
+    {
+      id: 2,
+      entity_type: 'location',
+      entity_id: 2,
+      body: 'Mounted magnetic bit strip above the charging station.',
+      created_at: '2025-02-05T16:15:00Z',
+      updated_at: '2025-02-05T16:15:00Z',
+    },
+  ];
+
   const apiKeys: ApiKey[] = [
     {
       id: 1,
@@ -675,6 +696,7 @@ export function createDemoSeed(): DemoSeed {
     itemTags,
     attachments,
     attachmentUrls,
+    comments,
     apiKeys,
   };
 }

@@ -2,8 +2,10 @@ import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList'
 import { Token } from '@astryxdesign/core/Token';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router';
-import type { Attachment, FieldDefinition, Item, Tag } from '../api/generated/model';
+import type { Attachment, Comment, FieldDefinition, Item, Tag } from '../api/generated/model';
 import { hasCode } from '../api/request';
+import { CommentList } from '../comments/CommentList';
+import { commentsQuery } from '../comments/comments-query';
 import { shownFields } from '../fields/field-values';
 import { FieldValue } from '../fields/FieldValue';
 import { itemFieldsQuery } from '../fields/fields-query';
@@ -31,21 +33,31 @@ function StoredItem({ id }: { id: number }) {
   const tags = useQuery(itemTagsQuery(id));
   const fields = useQuery(itemFieldsQuery);
   const files = useQuery(filesQuery('item', id));
+  const comments = useQuery(commentsQuery('item', id));
 
-  if ([item, tags, files].some(({ error }) => hasCode(error, 'not_found'))) {
+  if ([item, tags, files, comments].some(({ error }) => hasCode(error, 'not_found'))) {
     return <ItemNotFound />;
   }
   if (
     item.data !== undefined &&
     tags.data !== undefined &&
     fields.data !== undefined &&
-    files.data !== undefined
+    files.data !== undefined &&
+    comments.data !== undefined
   ) {
     return (
-      <ItemDetails item={item.data} tags={tags.data} fields={fields.data} files={files.data} />
+      <ItemDetails
+        item={item.data}
+        tags={tags.data}
+        fields={fields.data}
+        files={files.data}
+        comments={comments.data}
+      />
     );
   }
-  return <NotLoaded title="Could not get the item" queries={[item, tags, fields, files]} />;
+  return (
+    <NotLoaded title="Could not get the item" queries={[item, tags, fields, files, comments]} />
+  );
 }
 
 interface ItemDetailsProps {
@@ -53,9 +65,10 @@ interface ItemDetailsProps {
   tags: Tag[];
   fields: FieldDefinition[];
   files: Attachment[];
+  comments: Comment[];
 }
 
-function ItemDetails({ item, tags, fields, files }: ItemDetailsProps) {
+function ItemDetails({ item, tags, fields, files, comments }: ItemDetailsProps) {
   return (
     <RecordPage title={item.name} badge={item.archived && <Token label="Archived" />}>
       <ItemActions item={item} />
@@ -82,6 +95,7 @@ function ItemDetails({ item, tags, fields, files }: ItemDetailsProps) {
         ))}
       </MetadataList>
       <FileList entityType="item" id={item.id} files={files} />
+      <CommentList entityType="item" id={item.id} comments={comments} />
     </RecordPage>
   );
 }

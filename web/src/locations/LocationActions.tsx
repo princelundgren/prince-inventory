@@ -33,7 +33,7 @@ function DeleteButton({ location }: { location: Location }) {
         isOpen={isAsking}
         onOpenChange={cancel}
         title={`Delete ${location.name}?`}
-        description="Its files are deleted too. This cannot be undone."
+        description="Its files and comments are deleted too. This cannot be undone."
         actionLabel="Delete"
         isActionLoading={isDeleting}
         onAction={() => confirm()}
