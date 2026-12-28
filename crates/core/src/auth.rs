@@ -1,6 +1,7 @@
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 /// What an API key may do. Each scope includes the ones before it.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -105,6 +106,8 @@ pub enum SignInState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionState {
     pub state: SignInState,
+    /// Whether one can sign in with a passkey at the `Host` asked.
+    pub passkeys: bool,
 }
 
 /// What a change to how to sign in takes: the admin password again and, while codes are on, a
@@ -169,6 +172,8 @@ impl fmt::Debug for FirstCode {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CodesTurnedOn {
     pub recovery_codes: Vec<String>,
+    /// The names of the passkeys that still work.
+    pub passkeys: Vec<String>,
     /// The names of the API keys that still work.
     pub api_keys: Vec<String>,
 }
@@ -177,7 +182,126 @@ impl fmt::Debug for CodesTurnedOn {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("CodesTurnedOn")
             .field("recovery_codes", &"[REDACTED]")
+            .field("passkeys", &self.passkeys)
             .field("api_keys", &self.api_keys)
+            .finish()
+    }
+}
+
+/// Identifies a passkey; never reused.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct PasskeyId(pub i64);
+
+/// What is known about a passkey. The timestamps are UTC RFC 3339.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Passkey {
+    pub id: PasskeyId,
+    pub name: String,
+    /// The host name the passkey was made at, the only one it works at.
+    pub host: String,
+    pub created_at: String,
+    /// Null until it has signed in.
+    pub last_used_at: Option<String>,
+}
+
+/// What adding a passkey starts with: its name, the admin password again and, while codes are
+/// on, a code from the authenticator app or a recovery code. Read from JSON, an unknown member is
+/// refused.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PasskeyRequest {
+    pub name: String,
+    pub password: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+}
+
+impl fmt::Debug for PasskeyRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PasskeyRequest")
+            .field("name", &self.name)
+            .field("password", &"[REDACTED]")
+            .field("code", &"[REDACTED]")
+            .finish()
+    }
+}
+
+/// The options the browser makes a new passkey from.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PasskeyOptions {
+    /// For `PublicKeyCredential.parseCreationOptionsFromJSON`.
+    #[cfg_attr(feature = "openapi", schema(value_type = Object))]
+    pub options: Map<String, Value>,
+}
+
+impl fmt::Debug for PasskeyOptions {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PasskeyOptions")
+            .field("options", &"[REDACTED]")
+            .finish()
+    }
+}
+
+/// The new passkey the browser made. Read from JSON, an unknown member is refused.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewPasskey {
+    /// The `toJSON()` of the credential.
+    #[cfg_attr(feature = "openapi", schema(value_type = Object))]
+    pub credential: Map<String, Value>,
+}
+
+impl fmt::Debug for NewPasskey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NewPasskey")
+            .field("credential", &"[REDACTED]")
+            .finish()
+    }
+}
+
+/// The challenge the browser signs with a passkey, and its options.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PasskeySignInOptions {
+    /// Names this challenge in the answer, for one use within 5 minutes.
+    pub id: String,
+    /// For `PublicKeyCredential.parseRequestOptionsFromJSON`.
+    #[cfg_attr(feature = "openapi", schema(value_type = Object))]
+    pub options: Map<String, Value>,
+}
+
+impl fmt::Debug for PasskeySignInOptions {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PasskeySignInOptions")
+            .field("id", &"[REDACTED]")
+            .field("options", &"[REDACTED]")
+            .finish()
+    }
+}
+
+/// What signing in with a passkey takes. Read from JSON, an unknown member is refused.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PasskeySignIn {
+    /// The `id` of the challenge.
+    pub id: String,
+    /// The `toJSON()` of the credential.
+    #[cfg_attr(feature = "openapi", schema(value_type = Object))]
+    pub credential: Map<String, Value>,
+}
+
+impl fmt::Debug for PasskeySignIn {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PasskeySignIn")
+            .field("id", &"[REDACTED]")
+            .field("credential", &"[REDACTED]")
             .finish()
     }
 }
@@ -321,10 +445,50 @@ mod tests {
             },
             CodesTurnedOn {
                 recovery_codes: vec![secret.clone()],
+                passkeys: Vec::new(),
                 api_keys: Vec::new(),
             },
             RecoveryCodes {
                 recovery_codes: vec![secret.clone()],
+            },
+        );
+
+        assert!(!printed.contains(&secret), "{printed}");
+    }
+
+    #[test]
+    fn debug_output_omits_the_secrets_of_passkeys() {
+        let secret = "hunter2".to_owned();
+        let map = Map::from_iter([("k".to_owned(), Value::from(secret.clone()))]);
+        let printed = format!(
+            "{:?}{:?}{:?}",
+            PasskeyRequest {
+                name: "phone".to_owned(),
+                password: secret.clone(),
+                code: Some(secret.clone()),
+            },
+            PasskeyOptions {
+                options: map.clone(),
+            },
+            NewPasskey { credential: map },
+        );
+
+        assert!(!printed.contains(&secret), "{printed}");
+    }
+
+    #[test]
+    fn debug_output_omits_the_secrets_of_passkey_sign_in() {
+        let secret = "hunter2".to_owned();
+        let map = Map::from_iter([("k".to_owned(), Value::from(secret.clone()))]);
+        let printed = format!(
+            "{:?}{:?}",
+            PasskeySignInOptions {
+                id: secret.clone(),
+                options: map.clone(),
+            },
+            PasskeySignIn {
+                id: secret.clone(),
+                credential: map,
             },
         );
 

@@ -16,9 +16,12 @@ mod item_filter;
 mod items;
 mod locations;
 mod mcp;
+mod passkeys;
 mod problem;
 mod search;
 mod tags;
+
+use std::sync::Arc;
 
 use axum::extract::DefaultBodyLimit;
 use axum::http::{HeaderName, HeaderValue, StatusCode, header};
@@ -32,9 +35,9 @@ use utoipa::openapi::OpenApi as Document;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use crate::ServerOptions;
 use crate::service::Service;
 use crate::sign_in::SignIn;
+use crate::{PublicUrl, ServerOptions};
 use gate::{Access, SecuritySchemes, at};
 
 pub(crate) use drain::unread_bodies;
@@ -69,6 +72,8 @@ fn documented_routes() -> OpenApiRouter<Service> {
     let sign_in = OpenApiRouter::new()
         .routes(routes!(auth::set_up))
         .routes(routes!(auth::log_in))
+        .routes(routes!(passkeys::start_sign_in))
+        .routes(routes!(passkeys::finish_sign_in))
         .route_layer(DefaultBodyLimit::max(MAX_SIGN_IN_BODY_BYTES));
     let public = OpenApiRouter::new()
         .routes(routes!(health::health))
@@ -122,10 +127,13 @@ fn documented_routes() -> OpenApiRouter<Service> {
         .routes(routes!(codes::start_codes))
         .routes(routes!(codes::replace_recovery_codes))
         .routes(routes!(codes::turn_codes_off))
+        .routes(routes!(passkeys::list_passkeys, passkeys::add_passkey))
+        .routes(routes!(passkeys::start_passkey))
         .route_layer(DefaultBodyLimit::max(MAX_SIGN_IN_BODY_BYTES));
     let admin = OpenApiRouter::new()
         .routes(routes!(auth::log_out))
         .routes(routes!(api_keys::revoke_api_key))
+        .routes(routes!(passkeys::remove_passkey))
         .merge(changes);
     let v1 = public
         .merge(at(Access::Read, read))
@@ -144,7 +152,11 @@ fn unknown_paths() -> OpenApiRouter<Service> {
         .route("/api/{*rest}", unknown)
 }
 
-pub(crate) fn router(service: Service, options: ServerOptions) -> Router {
+pub(crate) fn router(
+    service: Service,
+    options: ServerOptions,
+    public_urls: Arc<[PublicUrl]>,
+) -> Router {
     // MCP is no operation of the OpenAPI document, so its route is added only here.
     let routes = documented_routes()
         .merge(at(Access::AnyKey, mcp::route(service.clone())))
@@ -163,7 +175,11 @@ pub(crate) fn router(service: Service, options: ServerOptions) -> Router {
         )))
         .layer(Extension(export::Transfers::new()))
         .layer(Extension(import::MaxImportBytes(options.max_import_bytes)))
-        .layer(Extension(SignIn::new(service.clone(), options.setup_token)))
+        .layer(Extension(SignIn::new(
+            service.clone(),
+            options.setup_token,
+            public_urls,
+        )))
         .layer(Extension(service.clone()))
         .with_state(service)
 }

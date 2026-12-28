@@ -6,27 +6,36 @@ import { Heading, Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import type { CodesState } from '../api/generated/model';
+import type { CodesState, Passkey } from '../api/generated/model';
+import { AddPasskeyButton } from '../sign-in/AddPasskeyButton';
 import { CodesDialog, type CodesChange } from '../sign-in/CodesDialog';
 import { codesQuery } from '../sign-in/codes-query';
+import { PasskeyList } from '../sign-in/PasskeyList';
+import { passkeyObstacle } from '../sign-in/passkeys';
+import { passkeysQuery } from '../sign-in/passkeys-query';
 import { NotLoaded } from './missing-data';
 import { RecordPage } from './RecordPage';
 import { SettingsTabs } from './SettingsTabs';
 
 export function SignInSettingsPage() {
   const codes = useQuery(codesQuery);
+  const passkeys = useQuery(passkeysQuery);
   const announce = useAnnounce();
   const [change, setChange] = useState<CodesChange | null>(null);
 
-  if (codes.data === undefined) {
-    return <NotLoaded title="Could not get the sign-in settings" queries={[codes]} />;
+  if (codes.data === undefined || passkeys.data === undefined) {
+    return <NotLoaded title="Could not get the sign-in settings" queries={[codes, passkeys]} />;
   }
   return (
     <RecordPage title="Sign-in">
       <SettingsTabs page="sign-in" />
       <VStack as="section" gap={3} aria-label="Codes">
         <Heading level={2}>Codes</Heading>
-        <Codes state={codes.data} onChange={setChange} />
+        <Codes state={codes.data} hasPasskeys={passkeys.data.length > 0} onChange={setChange} />
+      </VStack>
+      <VStack as="section" gap={3} aria-label="Passkeys">
+        <Heading level={2}>Passkeys</Heading>
+        <Passkeys passkeys={passkeys.data} />
       </VStack>
       <CodesDialog
         change={change}
@@ -39,17 +48,26 @@ export function SignInSettingsPage() {
 
 interface CodesProps {
   state: CodesState;
+  hasPasskeys: boolean;
   onChange: (change: CodesChange) => void;
 }
 
-function Codes({ state: { on, recovery_codes_left: left }, onChange }: CodesProps) {
+function Codes({
+  state: { on, recovery_codes_left: left },
+  hasPasskeys,
+  onChange,
+}: CodesProps) {
   if (!on) {
     return (
       <>
         <Banner
           status="warning"
           title="Codes are off"
-          description="The password alone signs in. Turn codes on to also ask for one from an authenticator app."
+          description={
+            hasPasskeys
+              ? 'The password alone still signs in, although you have a passkey. Turn codes on to also ask for one from an authenticator app.'
+              : 'The password alone signs in. Turn codes on to also ask for one from an authenticator app.'
+          }
         />
         <HStack>
           <Button label="Turn codes on" variant="primary" onClick={() => onChange('on')} />
@@ -59,7 +77,11 @@ function Codes({ state: { on, recovery_codes_left: left }, onChange }: CodesProp
   }
   return (
     <>
-      <Text>Codes are on. Signing in asks for the password and a code.</Text>
+      <Text>
+        {hasPasskeys
+          ? 'Codes are on. Signing in asks for the password and a code, unless you use a passkey.'
+          : 'Codes are on. Signing in asks for the password and a code.'}
+      </Text>
       <Text color="secondary">
         {left === 0
           ? 'No recovery codes are left. Make new ones, in case you lose the app.'
@@ -69,6 +91,29 @@ function Codes({ state: { on, recovery_codes_left: left }, onChange }: CodesProp
         <Button label="New recovery codes" onClick={() => onChange('recovery')} />
         <Button label="Turn codes off" variant="ghost" onClick={() => onChange('off')} />
       </HStack>
+    </>
+  );
+}
+
+function Passkeys({ passkeys }: { passkeys: Passkey[] }) {
+  const obstacle = passkeyObstacle(window);
+  return (
+    <>
+      <Text color="secondary">
+        A passkey signs in with your fingerprint, face or PIN, without the password or a code.
+      </Text>
+      {obstacle === undefined ? (
+        <HStack>
+          <AddPasskeyButton />
+        </HStack>
+      ) : (
+        <Banner status="info" title="No passkey can be added here" description={obstacle} />
+      )}
+      {passkeys.length === 0 ? (
+        <Text color="secondary">No passkeys yet</Text>
+      ) : (
+        <PasskeyList passkeys={passkeys} />
+      )}
     </>
   );
 }

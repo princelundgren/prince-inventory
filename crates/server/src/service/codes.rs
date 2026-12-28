@@ -123,6 +123,9 @@ impl Service {
             .execute(&mut *tx)
             .await?;
         let token = insert_session_until(&mut tx, &expires_at).await?;
+        let passkeys = sqlx::query_scalar("SELECT name FROM passkeys ORDER BY name")
+            .fetch_all(&mut *tx)
+            .await?;
         let api_keys = sqlx::query_scalar("SELECT name FROM api_keys ORDER BY name")
             .fetch_all(&mut *tx)
             .await?;
@@ -130,6 +133,7 @@ impl Service {
         tracing::info!("codes turned on");
         let on = CodesTurnedOn {
             recovery_codes,
+            passkeys,
             api_keys,
         };
         Ok(Ok((on, token)))

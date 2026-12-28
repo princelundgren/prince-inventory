@@ -9,7 +9,7 @@ let stopWatching = () => {};
 /** A signed-in app that holds data, with the session watched as `SessionGate` does. */
 function signedInWithItems(): QueryClient {
   const queryClient = createQueryClient();
-  queryClient.setQueryData(sessionQuery.queryKey, { state: 'signed_in' });
+  queryClient.setQueryData(sessionQuery.queryKey, { state: 'signed_in', passkeys: false });
   queryClient.setQueryData(['items'], ['drill']);
   stopWatching = new QueryObserver(queryClient, sessionQuery).subscribe(() => {});
   return queryClient;
@@ -56,10 +56,10 @@ test('does not take the answer of an earlier session request', async () => {
   const fetch = stubFetch(() => new Promise((resolve) => (answerEarlier = resolve)));
   const queryClient = signedInWithItems();
   const earlier = renewSession(queryClient);
-  fetch.mockImplementation(async () => Response.json({ state: 'signed_in' }));
+  fetch.mockImplementation(async () => Response.json({ state: 'signed_in', passkeys: false }));
 
   await renewSession(queryClient);
-  answerEarlier(Response.json({ state: 'signed_out' }));
+  answerEarlier(Response.json({ state: 'signed_out', passkeys: false }));
   await earlier;
 
   expect(sessionState(queryClient)).toBe('signed_in');
@@ -71,7 +71,7 @@ test.each([
   ['write', 409, 'setup_required', failWrite],
   ['write', 409, 'already_set_up', failWrite],
 ])('asks for the session after a %s refused with %i %s', async (_, status, code, fail) => {
-  stubFetch(async () => Response.json({ state: 'signed_out' }));
+  stubFetch(async () => Response.json({ state: 'signed_out', passkeys: false }));
   const queryClient = signedInWithItems();
 
   await fail(queryClient, new ApiError(status, code, ''));
@@ -81,7 +81,7 @@ test.each([
 });
 
 test('a wrong password does not ask for the session', async () => {
-  const fetch = stubFetch(async () => Response.json({ state: 'signed_out' }));
+  const fetch = stubFetch(async () => Response.json({ state: 'signed_out', passkeys: false }));
   const queryClient = signedInWithItems();
 
   await failWrite(queryClient, new ApiError(401, 'wrong_password', ''));

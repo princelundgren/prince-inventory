@@ -60,6 +60,8 @@ tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
 url = "2.5.9"
 utoipa = "6.0.0"
 utoipa-axum = "0.3.0"
+webauthn-authenticator-rs = { version = "0.6.3", features = ["softpasskey"] }
+webauthn-rs = { version = "0.6.3", default-features = false }
 
 # Unoptimized, one password hash takes longer than the wait after a wrong guess.
 [profile.dev.package.argon2]

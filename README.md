@@ -28,7 +28,7 @@ docker run -d --name prince-inventory --restart unless-stopped \
 docker logs prince-inventory
 ```
 
-The log shows a setup token. Open <http://localhost:8080>, enter it and choose a password. Under **Settings → Sign-in**, you can turn on codes from an authenticator app.
+The log shows a setup token. Open <http://localhost:8080>, enter it and choose a password. Under **Settings → Sign-in**, you can turn on codes from an authenticator app, and add passkeys at `localhost` or an `https` public URL.
 
 This server answers only on the computer it runs on. To use it from a phone or another computer, see [Reach it from other devices](#reach-it-from-other-devices).
 
@@ -140,7 +140,7 @@ If the internet can reach it, also limit in the proxy how often one address can 
 pinv export --format archive --output "inventory-$(date +%F).tar.gz"
 ```
 
-The archive has the items, locations, tags, custom fields and files, but not the password, the authenticator codes or the API keys. The server can keep running. Run it on a schedule, and keep copies on another machine.
+The archive has the items, locations, tags, custom fields and files, but not the password, the authenticator codes, the passkeys or the API keys. The server can keep running. Run it on a schedule, and keep copies on another machine.
 
 To restore, start a new server, set a password, create a `manage` key and give it to `pinv`. Then run `pinv import archive <file>`. The inventory must be empty.
 
@@ -150,13 +150,13 @@ To copy the files instead, stop the server first, and copy the whole volume.
 
 ## Forgot the password, or lost the authenticator app?
 
-If you lost the app, sign in with a recovery code instead of a code. Then, under **Settings → Sign-in**, turn codes off, which takes another recovery code, and on again with the new app. With fewer than two recovery codes, or without the password:
+If you lost the app, sign in with a passkey, or with a recovery code instead of a code. To replace the app, open **Settings → Sign-in**, turn codes off (which takes another recovery code), and turn them on again with the new app. Without a passkey and with fewer than two recovery codes, or without the password:
 
 ```bash
 docker exec -it prince-inventory prince-inventory reset-password
 ```
 
-This asks for a new password, turns authenticator codes off and signs out every browser. API keys keep working.
+This asks for a new password, turns authenticator codes off, removes every passkey and signs out every browser. API keys keep working.
 
 ## Settings
 
@@ -164,7 +164,7 @@ Set these with `-e` in `docker run`. Without Docker, they work as environment va
 
 | Variable | Default in the container | Sets |
 | --- | --- | --- |
-| `PRINCE_INVENTORY_PUBLIC_URL` | none | The addresses the server answers to, each with `https://` or `http://`, separated by commas. `localhost` and IP addresses always work |
+| `PRINCE_INVENTORY_PUBLIC_URL` | none | The addresses the server answers to, each with `https://` or `http://`, separated by commas. Passkeys work at an `https://` one whose port matches the browser's. `localhost` and IP addresses always work |
 | `PRINCE_INVENTORY_MAX_UPLOAD_BYTES` | `104857600` (100 MiB) | The largest file, in bytes |
 | `PRINCE_INVENTORY_MAX_IMPORT_BYTES` | `10737418240` (10 GiB) | The largest archive to restore, in bytes |
 | `PRINCE_INVENTORY_ADMIN_PASSWORD` | none | The first password, instead of the setup token; ignored once one is set. It stays readable in `docker inspect` |

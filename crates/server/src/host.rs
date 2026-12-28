@@ -11,13 +11,16 @@ use axum::http::{HeaderMap, Uri, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use thiserror::Error;
+use url::Url;
 
 use crate::api::ApiError;
 
-/// A URL the server is reached by, of which the host name counts.
+/// A URL the server is reached by. Its host name is one the server answers to; its scheme, host
+/// and port are where passkeys work, if the scheme is `https`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PublicUrl {
     host: String,
+    origin: Url,
 }
 
 /// Why text is no [`PublicUrl`].
@@ -29,15 +32,29 @@ impl FromStr for PublicUrl {
     type Err = PublicUrlError;
 
     fn from_str(url: &str) -> Result<Self, Self::Err> {
+        let origin = Url::parse(url).map_err(|_| PublicUrlError)?;
         let url: Uri = url.parse().map_err(|_| PublicUrlError)?;
         let is_web = matches!(url.scheme_str(), Some("http" | "https"));
         match url.host() {
             Some(host) if is_web && !host.is_empty() => Ok(Self {
                 host: host.to_owned(),
+                origin,
             }),
             _ => Err(PublicUrlError),
         }
     }
+}
+
+/// The host whose passkeys work at `origin`: `localhost` at any port, or the host of an `https`
+/// public URL with that very origin.
+pub(crate) fn passkey_host(public_urls: &[PublicUrl], origin: &Url) -> Option<String> {
+    let host = origin.domain()?;
+    let is_local = host == "localhost" && matches!(origin.scheme(), "http" | "https");
+    let is_public = origin.scheme() == "https"
+        && public_urls
+            .iter()
+            .any(|public| public.origin.origin() == origin.origin());
+    (is_local || is_public).then(|| host.to_owned())
 }
 
 /// Answers 403 to a request whose `Host` is not `localhost`, an IP address or a public host.

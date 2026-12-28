@@ -41,6 +41,11 @@ test('a locked code asks for a recovery code, and only signing in offers the res
   expect(codeProblem(refused('codes_locked'), 'change')).toContain('sign out');
 });
 
+test('a locked code points to a passkey where the sign-in page offers one', () => {
+  expect(codeProblem(refused('codes_locked'), 'sign-in', true)).toContain('Use a passkey');
+  expect(codeProblem(refused('codes_locked'), 'sign-in')).not.toContain('passkey');
+});
+
 test('asking for the code at sign-in is not a problem with it', () => {
   expect(codeProblem(refused('code_required'), 'sign-in')).toBeUndefined();
 });

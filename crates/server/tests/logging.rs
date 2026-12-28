@@ -3,6 +3,8 @@
 #[path = "common/codes.rs"]
 mod codes;
 mod common;
+#[path = "common/passkeys.rs"]
+mod passkeys;
 
 use std::io::{BufRead, BufReader};
 use std::path::Path;
@@ -317,6 +319,97 @@ async fn a_created_and_a_revoked_api_key_are_logged_on_one_line_each() {
     assert!(!log.contains(created["token"].as_str().unwrap()), "{log}");
     let (_, session) = cookie.split_once('=').unwrap();
     assert!(!log.contains(session), "{log}");
+}
+
+#[tokio::test]
+async fn a_passkey_is_logged_when_added_used_and_removed_on_one_line_each() {
+    let (service, dir) = service().await;
+    service.set_first_password(PASSWORD).await.unwrap();
+    let cookie = passkeys::session(&service).await;
+    let server = Server::start(dir.path());
+    let site = passkeys::Site::local(&server.base);
+    let mut device = passkeys::Device::new();
+    let name = "tablet\nforged line";
+
+    let added = passkeys::add_passkey(&server.base, &site, &cookie, &mut device, name).await;
+    let signed_in = passkeys::sign_in(&server.base, &site, &mut device).await;
+    assert_eq!(signed_in.status(), StatusCode::NO_CONTENT);
+    let cookie = signed_in.headers()[header::SET_COOKIE].to_str().unwrap();
+    let cookie = cookie.split(';').next().unwrap().to_owned();
+    let url = format!("{}/auth/passkeys/{}", server.base, added["id"]);
+    let request = Client::new().delete(url).header(header::COOKIE, &cookie);
+    let removed = request.send().await.unwrap();
+    assert_eq!(removed.status(), StatusCode::NO_CONTENT);
+
+    let log = server.stop();
+    for event in [
+        "passkey added",
+        "passkey removed",
+        "signed in with a passkey",
+    ] {
+        let line = log.iter().find(|line| line.contains(event));
+        let line = line.unwrap_or_else(|| panic!("{event}: {log:#?}"));
+        assert!(line.contains(r#"name="tablet\nforged line""#), "{line}");
+    }
+}
+
+#[tokio::test]
+async fn a_refused_passkey_is_not_logged() {
+    let (service, dir) = service().await;
+    service.set_first_password(PASSWORD).await.unwrap();
+    let cookie = passkeys::session(&service).await;
+    let server = Server::start(dir.path());
+    let site = passkeys::Site::local(&server.base);
+    let base = &server.base;
+    let started = passkeys::start_adding(base, &site, &cookie, "phone", None).await;
+    let options = passkeys::options(started).await;
+    let mut forged = passkeys::Device::new().make(&site, &options);
+    // An attestation whose authenticator data is one byte, which `webauthn-rs` logs as an error.
+    forged["response"]["attestationObject"] = "o2NmbXRkbm9uZWdhdHRTdG10oGhhdXRoRGF0YUEA".into();
+
+    let refused = passkeys::finish_adding(base, &site, &cookie, &forged).await;
+    assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+
+    assert_eq!(server.stop(), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_passkey_whose_counter_did_not_rise_is_logged() {
+    let (service, dir) = service().await;
+    service.set_first_password(PASSWORD).await.unwrap();
+    let cookie = passkeys::session(&service).await;
+    let server = Server::start(dir.path());
+    let site = passkeys::Site::local(&server.base);
+    let mut device = passkeys::Device::new();
+
+    passkeys::add_passkey(&server.base, &site, &cookie, &mut device, "phone").await;
+    let first = passkeys::sign_in(&server.base, &site, &mut device).await;
+    assert_eq!(first.status(), StatusCode::NO_CONTENT);
+
+    // Raise the stored counter past what the device sends next so a fresh challenge sees a drop.
+    let url = format!("sqlite://{}", dir.path().join("inventory.db").display());
+    let pool = db::connect_sqlite(&url).await.unwrap();
+    let updated = sqlx::query(
+        "UPDATE passkeys SET counter = 10, \
+         credential = replace(credential, '\"counter\":1', '\"counter\":10')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(updated.rows_affected(), 1);
+    let stored: String = sqlx::query_scalar("SELECT credential FROM passkeys")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(stored.contains("\"counter\":10"), "{stored}");
+    pool.close().await;
+
+    let refused = passkeys::sign_in(&server.base, &site, &mut device).await;
+    assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+
+    let log = server.stop();
+    let warning = "passkey refused: its counter did not rise, so it may be copied";
+    assert!(log.iter().any(|line| line.contains(warning)), "{log:#?}");
 }
 
 #[tokio::test]

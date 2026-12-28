@@ -12,6 +12,7 @@ mod homebox;
 mod item_filter;
 mod items;
 mod locations;
+mod passkeys;
 mod restore;
 mod search;
 mod sessions;
@@ -43,6 +44,7 @@ pub enum Entity {
     Tag,
     Attachment,
     ApiKey,
+    Passkey,
 }
 
 impl fmt::Display for Entity {
@@ -53,6 +55,7 @@ impl fmt::Display for Entity {
             Self::Tag => "tag",
             Self::Attachment => "attachment",
             Self::ApiKey => "API key",
+            Self::Passkey => "passkey",
         })
     }
 }
@@ -181,6 +184,7 @@ async fn require(conn: &mut SqliteConnection, entity: Entity, id: i64) -> Servic
         Entity::Tag => "SELECT 1 FROM tags WHERE id = ?",
         Entity::Attachment => "SELECT 1 FROM attachments WHERE id = ?",
         Entity::ApiKey => "SELECT 1 FROM api_keys WHERE id = ?",
+        Entity::Passkey => "SELECT 1 FROM passkeys WHERE id = ?",
     };
     match sqlx::query(sql).bind(id).fetch_optional(conn).await? {
         Some(_) => Ok(()),

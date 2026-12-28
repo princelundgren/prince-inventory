@@ -60,8 +60,8 @@ impl Service {
     }
 }
 
-/// Replaces the admin password, turns codes off and ends every session. Returns the names of the
-/// API keys, which stay valid.
+/// Replaces the admin password, turns codes off, removes every passkey and ends every session.
+/// Returns the names of the API keys, which stay valid.
 pub async fn reset_password(pool: &SqlitePool, password: &str) -> ServiceResult<Vec<String>> {
     let hash = hash(password).await?;
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
@@ -76,6 +76,7 @@ pub async fn reset_password(pool: &SqlitePool, password: &str) -> ServiceResult<
         "DELETE FROM sessions",
         "DELETE FROM codes",
         "DELETE FROM recovery_codes",
+        "DELETE FROM passkeys",
     ] {
         sqlx::query(sql).execute(&mut *tx).await?;
     }

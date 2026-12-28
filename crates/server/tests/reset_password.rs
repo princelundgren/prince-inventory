@@ -393,3 +393,27 @@ async fn a_reset_turns_codes_off() {
     let left: i64 = sqlx::query_scalar(left).fetch_one(&pool).await.unwrap();
     assert_eq!(left, 0);
 }
+
+#[tokio::test]
+async fn a_reset_removes_every_passkey() {
+    let (service, dir) = service().await;
+    service.set_first_password(OLD).await.unwrap();
+    let pool = pool(dir.path()).await;
+    sqlx::query(
+        "INSERT INTO passkeys (name, host, credential_id, credential) \
+         VALUES ('intruder', 'localhost', x'01', '{}')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let output = reset(dir.path(), &format!("{NEW}\n"));
+
+    let said = String::from_utf8(output.stdout).unwrap();
+    assert!(said.contains("passkeys are removed"), "{said}");
+    let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM passkeys")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+}

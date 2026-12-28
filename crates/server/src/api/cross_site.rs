@@ -19,11 +19,17 @@ pub(super) async fn refuse(request: Request, next: Next) -> Response {
 /// Whether a browser says the request comes from another origin. A client that is not a browser
 /// sends neither header.
 fn is_cross_site(headers: &HeaderMap) -> bool {
-    if let Some(site) = headers.get("sec-fetch-site") {
-        return site != "same-origin" && site != "none";
+    let mut origins = headers.get_all(header::ORIGIN).iter();
+    let origin = origins.next();
+    if origins.next().is_some() {
+        return true;
+    }
+    let mut sites = headers.get_all("sec-fetch-site").iter();
+    if let Some(site) = sites.next() {
+        return sites.next().is_some() || (site != "same-origin" && site != "none");
     }
     // Browsers leave `Sec-Fetch-Site` out over plain HTTP to anything but the local machine.
-    let Some(origin) = headers.get(header::ORIGIN) else {
+    let Some(origin) = origin else {
         return false;
     };
     let origin_host = origin

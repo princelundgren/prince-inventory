@@ -24,11 +24,13 @@ enum Level {
 
 use Level::{Admin, Manage, Public, Read, Write};
 
-const OPERATIONS: [(&str, &str, Level); 51] = [
+const OPERATIONS: [(&str, &str, Level); 57] = [
     ("get", "/api/v1/health", Public),
     ("get", "/api/v1/auth/session", Public),
     ("post", "/api/v1/auth/setup", Public),
     ("post", "/api/v1/auth/login", Public),
+    ("post", "/api/v1/auth/login/passkey/start", Public),
+    ("post", "/api/v1/auth/login/passkey", Public),
     ("post", "/api/v1/auth/logout", Admin),
     ("get", "/api/v1/api-keys", Admin),
     ("post", "/api/v1/api-keys", Admin),
@@ -38,6 +40,10 @@ const OPERATIONS: [(&str, &str, Level); 51] = [
     ("post", "/api/v1/auth/codes/start", Admin),
     ("post", "/api/v1/auth/codes/recovery", Admin),
     ("post", "/api/v1/auth/codes/off", Admin),
+    ("get", "/api/v1/auth/passkeys", Admin),
+    ("post", "/api/v1/auth/passkeys", Admin),
+    ("post", "/api/v1/auth/passkeys/start", Admin),
+    ("delete", "/api/v1/auth/passkeys/{id}", Admin),
     ("get", "/api/v1/items", Read),
     ("post", "/api/v1/items", Write),
     ("get", "/api/v1/items/{id}", Read),
@@ -125,7 +131,7 @@ async fn unauthenticated(response: Response) {
 }
 
 #[tokio::test]
-async fn every_operation_but_four_needs_a_caller() {
+async fn every_operation_but_six_needs_a_caller() {
     let (base, _service, _dir) = serve().await;
     let http = Client::new();
     let mut open = Vec::new();
@@ -146,6 +152,8 @@ async fn every_operation_but_four_needs_a_caller() {
             "get /api/v1/auth/session",
             "get /api/v1/health",
             "post /api/v1/auth/login",
+            "post /api/v1/auth/login/passkey",
+            "post /api/v1/auth/login/passkey/start",
             "post /api/v1/auth/setup",
         ]
     );
