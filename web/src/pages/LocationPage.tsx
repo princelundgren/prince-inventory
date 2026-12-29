@@ -8,6 +8,7 @@ import { FieldValue } from '../fields/FieldValue';
 import { locationFieldsQuery } from '../fields/fields-query';
 import { FileList } from '../files/FileList';
 import { filesQuery } from '../files/files-query';
+import { HeroPhoto } from '../files/HeroPhoto';
 import { readWholeNumber } from '../items/item-filter';
 import { LocationActions } from '../locations/LocationActions';
 import { locationQuery } from '../locations/locations-query';
@@ -48,6 +49,13 @@ function LocationDetails({ location, fields, files }: LocationDetailsProps) {
   return (
     <RecordPage title={location.name}>
       <LocationActions location={location} />
+      {location.primary_image_id !== null && (
+        <HeroPhoto
+          primaryImageId={location.primary_image_id}
+          name={location.name}
+          files={files}
+        />
+      )}
       {location.description !== '' && <Description text={location.description} />}
       {(location.parent_id !== null || shown.length > 0) && (
         <MetadataList>

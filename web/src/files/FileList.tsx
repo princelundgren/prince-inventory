@@ -18,6 +18,7 @@ import { PhotoIcon } from '../icons';
 import { fileKind, sizeText } from './file-kind';
 import { contentAddress, thumbnailAddress } from './files-query';
 import { FileUpload } from './FileUpload';
+import { lightboxImages } from './lightbox-media';
 import { useImageFallback } from './use-image-fallback';
 
 interface FileListProps {
@@ -33,7 +34,7 @@ interface FileListProps {
  */
 export function FileList({ entityType, id, files }: FileListProps) {
   const [shownId, setShownId] = useState<number>();
-  const images = files.filter(({ mime_type }) => fileKind(mime_type) === 'image');
+  const images = lightboxImages(files);
   const shown = images.findIndex(({ id }) => id === shownId);
 
   return (
@@ -71,11 +72,7 @@ export function FileList({ entityType, id, files }: FileListProps) {
       <Lightbox
         isOpen={shown !== -1}
         onOpenChange={() => setShownId(undefined)}
-        media={images.map(({ id, filename }) => ({
-          src: contentAddress(id),
-          alt: filename,
-          caption: filename,
-        }))}
+        media={images}
         index={Math.max(shown, 0)}
         onIndexChange={(index) => setShownId(images[index]?.id)}
         hasZoom

@@ -1,0 +1,56 @@
+import { afterEach, expect, test, vi } from 'vitest';
+import type { Attachment } from '../api/generated/model';
+import { registerAttachmentUrlResolver } from './files-query';
+import { heroLightboxState } from './lightbox-media';
+
+function attachment(overrides: Partial<Attachment> & Pick<Attachment, 'id' | 'filename' | 'mime_type'>): Attachment {
+  return {
+    entity_type: 'item',
+    entity_id: 1,
+    sha256: '0'.repeat(64),
+    size_bytes: 1024,
+    created_at: '2026-01-01T00:00:00Z',
+    ...overrides,
+  };
+}
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  registerAttachmentUrlResolver(null);
+});
+
+test('builds full-resolution Lightbox slides for inline images and selects the primary image', () => {
+  const files: Attachment[] = [
+    attachment({ id: 1, filename: 'manual.pdf', mime_type: 'application/pdf' }),
+    attachment({ id: 2, filename: 'front.png', mime_type: 'image/png' }),
+    attachment({ id: 3, filename: 'side.webp', mime_type: 'image/webp' }),
+    attachment({ id: 4, filename: 'notes.txt', mime_type: 'text/plain' }),
+  ];
+
+  expect(heroLightboxState(3, 'Cordless Drill', files)).toEqual({
+    media: [
+      { id: 2, src: '/api/v1/attachments/2/content', alt: 'front.png', caption: 'front.png' },
+      { id: 3, src: '/api/v1/attachments/3/content', alt: 'side.webp', caption: 'side.webp' },
+    ],
+    initialIndex: 1,
+  });
+});
+
+test('falls back to the primary image ID when files do not include it', () => {
+  expect(heroLightboxState(9, 'Workbench', [])).toEqual({
+    media: [
+      { id: 9, src: '/api/v1/attachments/9/content', alt: 'Workbench', caption: 'Workbench' },
+    ],
+    initialIndex: 0,
+  });
+});
+
+test('uses in-memory attachment URLs in demo mode', () => {
+  vi.stubEnv('VITE_DEMO', '1');
+  registerAttachmentUrlResolver((id) => `blob:demo-${id}`);
+
+  const state = heroLightboxState(5, 'Cordless Drill', [
+    attachment({ id: 5, filename: 'drill.png', mime_type: 'image/png' }),
+  ]);
+  expect(state.media[0]?.src).toBe('blob:demo-5');
+});
