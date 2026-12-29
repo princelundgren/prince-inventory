@@ -22,7 +22,7 @@ The database and the backup format change (archive version 2): an older server d
 - The item list has one search bar for words, tags and fields, which suggests values as you type. Buttons below it filter by tag, field and archived items, and show how many items have each value (the five most used first, then A–Z). The API has `tag_mode=any` and `GET /api/v1/tags/counts` for this.
 - Text custom fields in item and location forms suggest previously used values via a typeahead (most used first, with multi-line fallback), backed by `GET /api/v1/fields/{entity_type}/{key}/values`.
 - Item tags can be set atomically when creating or editing an item via `tag_ids` on `POST /api/v1/items` and `PATCH /api/v1/items/{id}`, in `pinv item add --tag` as a single request, and directly in the web app's item form.
-- A static browser demo (`VITE_DEMO=1`, `pnpm --dir web dev:demo`) runs the web app with sample household data in memory without a server, with a **Reset demo** button and automatic GitHub Pages deployment.
+- A static browser demo (`VITE_DEMO=1`, `pnpm --dir web dev:demo`) runs the web app with a 300-item sample household dataset (280 active and 20 archived items, 32 locations up to 4 levels deep, 21 tags, typed custom fields, 54 comments, and lightweight category illustrations) in memory without a server, with a **Reset demo** button and automatic GitHub Pages deployment.
 - Files and screenshots can be attached by dragging and dropping onto the upload dropzone or pasting from the clipboard (`Ctrl+V` / `Cmd+V`) on item and location pages.
 
 ## v0.4.0
