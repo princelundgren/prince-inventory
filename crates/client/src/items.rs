@@ -101,7 +101,7 @@ impl InventoryClient {
     }
 }
 
-fn filter_query(filter: &ItemFilter) -> Vec<(&'static str, Value)> {
+pub(crate) fn filter_query(filter: &ItemFilter) -> Vec<(&'static str, Value)> {
     let mut query = vec![("archived", json!(filter.archived))];
     if let Some(location) = filter.location {
         query.push(("location", json!(location.id)));

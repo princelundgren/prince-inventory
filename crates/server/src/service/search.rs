@@ -19,14 +19,7 @@ impl Service {
         page: PageRequest,
     ) -> ServiceResult<Page<Item>> {
         // Ranking cost grows with the square of a repeated word's count.
-        let actual = query.chars().count();
-        if actual > MAX_SEARCH_QUERY_LEN {
-            return Err(ValidationError::SearchQueryTooLong {
-                max: MAX_SEARCH_QUERY_LEN,
-                actual,
-            }
-            .into());
-        }
+        check_query_len(query)?;
         // One snapshot for every read, so the total agrees with the rows.
         let mut tx = self.pool.begin().await?;
         let conditions = Conditions::look_up(&mut tx, filter).await?;
@@ -62,8 +55,20 @@ impl Service {
     }
 }
 
+/// Refuses a search query longer than [`MAX_SEARCH_QUERY_LEN`] characters.
+pub(super) fn check_query_len(query: &str) -> Result<(), ValidationError> {
+    let actual = query.chars().count();
+    if actual > MAX_SEARCH_QUERY_LEN {
+        return Err(ValidationError::SearchQueryTooLong {
+            max: MAX_SEARCH_QUERY_LEN,
+            actual,
+        });
+    }
+    Ok(())
+}
+
 /// Quotes every word, so none of the input is read as FTS5 query syntax.
-fn match_expression(query: &str) -> Option<String> {
+pub(super) fn match_expression(query: &str) -> Option<String> {
     let words: Vec<String> = query
         .split(|c: char| c.is_whitespace() || c.is_control())
         .filter(|word| word.chars().any(char::is_alphanumeric))

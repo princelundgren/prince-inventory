@@ -80,6 +80,7 @@ fn openapi_prints_every_route_and_creates_no_files() {
         "put /api/v1/fields/{entity_type}",
         "post /api/v1/fields/presets",
         "get /api/v1/fields/{entity_type}/{key}",
+        "get /api/v1/fields/{entity_type}/{key}/values",
         "post /api/v1/fields/{entity_type}/{key}",
         "put /api/v1/fields/{entity_type}/{key}",
         "delete /api/v1/fields/{entity_type}/{key}",

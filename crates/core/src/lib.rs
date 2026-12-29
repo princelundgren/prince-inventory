@@ -116,6 +116,8 @@ pub enum ValidationError {
     InvalidFieldFilter,
     #[error("nested is only taken together with location")]
     NestedWithoutLocation,
+    #[error("filters apply only to item fields")]
+    LocationFieldFiltersNotAllowed,
     #[error("at most {max} tags and {max} fields can be filtered on", max = MAX_FILTER_VALUES)]
     TooManyFilterValues,
     #[error("only integer and float fields take a unit")]

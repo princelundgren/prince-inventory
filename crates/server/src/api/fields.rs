@@ -1,16 +1,43 @@
 use axum::Json;
 use axum::extract::State;
 use prince_inventory_core::{
-    EntityType, FieldDefinition, FieldDeleteMode, FieldDeletion, FieldDraft, FieldKey, FieldOrder,
-    PresetRequest,
+    ArchivedFilter, EntityType, FieldDefinition, FieldDeleteMode, FieldDeletion, FieldDraft,
+    FieldKey, FieldOrder, FieldValueCount, PresetRequest, ValidationError,
 };
 use serde::Deserialize;
 use utoipa::IntoParams;
 
-use super::extract::{JsonBody, PathParam, QueryParams};
+use super::extract::{FormQuery, JsonBody, PathParam, QueryParams, given};
+use super::item_filter::item_filter;
 use super::problem::{ApiError, Problems};
 use super::{Created, created};
 use crate::service::Service;
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub(super) struct FieldValuesQuery {
+    /// Words an item must all have; the last also matches as a prefix (item fields only)
+    #[serde(default, deserialize_with = "given")]
+    q: Option<String>,
+    /// Whether archived items count (item fields only)
+    #[serde(default, deserialize_with = "given")]
+    #[param(inline)]
+    archived: Option<ArchivedFilter>,
+    /// Only items in this location (item fields only)
+    #[serde(default, deserialize_with = "given")]
+    location: Option<i64>,
+    /// With `location`: whether items in the locations inside it count too (item fields only)
+    #[serde(default, deserialize_with = "given")]
+    nested: Option<bool>,
+    /// Only items with this tag; given more than once, with every one of them (item fields only)
+    #[serde(default)]
+    tag: Vec<i64>,
+    /// Only items whose custom field has this value, or has it among its choices, as `key=value`;
+    /// given more than once, all must match (item fields only)
+    #[serde(default)]
+    field: Vec<String>,
+}
 
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -91,6 +118,56 @@ pub(super) async fn get_field(
     PathParam((entity, key)): PathParam<(EntityType, FieldKey)>,
 ) -> Result<Json<FieldDefinition>, ApiError> {
     Ok(Json(service.get_field(entity, &key).await?))
+}
+
+/// List distinct stored values of a field with their record counts
+#[utoipa::path(
+    get,
+    path = "/fields/{entity_type}/{key}/values",
+    params(
+        ("entity_type" = inline(EntityType), Path, description = "What has the field"),
+        ("key" = String, Path, description = "The field"),
+        FieldValuesQuery
+    ),
+    responses(
+        (status = 200, description = "Distinct stored values, most used first", body = Vec<FieldValueCount>),
+        Problems
+    )
+)]
+pub(super) async fn list_field_values(
+    State(service): State<Service>,
+    PathParam((entity, key)): PathParam<(EntityType, FieldKey)>,
+    FormQuery(query): FormQuery<FieldValuesQuery>,
+) -> Result<Json<Vec<FieldValueCount>>, ApiError> {
+    let has_item_filters = query.q.is_some()
+        || query.archived.is_some()
+        || query.location.is_some()
+        || query.nested.is_some()
+        || !query.tag.is_empty()
+        || !query.field.is_empty();
+    let values = match entity {
+        EntityType::Location => {
+            if has_item_filters {
+                return Err(ValidationError::LocationFieldFiltersNotAllowed.into());
+            }
+            service
+                .list_field_values(EntityType::Location, &key, None, None)
+                .await?
+        }
+        EntityType::Item => {
+            let filter = item_filter(
+                query.archived.unwrap_or_default(),
+                query.location,
+                query.nested,
+                &query.tag,
+                &query.field,
+            )?;
+            service
+                .list_field_values(EntityType::Item, &key, Some(&filter), query.q.as_deref())
+                .await?
+        }
+    };
+    Ok(Json(values))
 }
 
 /// Define a field under a new key

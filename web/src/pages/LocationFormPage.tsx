@@ -7,7 +7,7 @@ import { createLocation, patchLocation } from '../api/generated/client';
 import type { FieldDefinition, Location, LocationNode } from '../api/generated/model';
 import { hasCode } from '../api/request';
 import { fieldTexts } from '../fields/field-form';
-import { FieldControls, useRefusedDates } from '../fields/FieldControls';
+import { FieldControls, usePendingTexts, useRefusedDates } from '../fields/FieldControls';
 import { fieldLabel } from '../fields/field-values';
 import { locationFieldsQuery } from '../fields/fields-query';
 import { readWholeNumber } from '../items/item-filter';
@@ -81,6 +81,7 @@ function LocationFields({ location, opened: firstOpened, fields, tree }: Locatio
   const [opened] = useState(firstOpened);
   const [form, setForm] = useState(opened);
   const { hasRefusedDate, onRefusedDate } = useRefusedDates();
+  const { hasPendingText, onPendingText } = usePendingTexts();
   const [isChecked, setIsChecked] = useState(false);
   const containers = useMemo(() => withoutLocation(tree, location?.id), [tree, location?.id]);
   const queryClient = useQueryClient();
@@ -91,7 +92,7 @@ function LocationFields({ location, opened: firstOpened, fields, tree }: Locatio
   return (
     <FormPage
       title={location === undefined ? 'New location' : `Edit ${location.name}`}
-      hasChanges={hasChanges(changes) || hasRefusedDate}
+      hasChanges={hasChanges(changes) || hasRefusedDate || hasPendingText}
       check={() => {
         setIsChecked(true);
         return fieldProblems.size === 0 && !hasRefusedDate;
@@ -142,6 +143,7 @@ function LocationFields({ location, opened: firstOpened, fields, tree }: Locatio
               setForm((form) => ({ ...form, fields: { ...form.fields, [key]: text } }))
             }
             onRefusedDate={onRefusedDate}
+            onPendingText={onPendingText}
             problemOf={(key) =>
               (isChecked ? fieldProblems.get(key) : undefined) ?? problemOf(`extra.${key}`)
             }

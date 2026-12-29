@@ -1,12 +1,17 @@
+use std::collections::HashMap;
+
 use prince_inventory_core::{
     EntityType, FieldDefinition, FieldDeleteMode, FieldDraft, FieldKey, FieldPreset, FieldType,
-    MAX_FIELDS_PER_ENTITY, ValidationError, check_extra, check_extra_patch, check_extra_size,
+    FieldValueCount, ItemFilter, MAX_FIELDS_PER_ENTITY, ValidationError, check_extra,
+    check_extra_patch, check_extra_size,
 };
 use serde_json::{Map, Value};
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
 use sqlx::types::Json;
 
+use super::item_filter::{Conditions, meets_filter};
+use super::search::{check_query_len, match_expression};
 use super::{Service, ServiceError, ServiceResult};
 
 macro_rules! select_fields {
@@ -19,6 +24,26 @@ macro_rules! select_fields {
     };
 }
 pub(super) use select_fields;
+
+macro_rules! field_values_sql {
+    ($id:literal, $json_expr:literal, $($from_where:expr),+) => {
+        concat!(
+            "SELECT val, COUNT(DISTINCT id) AS count FROM ( \
+                 SELECT ", $id, " AS id, \
+                     CASE held.type \
+                         WHEN 'true' THEN 'true' \
+                         WHEN 'false' THEN 'false' \
+                         WHEN 'integer' THEN ", $json_expr, " \
+                         WHEN 'real' THEN ", $json_expr, " \
+                         ELSE CAST(held.value AS TEXT) \
+                     END AS val ",
+            $($from_where),+,
+            " ) WHERE TRIM(val) != '' \
+             GROUP BY val \
+             ORDER BY count DESC, LOWER(val) ASC, val ASC"
+        )
+    };
+}
 
 impl Service {
     /// Fails with a conflict if the entity type already has the key, and is refused once it has
@@ -58,6 +83,106 @@ impl Service {
     /// The entity type's fields by `sort_order`, then key.
     pub async fn list_fields(&self, entity: EntityType) -> ServiceResult<Vec<FieldDefinition>> {
         fetch_fields(&mut *self.pool.acquire().await?, entity).await
+    }
+
+    /// Distinct non-empty stored values of a field with their record counts, sorted by
+    /// `count DESC, LOWER(value) ASC`. Multi-choice JSON arrays are exploded so each choice is
+    /// counted on its own, and booleans are formatted as `"true"` and `"false"`.
+    ///
+    /// For item fields, `filter` and `query` scope which items count (excluding archived items by
+    /// default). Passing either for a location field is refused.
+    pub async fn list_field_values(
+        &self,
+        entity: EntityType,
+        key: &FieldKey,
+        filter: Option<&ItemFilter>,
+        query: Option<&str>,
+    ) -> ServiceResult<Vec<FieldValueCount>> {
+        let path = json_path(key);
+        let (field_type, rows) = match entity {
+            EntityType::Location => {
+                if filter.is_some() || query.is_some() {
+                    return Err(ValidationError::LocationFieldFiltersNotAllowed.into());
+                }
+                let mut tx = self.pool.begin().await?;
+                let field = fetch_field(&mut tx, entity, key).await?;
+                let rows = sqlx::query(field_values_sql!(
+                    "locations.id",
+                    "locations.extra -> ?1",
+                    "FROM locations, json_each(locations.extra, ?1) AS held \
+                     WHERE locations.extra -> ?1 IS NOT NULL AND held.type != 'null'"
+                ))
+                .bind(&path)
+                .fetch_all(&mut *tx)
+                .await?;
+                (field.field.field_type, rows)
+            }
+            EntityType::Item => {
+                if let Some(raw) = query {
+                    check_query_len(raw)?;
+                }
+                let mut tx = self.pool.begin().await?;
+                let field = fetch_field(&mut tx, entity, key).await?;
+                let default_filter = ItemFilter::default();
+                let conditions =
+                    Conditions::look_up(&mut tx, filter.unwrap_or(&default_filter)).await?;
+                let rows = match query {
+                    Some(raw) => {
+                        let Some(expression) = match_expression(raw) else {
+                            return Ok(Vec::new());
+                        };
+                        let sql = field_values_sql!(
+                            "items.id",
+                            "items.extra -> ?6",
+                            "FROM item_search \
+                             JOIN items ON items.id = item_search.rowid \
+                             JOIN json_each(items.extra, ?6) AS held \
+                             WHERE item_search MATCH ?7 \
+                               AND items.extra -> ?6 IS NOT NULL \
+                               AND held.type != 'null' \
+                               AND ",
+                            meets_filter!()
+                        );
+                        conditions
+                            .bind(sqlx::query(sql))
+                            .bind(&path)
+                            .bind(&expression)
+                            .fetch_all(&mut *tx)
+                            .await?
+                    }
+                    None => {
+                        let sql = field_values_sql!(
+                            "items.id",
+                            "items.extra -> ?6",
+                            "FROM items, json_each(items.extra, ?6) AS held \
+                             WHERE items.extra -> ?6 IS NOT NULL \
+                               AND held.type != 'null' \
+                               AND ",
+                            meets_filter!()
+                        );
+                        conditions
+                            .bind(sqlx::query(sql))
+                            .bind(&path)
+                            .fetch_all(&mut *tx)
+                            .await?
+                    }
+                };
+                (field.field.field_type, rows)
+            }
+        };
+        let values = rows
+            .iter()
+            .map(|row| {
+                Ok(FieldValueCount {
+                    value: row.try_get("val")?,
+                    count: row.try_get("count")?,
+                })
+            })
+            .collect::<Result<Vec<_>, sqlx::Error>>()?;
+        if field_type == FieldType::Float {
+            return Ok(merge_float_values(values));
+        }
+        Ok(values)
     }
 
     /// Adds the preset's item fields after the existing ones and returns them. All are added or
@@ -380,4 +505,44 @@ pub(super) fn field_from_row(row: &SqliteRow) -> Result<FieldDefinition, sqlx::E
             sort_order: row.try_get("sort_order")?,
         },
     })
+}
+
+/// Canonical text for a JSON number stored in a float field: exact `i64`/`u64` text for whole
+/// numbers (so integers beyond 53 bits never round or collide), and Rust's shortest round-trip
+/// `f64` string otherwise (so `8` and `8.0` both produce `"8"` and `-0.0` normalizes to `"0"`).
+fn canonical_number(text: &str) -> Option<String> {
+    if let Ok(whole) = text.parse::<i64>() {
+        return Some(whole.to_string());
+    }
+    if let Ok(whole) = text.parse::<u64>() {
+        return Some(whole.to_string());
+    }
+    let number = text.parse::<f64>().ok()?;
+    Some(if number == 0.0 { 0.0 } else { number }.to_string())
+}
+
+/// Merges float counts whose JSON encodings represent the same number (such as `8` and `8.0`)
+/// while preserving exact whole numbers and full IEEE 754 float precision.
+fn merge_float_values(rows: Vec<FieldValueCount>) -> Vec<FieldValueCount> {
+    let mut by_value: HashMap<String, i64> = HashMap::with_capacity(rows.len());
+    let mut fallback = Vec::new();
+    for row in rows {
+        let Some(canonical) = canonical_number(&row.value) else {
+            fallback.push(row);
+            continue;
+        };
+        *by_value.entry(canonical).or_insert(0) += row.count;
+    }
+    let mut merged: Vec<FieldValueCount> = by_value
+        .into_iter()
+        .map(|(value, count)| FieldValueCount { value, count })
+        .chain(fallback)
+        .collect();
+    merged.sort_by(|a, b| {
+        b.count
+            .cmp(&a.count)
+            .then_with(|| a.value.to_lowercase().cmp(&b.value.to_lowercase()))
+            .then_with(|| a.value.cmp(&b.value))
+    });
+    merged
 }

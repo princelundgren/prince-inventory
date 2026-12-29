@@ -5,6 +5,7 @@ import type {
   CodesState,
   FieldDefinition,
   FieldDeletion,
+  FieldValueCount,
   Item,
   Location,
   LocationNode,
@@ -468,6 +469,115 @@ describe('demo handler and store', () => {
     await handleDemoRequest(`/api/v1/api-keys/${created.key.id}`, { method: 'DELETE' }, store);
     const after = await handleDemoRequest<ApiKey[]>('/api/v1/api-keys', { method: 'GET' }, store);
     expect(after).toHaveLength(2);
+  });
+
+  test('lists field values with counts, sorting, filter scoping, and validation errors', async () => {
+    const brands = await handleDemoRequest<FieldValueCount[]>(
+      '/api/v1/fields/item/brand/values',
+      { method: 'GET' },
+      store,
+    );
+    expect(brands.length).toBeGreaterThan(0);
+    // Sorted by count DESC, then LOWER(value) ASC
+    for (let i = 1; i < brands.length; i += 1) {
+      const prev = brands[i - 1]!;
+      const curr = brands[i]!;
+      expect(
+        prev.count > curr.count ||
+          (prev.count === curr.count && prev.value.toLowerCase() <= curr.value.toLowerCase()),
+      ).toBe(true);
+    }
+
+    // Multi-choice explodes arrays into distinct choice counts
+    const powerSources = await handleDemoRequest<FieldValueCount[]>(
+      '/api/v1/fields/item/power_source/values',
+      { method: 'GET' },
+      store,
+    );
+    expect(powerSources.some((entry) => entry.value === 'USB-C' && entry.count > 0)).toBe(true);
+
+    // Archived items excluded by default and included on request
+    store.createItem({
+      name: 'Retired Drill',
+      quantity: 1,
+      archived: true,
+      extra: { brand: 'ArchivedOnlyBrand' },
+    });
+    const activeAfter = await handleDemoRequest<FieldValueCount[]>(
+      '/api/v1/fields/item/brand/values',
+      { method: 'GET' },
+      store,
+    );
+    const allBrands = await handleDemoRequest<FieldValueCount[]>(
+      '/api/v1/fields/item/brand/values?archived=include',
+      { method: 'GET' },
+      store,
+    );
+    expect(activeAfter.some((entry) => entry.value === 'ArchivedOnlyBrand')).toBe(false);
+    expect(
+      allBrands.some((entry) => entry.value === 'ArchivedOnlyBrand' && entry.count === 1),
+    ).toBe(true);
+
+    // Scoped by location + nested + search query
+    const drillBrands = await handleDemoRequest<FieldValueCount[]>(
+      '/api/v1/fields/item/brand/values?location=1&nested=true&q=drill',
+      { method: 'GET' },
+      store,
+    );
+    expect(drillBrands).toHaveLength(1);
+    expect(drillBrands[0]?.count).toBe(1);
+
+    // Blank search query returns empty list
+    const blankQuery = await handleDemoRequest<FieldValueCount[]>(
+      '/api/v1/fields/item/brand/values?q=%20%20',
+      { method: 'GET' },
+      store,
+    );
+    expect(blankQuery).toEqual([]);
+
+    // Location boolean and text fields
+    const climate = await handleDemoRequest<FieldValueCount[]>(
+      '/api/v1/fields/location/climate_controlled/values',
+      { method: 'GET' },
+      store,
+    );
+    expect(climate.map((entry) => entry.value).sort()).toEqual(['false', 'true']);
+
+    const notes = await handleDemoRequest<FieldValueCount[]>(
+      '/api/v1/fields/location/access_notes/values',
+      { method: 'GET' },
+      store,
+    );
+    expect(notes.length).toBeGreaterThan(0);
+
+    // Missing field key -> 404
+    await expect(
+      handleDemoRequest('/api/v1/fields/item/does_not_exist/values', { method: 'GET' }, store),
+    ).rejects.toMatchObject({ status: 404, code: 'not_found' });
+    await expect(
+      handleDemoRequest('/api/v1/fields/location/brand/values', { method: 'GET' }, store),
+    ).rejects.toMatchObject({ status: 404, code: 'not_found' });
+
+    // Item-only filters on location fields -> 422
+    for (const query of ['archived=include', 'location=1', 'nested=true', 'tag=1', 'field=brand%3DX', 'q=a']) {
+      await expect(
+        handleDemoRequest(`/api/v1/fields/location/access_notes/values?${query}`, { method: 'GET' }, store),
+      ).rejects.toMatchObject({ status: 422, code: 'validation' });
+    }
+
+    // Invalid item filter parameters match list_items / search_items
+    await expect(
+      handleDemoRequest('/api/v1/fields/item/brand/values?nested=true', { method: 'GET' }, store),
+    ).rejects.toMatchObject({ status: 422, code: 'validation' });
+    await expect(
+      handleDemoRequest('/api/v1/fields/item/brand/values?location=999', { method: 'GET' }, store),
+    ).rejects.toMatchObject({ status: 404, code: 'not_found' });
+    await expect(
+      handleDemoRequest(`/api/v1/fields/item/brand/values?q=${'a'.repeat(101)}`, { method: 'GET' }, store),
+    ).rejects.toMatchObject({ status: 422, code: 'validation' });
+    await expect(
+      handleDemoRequest('/api/v1/fields/item/brand/values?bogus=1', { method: 'GET' }, store),
+    ).rejects.toMatchObject({ status: 400, code: 'invalid_request' });
   });
 
   test('rejects unknown demo endpoints with 404 ApiError', async () => {

@@ -91,6 +91,7 @@ fn documented_routes() -> OpenApiRouter<Service> {
         .routes(routes!(attachments::download_attachment))
         .routes(routes!(fields::list_fields))
         .routes(routes!(fields::get_field))
+        .routes(routes!(fields::list_field_values))
         .routes(routes!(search::search_items))
         .routes(routes!(tags::list_tags))
         .routes(routes!(tags::get_tag))

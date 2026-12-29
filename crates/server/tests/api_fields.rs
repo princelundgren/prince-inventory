@@ -1,7 +1,10 @@
 mod common;
 
-use common::{problem, serve};
-use prince_inventory_core::{EntityType, FieldDefinition, FieldDeletion, ItemDraft};
+use common::{define, problem, serve};
+use prince_inventory_core::{
+    EntityType, FieldDefinition, FieldDeletion, FieldType, FieldValueCount, ItemDraft,
+    LocationDraft, MAX_SEARCH_QUERY_LEN,
+};
 use reqwest::header;
 use serde_json::json;
 
@@ -125,4 +128,134 @@ async fn a_preset_adds_item_fields_once() {
     let request = http.post(format!("{base}/fields/presets"));
     let refused = request.json(&extra_member).send().await.unwrap();
     problem(refused, 422, "validation").await;
+}
+
+#[tokio::test]
+async fn field_values_endpoint_returns_counts_and_enforces_filters() {
+    let (base, service, _dir) = serve().await;
+    let http = common::http();
+    define(&service, EntityType::Item, "brand", FieldType::Text).await;
+    define(&service, EntityType::Location, "zone", FieldType::Text).await;
+
+    let room = service
+        .create_location(&LocationDraft::new("Room"))
+        .await
+        .unwrap()
+        .id;
+    let mut drawer_draft = LocationDraft::new("Drawer");
+    drawer_draft.parent_id = Some(room);
+    drawer_draft.extra.insert("zone".to_owned(), json!("A"));
+    let drawer = service.create_location(&drawer_draft).await.unwrap().id;
+    let tag = service.create_tag("tools").await.unwrap().id;
+
+    for (name, location, brand, archived, tagged) in [
+        ("Drill", Some(drawer), "Makita", false, true),
+        ("Driver", Some(room), "Makita", false, false),
+        ("Saw", Some(room), "Bosch", false, true),
+        ("Old drill", Some(drawer), "Bosch", true, true),
+    ] {
+        let mut draft = ItemDraft::new(name);
+        draft.location_id = location;
+        draft.archived = archived;
+        draft.extra.insert("brand".to_owned(), json!(brand));
+        let id = service.create_item(&draft).await.unwrap().id;
+        if tagged {
+            service.add_item_tag(id, tag).await.unwrap();
+        }
+    }
+
+    let get = async |path: &str| http.get(format!("{base}/{path}")).send().await.unwrap();
+
+    let active: Vec<FieldValueCount> = get("fields/item/brand/values").await.json().await.unwrap();
+    assert_eq!(
+        active,
+        [
+            FieldValueCount {
+                value: "Makita".to_owned(),
+                count: 2
+            },
+            FieldValueCount {
+                value: "Bosch".to_owned(),
+                count: 1
+            }
+        ]
+    );
+
+    let scoped: Vec<FieldValueCount> = get(&format!(
+        "fields/item/brand/values?location={}&nested=true&tag={}&q=drill&archived=include",
+        room.0, tag.0
+    ))
+    .await
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(
+        scoped,
+        [
+            FieldValueCount {
+                value: "Bosch".to_owned(),
+                count: 1
+            },
+            FieldValueCount {
+                value: "Makita".to_owned(),
+                count: 1
+            }
+        ]
+    );
+
+    let loc_values: Vec<FieldValueCount> = get("fields/location/zone/values")
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        loc_values,
+        [FieldValueCount {
+            value: "A".to_owned(),
+            count: 1
+        }]
+    );
+
+    // Unknown field key -> 404
+    problem(get("fields/item/missing/values").await, 404, "not_found").await;
+    problem(get("fields/location/brand/values").await, 404, "not_found").await;
+
+    // Item-only filters on location fields -> 422
+    for query in [
+        "archived=exclude",
+        "archived=include",
+        "location=1",
+        "nested=true",
+        "tag=1",
+        "field=brand%3DMakita",
+        "q=drill",
+    ] {
+        problem(
+            get(&format!("fields/location/zone/values?{query}")).await,
+            422,
+            "validation",
+        )
+        .await;
+    }
+
+    // Invalid item filters match list_items / search_items
+    let long_q = format!("q={}", "a".repeat(MAX_SEARCH_QUERY_LEN + 1));
+    let too_many_tags = "tag=1&".repeat(21);
+    for (query, status, code) in [
+        ("nested=true", 422, "validation"),
+        ("location=999", 404, "not_found"),
+        ("tag=999", 404, "not_found"),
+        ("field=unknown%3D1", 422, "validation"),
+        (long_q.as_str(), 422, "validation"),
+        (too_many_tags.as_str(), 422, "validation"),
+        ("unknown=1", 400, "invalid_request"),
+        ("archived=", 400, "invalid_request"),
+    ] {
+        problem(
+            get(&format!("fields/item/brand/values?{query}")).await,
+            status,
+            code,
+        )
+        .await;
+    }
 }

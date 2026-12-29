@@ -8,6 +8,7 @@ interface FieldControlsProps {
   texts: FieldTexts;
   onChange: (key: string, text: string | string[]) => void;
   onRefusedDate: (key: string, isRefused: boolean) => void;
+  onPendingText?: (key: string, hasPending: boolean) => void;
   /** What is wrong with a field, if anything. */
   problemOf: (key: string) => string | undefined;
   /** Whether the server fills in the default of an empty field. */
@@ -20,6 +21,7 @@ export function FieldControls({
   texts,
   onChange,
   onRefusedDate,
+  onPendingText,
   problemOf,
   hasDefaults,
 }: FieldControlsProps) {
@@ -32,6 +34,11 @@ export function FieldControls({
         text={textOf(texts, key)}
         onChange={(text) => onChange(key, text)}
         onRefusedDate={(isRefused) => onRefusedDate(key, isRefused)}
+        onPendingText={
+          onPendingText === undefined
+            ? undefined
+            : (hasPending) => onPendingText(key, hasPending)
+        }
         problem={problemOf(key)}
         hasDefaults={hasDefaults}
       />
@@ -39,13 +46,27 @@ export function FieldControls({
   });
 }
 
+function useKeyFlags() {
+  const [keys, setKeys] = useState<ReadonlySet<string>>(new Set());
+  const setFlag = (key: string, isSet: boolean) =>
+    setKeys((keys) => {
+      if (isSet === keys.has(key)) {
+        return keys;
+      }
+      const others = [...keys].filter((other) => other !== key);
+      return new Set(isSet ? [...others, key] : others);
+    });
+  return { hasAny: keys.size > 0, setFlag };
+}
+
 /** Keeps track of the date controls that hold a date they refuse. */
 export function useRefusedDates() {
-  const [keys, setKeys] = useState<ReadonlySet<string>>(new Set());
-  const onRefusedDate = (key: string, isRefused: boolean) =>
-    setKeys((keys) => {
-      const others = [...keys].filter((other) => other !== key);
-      return new Set(isRefused ? [...others, key] : others);
-    });
-  return { hasRefusedDate: keys.size > 0, onRefusedDate };
+  const { hasAny: hasRefusedDate, setFlag: onRefusedDate } = useKeyFlags();
+  return { hasRefusedDate, onRefusedDate };
+}
+
+/** Keeps track of text typeahead controls with typed text not yet committed to the form. */
+export function usePendingTexts() {
+  const { hasAny: hasPendingText, setFlag: onPendingText } = useKeyFlags();
+  return { hasPendingText, onPendingText };
 }

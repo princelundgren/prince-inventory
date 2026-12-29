@@ -109,6 +109,14 @@ pub struct FieldDeletion {
     pub discarded: u64,
 }
 
+/// One distinct stored value of a custom field and how many records hold it.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FieldValueCount {
+    pub value: String,
+    pub count: i64,
+}
+
 /// The new order of an entity type's custom fields. Read from JSON, an unknown member is refused.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
