@@ -12,7 +12,7 @@ use axum::{Json, Router};
 use cli::{Pinv, json_of, send_plan};
 use common::{define, serve};
 use prince_inventory_core::{
-    EntityType, FieldType, ItemDraft, LocationDraft, MAX_EXTRA_BYTES, PageRequest,
+    EntityType, FieldType, ItemDraft, ItemId, LocationDraft, MAX_EXTRA_BYTES, PageRequest,
 };
 use prince_inventory_server::service::Service;
 use serde_json::{Value, json};
@@ -25,6 +25,69 @@ async fn inventory() -> (Pinv, Service, TempDir) {
     service.create_tag("tools").await.unwrap();
     let pinv = Pinv::new(base.strip_suffix("/api/v1").unwrap());
     (pinv, service, dir)
+}
+
+#[tokio::test]
+async fn pictures_are_found_by_every_word_and_put_on_and_off_an_item() {
+    let (pinv, service, _dir) = inventory().await;
+    let picture = async || {
+        let item = service.get_item(ItemId(1)).await.unwrap();
+        item.picture.map(String::from)
+    };
+
+    let found = pinv.run(&["pictures", "DRILL", "battery"]).await;
+    pinv.run(&[
+        "item",
+        "add",
+        "--name",
+        "Drill",
+        "--picture",
+        "cordless-drill",
+    ])
+    .await;
+
+    assert_eq!(
+        found.stdout,
+        "cordless-drill  Cordless drill (Power tools)\n"
+    );
+    assert_eq!(picture().await.as_deref(), Some("cordless-drill"));
+    let shown = pinv.run(&["item", "get", "1"]).await;
+    assert!(shown.stdout.contains("\npicture: cordless-drill"));
+    pinv.run(&["item", "edit", "1", "--picture", "hammer"])
+        .await;
+    assert_eq!(picture().await.as_deref(), Some("hammer"));
+    pinv.run(&["item", "edit", "1", "--no-picture"]).await;
+    assert_eq!(picture().await, None);
+}
+
+#[tokio::test]
+async fn a_picture_the_library_does_not_have_is_refused_before_anything_is_written() {
+    let (pinv, service, _dir) = inventory().await;
+    let item = service.create_item(&ItemDraft::new("saw")).await.unwrap();
+
+    for (args, exit, code) in [
+        (&["item", "add", "--name", "awl"][..], 3, "unknown_picture"),
+        (
+            &["item", "edit", "1", "--name", "awl"],
+            3,
+            "unknown_picture",
+        ),
+    ] {
+        let refused = pinv
+            .run(&[args, &["--picture", "sonic-screwdriver", "--json"]].concat())
+            .await;
+
+        assert_eq!(refused.code, Some(exit), "{args:?}");
+        assert!(refused.stderr.contains(code), "{}", refused.stderr);
+    }
+    let malformed = pinv
+        .run(&["item", "edit", "1", "--picture", "Bow saw"])
+        .await;
+    assert_eq!(malformed.code, Some(2), "{}", malformed.stderr);
+    assert_eq!(service.get_item(item.id).await.unwrap().name, "saw");
+    let filter = Default::default();
+    let items = service.list_items(&filter, PageRequest::default()).await;
+    assert_eq!(items.unwrap().total, 1);
 }
 
 #[tokio::test]

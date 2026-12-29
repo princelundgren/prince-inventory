@@ -193,6 +193,7 @@ The server accepts connections itself, on `hyper`, because `axum::serve` cannot 
 | `item` | `list`, `get`, `search`, `add`, `edit`, `move`, `adjust`, `delete` |
 | `location` | `list`, `tree`, `get`, `add`, `edit`, `move`, `delete` |
 | `tag` | `list`, `add`, `delete` |
+| `pictures` | finds the ids of the [picture library](pictures.md) |
 | `field` | `list`, `add`, `edit`, `delete`, `preset` |
 | `attach` | `list`, `add`, `get`, `delete` |
 | `comment` | `list`, `add`, `edit`, `delete` |

@@ -11,6 +11,7 @@ mod items;
 mod locations;
 mod output;
 mod paging;
+mod pictures;
 mod skill;
 mod tags;
 mod update;
@@ -70,6 +71,11 @@ enum Command {
     /// List and change custom fields
     #[command(subcommand)]
     Field(FieldCommand),
+    /// Find the ids of the pictures an item can have
+    Pictures {
+        /// Only names that have every one of these in their name or their words
+        words: Vec<String>,
+    },
     /// List, add and delete tags
     #[command(subcommand)]
     Tag(TagCommand),
@@ -95,6 +101,7 @@ impl Command {
             Self::Status
             | Self::Skill
             | Self::Export(_)
+            | Self::Pictures { .. }
             | Self::Item(
                 ItemCommand::List { .. } | ItemCommand::Get { .. } | ItemCommand::Search { .. },
             )
@@ -207,6 +214,7 @@ async fn run(cli: Cli, format: Format) -> Result<bool, CliError> {
         Command::Item(command) => items::run(&context()?, command).await?,
         Command::Location(command) => locations::run(&context()?, command).await?,
         Command::Field(command) => fields::run(&context()?, command).await?,
+        Command::Pictures { words } => pictures::run(&context()?, &words).await?,
         Command::Tag(command) => tags::run(&context()?, command).await?,
         Command::Attach(command) => attachments::run(&context()?, command).await?,
         Command::Comment(command) => comments::run(&context()?, command).await?,

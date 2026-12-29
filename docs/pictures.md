@@ -6,6 +6,7 @@ governs:
   - crates/core/src/picture.rs
   - crates/server/src/api/pictures.rs
   - crates/server/tests/pictures.rs
+  - crates/cli/src/pictures.rs
   - crates/server/migrations/0008_item_pictures.sql
 ---
 

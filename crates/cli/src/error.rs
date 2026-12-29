@@ -88,6 +88,15 @@ impl CliError {
         )
     }
 
+    /// A picture id that the server's library does not have.
+    pub fn unknown_picture(id: &str) -> Self {
+        Self::new(
+            EXIT_NOT_FOUND,
+            "unknown_picture",
+            format!("there is no picture '{id}'; find one with 'pinv pictures'"),
+        )
+    }
+
     /// A deletion that could not ask and was not given `--yes`.
     pub fn confirmation_required() -> Self {
         Self::new(

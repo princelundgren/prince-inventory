@@ -37,6 +37,7 @@ pinv location tree --json
 pinv location list --json
 pinv location get 2 --json
 pinv tag list --json
+pinv pictures drill --json
 pinv attach list --item 3 --json
 pinv attach get 7 --output manual.pdf
 pinv comment list --item 3 --json
@@ -55,6 +56,10 @@ pinv field list --json
 
 `--set key=value` reads the value as the field's `field_type`: `true` or `false` for boolean, `YYYY-MM-DD` for date, one of its `choices` for choice. Repeat `--set` only for a field with `multi_choice`: the values replace the stored ones. `--unset key` removes a value.
 
+## Pictures
+
+An item can have a picture: a drawing from the server's library, shown while it has no photo. `pinv pictures` lists the ids with their names and categories, and with words only those that have every one in their name or their words. `--picture` takes only an id it lists.
+
 ## Writing
 
 ```sh
@@ -62,6 +67,8 @@ pinv item add --name 'Cordless drill' --quantity 2 --location-id 2 --dry-run --j
 pinv item add --name 'Cordless drill' --set voltage=18 --tag tools
 pinv item edit 3 --description 'In the blue case' --unset voltage --add-tag tools --remove-tag spare
 pinv item edit 3 --archive
+pinv item edit 3 --picture cordless-drill
+pinv item edit 3 --no-picture
 pinv item move 3 --to 2
 pinv item move 3 --nowhere
 pinv item adjust 3 -2

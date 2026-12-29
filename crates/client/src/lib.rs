@@ -5,6 +5,7 @@ mod fields;
 mod imports;
 mod items;
 mod locations;
+mod pictures;
 
 use std::time::Duration;
 
