@@ -1,4 +1,5 @@
 import { BreadcrumbItem, Breadcrumbs } from '@astryxdesign/core/Breadcrumbs';
+import { Text } from '@astryxdesign/core/Text';
 import { useQuery } from '@tanstack/react-query';
 import { inLocation, listAddress } from '../items/item-filter';
 import { locationPath, locationsQuery } from './locations-query';
@@ -19,7 +20,10 @@ export function LocationTrail({ id }: { id: number }) {
           href={listAddress(inLocation({}, location.id))}
           isCurrent={false}
         >
-          {location.name}
+          {/* Coloured and underlined as the app's other links, which a crumb is not by itself. */}
+          <Text type="inherit" color="accent" style={{ textDecoration: 'underline' }}>
+            {location.name}
+          </Text>
         </BreadcrumbItem>
       ))}
     </Breadcrumbs>
