@@ -2,6 +2,7 @@ import { HStack } from '@astryxdesign/core/HStack';
 import { Heading } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
 import { useRef, type ReactNode } from 'react';
+import { PageTitle } from './PageTitle';
 import { useFocusIfLost, useFocusIfRemoved } from './use-focus-if-lost';
 
 interface RecordPageProps {
@@ -20,6 +21,7 @@ export function RecordPage({ title, badge, children }: RecordPageProps) {
 
   return (
     <VStack ref={page} padding={6} gap={4}>
+      <PageTitle page={title} />
       <HStack gap={3} vAlign="center" wrap="wrap">
         <Heading
           level={1}

@@ -9,10 +9,13 @@ import { Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
 import { useRef, type ReactNode } from 'react';
 import { Logo } from '../Logo';
+import { PageTitle } from './PageTitle';
 import { useFocusRefused } from './use-focus-refused';
 
 interface WelcomePageProps {
   title: string;
+  /** What the browser tab says. */
+  tabTitle: string;
   description: string;
   submitLabel: string;
   isSubmitting: boolean;
@@ -32,6 +35,7 @@ export function WelcomePage(props: WelcomePageProps) {
 
   return (
     <Center role="main" minHeight="100dvh" padding={6}>
+      <PageTitle page={props.tabTitle} />
       <Card padding={8} width="100%" maxWidth={400}>
         <form
           ref={form}

@@ -66,6 +66,7 @@ export function SignInPage() {
   return (
     <WelcomePage
       title="PrinceInventory"
+      tabTitle="Sign in"
       description={step === 'code' ? 'Enter your code to sign in.' : 'Sign in to your inventory.'}
       submitLabel="Sign in"
       canSubmit={!passkey.isPending && (step === 'code' ? !isBlankCode(code) : password !== '')}

@@ -2,7 +2,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { Center } from '@astryxdesign/core/Center';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { HStack } from '@astryxdesign/core/HStack';
-import { useAnnounce } from '@astryxdesign/core/hooks';
+import { useAnnounce, useMediaQuery } from '@astryxdesign/core/hooks';
 import { Icon } from '@astryxdesign/core/Icon';
 import { Link } from '@astryxdesign/core/Link';
 import { Pagination } from '@astryxdesign/core/Pagination';
@@ -21,6 +21,7 @@ import { GridIcon, ListIcon } from '../icons';
 import { FilterError, listAddress, tryReadFilter, type ItemFilter } from '../items/item-filter';
 import { ItemFilterBar } from '../items/ItemFilterBar';
 import { ItemGallery, type ShownLocation } from '../items/ItemGallery';
+import { ItemRows } from '../items/ItemRows';
 import { ItemThumbnail } from '../items/ItemThumbnail';
 import { itemsQuery } from '../items/items-query';
 import {
@@ -35,6 +36,7 @@ import { labelsAddress } from '../items/label';
 import { QuantityControl } from '../items/QuantityControl';
 import { LocationLabel } from '../locations/LocationLabel';
 import { locationOptions, locationsQuery } from '../locations/locations-query';
+import { PageTitle } from './PageTitle';
 import { useFocusIfLost } from './use-focus-if-lost';
 
 const columns = (shownLocation: ShownLocation): TableColumn<PageItemItemsItem>[] => [
@@ -100,6 +102,7 @@ export function ItemsPage() {
   const id = filter instanceof FilterError ? undefined : filter.location;
   const name = id === undefined ? undefined : locations.get(id)?.name;
   const location = name === undefined ? undefined : { id, name };
+  const title = location === undefined ? 'Items' : `Items in ${location.name}`;
 
   const handleViewChange = (next: string) => {
     if (!isItemsView(next) || next === view) {
@@ -118,6 +121,7 @@ export function ItemsPage() {
 
   return (
     <VStack padding={6} gap={4}>
+      <PageTitle page={title} />
       <HStack gap={3} vAlign="center" hAlign="between" wrap="wrap">
         <Heading
           level={1}
@@ -125,7 +129,7 @@ export function ItemsPage() {
           tabIndex={-1}
           style={{ outline: 'none', overflowWrap: 'anywhere' }}
         >
-          {location === undefined ? 'Items' : `Items in ${location.name}`}
+          {title}
         </Heading>
         <HStack gap={2} wrap="wrap">
           {location !== undefined && (
@@ -288,6 +292,7 @@ interface ItemResultsProps {
 function ItemResults({ filter, view, pageSize, shownLocation, page }: ItemResultsProps) {
   const { offset: _, ...withoutOffset } = filter;
   const isFiltered = listAddress(withoutOffset) !== '/';
+  const isNarrow = useMediaQuery('(max-width: 768px)');
   const announce = useAnnounce();
   useEffect(() => {
     if (page.items.length > 0) {
@@ -304,7 +309,12 @@ function ItemResults({ filter, view, pageSize, shownLocation, page }: ItemResult
         actions={<Button label="Clear search and filters" href="/" />}
       />
     ) : (
-      <EmptyState headingLevel={2} title="No items" />
+      <EmptyState
+        headingLevel={2}
+        title="No items"
+        description="Add what you own, with how many there are and where it is kept. Archived items are not listed here."
+        actions={<Button label="New item" variant="primary" href="/items/new" />}
+      />
     );
   }
   if (page.items.length === 0) {
@@ -321,6 +331,8 @@ function ItemResults({ filter, view, pageSize, shownLocation, page }: ItemResult
     <VStack gap={4}>
       {view === 'gallery' ? (
         <ItemGallery items={page.items} shownLocation={shownLocation} />
+      ) : isNarrow ? (
+        <ItemRows items={page.items} shownLocation={shownLocation} />
       ) : (
         <Table data={page.items} columns={columns(shownLocation)} idKey="id" aria-label="Items" />
       )}

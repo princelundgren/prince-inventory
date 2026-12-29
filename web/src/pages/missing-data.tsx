@@ -4,6 +4,7 @@ import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { useRef, type ReactNode } from 'react';
+import { PageTitle } from './PageTitle';
 import { useFocusIfLost } from './use-focus-if-lost';
 
 interface NotLoadedProps {
@@ -86,14 +87,17 @@ function Problem({ title, description, action }: ProblemProps) {
   useFocusIfLost(problem);
 
   return (
-    <EmptyState
-      ref={problem}
-      tabIndex={-1}
-      style={{ outline: 'none' }}
-      headingLevel={1}
-      title={title}
-      description={description}
-      actions={action}
-    />
+    <>
+      <PageTitle page={title} />
+      <EmptyState
+        ref={problem}
+        tabIndex={-1}
+        style={{ outline: 'none' }}
+        headingLevel={1}
+        title={title}
+        description={description}
+        actions={action}
+      />
+    </>
   );
 }
