@@ -21,7 +21,7 @@ const INVENTORY: &str = "inventory.json";
 const FILES: &str = "attachments/";
 /// What an export writes after the head when there are no records.
 const EMPTY_SECTIONS: &str =
-    r#","fields":[],"locations":[],"tags":[],"items":[],"attachments":[]}"#;
+    r#","fields":[],"locations":[],"tags":[],"items":[],"attachments":[],"comments":[]}"#;
 
 /// An archive found good, with its files under temporary names.
 #[derive(Debug)]
@@ -251,6 +251,10 @@ impl Check {
                 self.expect_file(attachment)?;
                 serde_json::to_vec(attachment)
             }
+            ArchiveRecord::Comment(comment) => {
+                self.checker.comment(comment)?;
+                serde_json::to_vec(comment)
+            }
         };
         let json = json.map_err(|error| refused(error.to_string()))?;
         // An export writes what was left out here too, and has the same limit.
@@ -419,7 +423,7 @@ mod tests {
         let of_length = |length: usize| {
             let item = item("a".repeat(length - frame)).replace(r#""location_id":null,"#, "");
             format!(
-                r#"{head},"fields":[],"locations":[],"tags":{tags},"items":[{item}],"attachments":[]}}"#
+                r#"{head},"fields":[],"locations":[],"tags":{tags},"items":[{item}],"attachments":[],"comments":[]}}"#
             )
         };
 

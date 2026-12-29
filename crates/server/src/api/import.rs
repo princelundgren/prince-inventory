@@ -28,10 +28,10 @@ pub(super) struct MaxImportBytes(pub(super) u64);
 
 /// Restore an exported archive
 ///
-/// Only into an inventory without items, locations, tags, custom fields and attachments, and all
-/// of it or nothing. An inventory that has the records of the archive already keeps them as they
-/// are and gets the files put back, so a restore can be repeated and mends lost files. One export
-/// or import runs at a time.
+/// Only into an inventory without items, locations, tags, custom fields, attachments and comments,
+/// and all of it or nothing. An inventory that has the records of the archive already keeps them
+/// as they are and gets the files put back, so a restore can be repeated and mends lost files.
+/// One export or import runs at a time.
 #[utoipa::path(
     put,
     path = "/import/archive",

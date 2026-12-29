@@ -1,6 +1,7 @@
 import type {
   ApiKeyRequest,
   CodesState,
+  CommentDraft,
   DeleteFieldMode,
   DeleteLocationMode,
   EntityType,
@@ -145,6 +146,17 @@ export async function handleDemoRequest<T>(
       return (await uploadFromInit(store, 'item', id, params, init)) as T;
     }
   }
+  const itemCommentsMatch = /^\/api\/v1\/items\/([^/]+)\/comments$/.exec(path);
+  if (itemCommentsMatch) {
+    const id = readId(itemCommentsMatch[1]!);
+    if (method === 'GET') {
+      const { limit, offset } = readPaging(params);
+      return store.listComments('item', id, limit, offset) as T;
+    }
+    if (method === 'POST') {
+      return store.createComment('item', id, readJson<CommentDraft>(init)) as T;
+    }
+  }
 
   // Locations
   if (path === '/api/v1/locations') {
@@ -187,6 +199,17 @@ export async function handleDemoRequest<T>(
       return (await uploadFromInit(store, 'location', id, params, init)) as T;
     }
   }
+  const locationCommentsMatch = /^\/api\/v1\/locations\/([^/]+)\/comments$/.exec(path);
+  if (locationCommentsMatch) {
+    const id = readId(locationCommentsMatch[1]!);
+    if (method === 'GET') {
+      const { limit, offset } = readPaging(params);
+      return store.listComments('location', id, limit, offset) as T;
+    }
+    if (method === 'POST') {
+      return store.createComment('location', id, readJson<CommentDraft>(init)) as T;
+    }
+  }
 
   // Attachments
   const attachmentThumbnailMatch = /^\/api\/v1\/attachments\/([^/]+)\/thumbnail$/.exec(path);
@@ -208,6 +231,22 @@ export async function handleDemoRequest<T>(
     }
     if (method === 'DELETE') {
       store.deleteAttachment(id);
+      return undefined as T;
+    }
+  }
+
+  // Comments
+  const commentMatch = /^\/api\/v1\/comments\/([^/]+)$/.exec(path);
+  if (commentMatch) {
+    const id = readId(commentMatch[1]!);
+    if (method === 'GET') {
+      return store.getComment(id) as T;
+    }
+    if (method === 'PATCH') {
+      return store.editComment(id, readJson<CommentDraft>(init)) as T;
+    }
+    if (method === 'DELETE') {
+      store.deleteComment(id);
       return undefined as T;
     }
   }

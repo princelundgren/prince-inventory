@@ -3,6 +3,7 @@ import type {
   ApiKey,
   Attachment,
   CodesState,
+  Comment,
   FieldDefinition,
   FieldDeletion,
   FieldValueCount,
@@ -11,6 +12,7 @@ import type {
   LocationNode,
   NewApiKey,
   PageAttachment,
+  PageComment,
   PageItem,
   PageTag,
   Passkey,
@@ -787,6 +789,67 @@ describe('demo handler and store', () => {
     // Deleting the image clears primary_image_id back to null
     await handleDemoRequest(`/api/v1/attachments/${uploadedImg.id}`, { method: 'DELETE' }, store);
     expect((await handleDemoRequest<Item>('/api/v1/items/19', { method: 'GET' }, store)).primary_image_id).toBeNull();
+  });
+
+  test('lists, creates, edits, deletes and searches comments on items and locations', async () => {
+    const initial = await handleDemoRequest<PageComment>(
+      '/api/v1/items/20/comments',
+      { method: 'GET' },
+      store,
+    );
+    expect(initial.total).toBe(1);
+    expect(initial.items[0]?.body).toContain('runout');
+
+    const foundBySeedComment = await handleDemoRequest<PageItem>(
+      '/api/v1/search?q=runout',
+      { method: 'GET' },
+      store,
+    );
+    expect(foundBySeedComment.items.some((item) => item.id === 20)).toBe(true);
+
+    const added = await handleDemoRequest<Comment>(
+      '/api/v1/items/20/comments',
+      jsonInit('POST', { body: '  Lubricated planetary gearbox  ' }),
+      store,
+    );
+    expect(added.body).toBe('Lubricated planetary gearbox');
+
+    const foundByNew = await handleDemoRequest<PageItem>(
+      '/api/v1/search?q=gearbox',
+      { method: 'GET' },
+      store,
+    );
+    expect(foundByNew.items.some((item) => item.id === 20)).toBe(true);
+
+    const edited = await handleDemoRequest<Comment>(
+      `/api/v1/comments/${added.id}`,
+      jsonInit('PATCH', { body: 'Replaced commutator' }),
+      store,
+    );
+    expect(edited.body).toBe('Replaced commutator');
+
+    const locComment = await handleDemoRequest<Comment>(
+      '/api/v1/locations/2/comments',
+      jsonInit('POST', { body: 'Added surge protector' }),
+      store,
+    );
+    expect(locComment.entity_type).toBe('location');
+
+    await expect(
+      handleDemoRequest('/api/v1/items/20/comments', jsonInit('POST', { body: '   ' }), store),
+    ).rejects.toMatchObject({ status: 422, code: 'validation' });
+
+    await handleDemoRequest(`/api/v1/comments/${added.id}`, { method: 'DELETE' }, store);
+    await expect(
+      handleDemoRequest(`/api/v1/comments/${added.id}`, { method: 'GET' }, store),
+    ).rejects.toMatchObject({ status: 404, code: 'not_found' });
+
+    // Deleting the item removes its remaining comments.
+    const seedCommentId = initial.items[0]!.id;
+    await handleDemoRequest('/api/v1/items/20', { method: 'DELETE' }, store);
+    await expect(
+      handleDemoRequest(`/api/v1/comments/${seedCommentId}`, { method: 'GET' }, store),
+    ).rejects.toMatchObject({ status: 404, code: 'not_found' });
   });
 
   test('rejects unknown demo endpoints with 404 ApiError', async () => {

@@ -2,8 +2,8 @@
 
 use axum::http::StatusCode;
 use prince_inventory_core::{
-    Item, ItemDraft, ItemId, ItemPatch, Location, LocationDraft, LocationId, LocationPatch,
-    Quantity, Tag, TagId,
+    Comment, CommentId, CommentTarget, EntityType, Item, ItemDraft, ItemId, ItemPatch, Location,
+    LocationDraft, LocationId, LocationPatch, Quantity, Tag, TagId,
 };
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::{tool, tool_router};
@@ -24,6 +24,27 @@ const MAX_TAGS_PER_EDIT: usize = 100;
 struct NewTag {
     /// No other tag may have it, in any letter case
     name: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct NewComment {
+    /// Whether the comment belongs to an item or a location
+    #[schemars(with = "String", extend("enum" = ["item", "location"]))]
+    entity_type: EntityType,
+    /// The ID of the item or location
+    entity_id: i64,
+    /// The text of the comment
+    body: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct CommentChange {
+    /// The ID of the comment
+    id: i64,
+    /// The new text of the comment
+    body: String,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -317,5 +338,42 @@ impl Mcp {
         let remove: Vec<TagId> = change.remove.into_iter().map(TagId).collect();
         let tags = self.service.edit_item_tags(item, &add, &remove).await?;
         Ok(Reply(tags))
+    }
+
+    #[tool(
+        description = "Add a timestamped comment to an item or a location and answer it with its \
+                       new ID",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn add_comment(
+        &self,
+        Parameters(arguments): Parameters<Args<NewComment>>,
+    ) -> Answer<Comment> {
+        let new = arguments.read()?;
+        let target = CommentTarget::new(new.entity_type, new.entity_id);
+        Ok(Reply(self.service.create_comment(target, &new.body).await?))
+    }
+
+    #[tool(
+        description = "Change the text of a comment and answer the comment as it now is",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn edit_comment(
+        &self,
+        Parameters(arguments): Parameters<Args<CommentChange>>,
+    ) -> Answer<Comment> {
+        let change = arguments.read()?;
+        let id = CommentId(change.id);
+        Ok(Reply(self.service.edit_comment(id, &change.body).await?))
     }
 }

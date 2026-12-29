@@ -914,6 +914,155 @@
         }
       }
     },
+    "/api/v1/comments/{id}": {
+      "get": {
+        "summary": "Read a comment",
+        "operationId": "get_comment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The comment",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The comment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Comment"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ]
+      },
+      "delete": {
+        "summary": "Delete a comment",
+        "operationId": "delete_comment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The comment",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The comment is gone"
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "write"
+            ]
+          }
+        ]
+      },
+      "patch": {
+        "summary": "Edit a comment",
+        "operationId": "edit_comment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The comment",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommentDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The edited comment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Comment"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "write"
+            ]
+          }
+        ]
+      }
+    },
     "/api/v1/export": {
       "post": {
         "summary": "Export the inventory",
@@ -1621,7 +1770,7 @@
     "/api/v1/import/archive": {
       "put": {
         "summary": "Restore an exported archive",
-        "description": "Only into an inventory without items, locations, tags, custom fields and attachments, and all\nof it or nothing. An inventory that has the records of the archive already keeps them as they\nare and gets the files put back, so a restore can be repeated and mends lost files. One export\nor import runs at a time.",
+        "description": "Only into an inventory without items, locations, tags, custom fields, attachments and comments,\nand all of it or nothing. An inventory that has the records of the archive already keeps them\nas they are and gets the files put back, so a restore can be repeated and mends lost files.\nOne export or import runs at a time.",
         "operationId": "import_archive",
         "requestBody": {
           "content": {
@@ -1959,7 +2108,7 @@
         ]
       },
       "delete": {
-        "summary": "Delete an item with its attachments",
+        "summary": "Delete an item with its attachments and comments",
         "operationId": "delete_item",
         "parameters": [
           {
@@ -2238,6 +2387,142 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Attachment"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "write"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/v1/items/{id}/comments": {
+      "get": {
+        "summary": "List the comments of an item, oldest first",
+        "operationId": "list_item_comments",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The item",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size from 1 to 200; 50 if left out",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many records to skip",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of comments",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Comment"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ]
+      },
+      "post": {
+        "summary": "Add a comment to an item",
+        "operationId": "create_item_comment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The item",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommentDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The stored comment",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The path of the comment"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Comment"
                 }
               }
             }
@@ -2870,6 +3155,142 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Attachment"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "write"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/v1/locations/{id}/comments": {
+      "get": {
+        "summary": "List the comments of a location, oldest first",
+        "operationId": "list_location_comments",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The location",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size from 1 to 200; 50 if left out",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many records to skip",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of comments",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Comment"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ]
+      },
+      "post": {
+        "summary": "Add a comment to a location",
+        "operationId": "create_location_comment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The location",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommentDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The stored comment",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The path of the comment"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Comment"
                 }
               }
             }
@@ -3638,6 +4059,96 @@
           }
         }
       },
+      "Comment": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommentTarget"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "body",
+              "created_at",
+              "updated_at"
+            ],
+            "properties": {
+              "body": {
+                "type": "string"
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "id": {
+                "$ref": "#/components/schemas/CommentId"
+              },
+              "updated_at": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "description": "A timestamped note on an item or a location. Timestamps are UTC RFC 3339."
+      },
+      "CommentDraft": {
+        "type": "object",
+        "description": "The body of a new comment or an edit to one.",
+        "required": [
+          "body"
+        ],
+        "properties": {
+          "body": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CommentId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "Identifies a comment; never reused."
+      },
+      "CommentTarget": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "entity_id",
+              "entity_type"
+            ],
+            "properties": {
+              "entity_id": {
+                "$ref": "#/components/schemas/ItemId"
+              },
+              "entity_type": {
+                "type": "string",
+                "enum": [
+                  "item"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "entity_id",
+              "entity_type"
+            ],
+            "properties": {
+              "entity_id": {
+                "$ref": "#/components/schemas/LocationId"
+              },
+              "entity_type": {
+                "type": "string",
+                "enum": [
+                  "location"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "The record a comment belongs to."
+      },
       "Confirmation": {
         "type": "object",
         "description": "What a change to how to sign in takes: the admin password again and, while codes are on, a\ncode from the authenticator app or a recovery code. Read from JSON, an unknown member is\nrefused.",
@@ -4324,6 +4835,64 @@
                 }
               ],
               "description": "Metadata of a stored file. Timestamps are UTC RFC 3339."
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "offset": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "Page_Comment": {
+        "type": "object",
+        "description": "Part of a list, with how many records the whole list has.",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/CommentTarget"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "body",
+                    "created_at",
+                    "updated_at"
+                  ],
+                  "properties": {
+                    "body": {
+                      "type": "string"
+                    },
+                    "created_at": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "$ref": "#/components/schemas/CommentId"
+                    },
+                    "updated_at": {
+                      "type": "string"
+                    }
+                  }
+                }
+              ],
+              "description": "A timestamped note on an item or a location. Timestamps are UTC RFC 3339."
             }
           },
           "limit": {

@@ -1,8 +1,10 @@
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router';
-import type { Attachment, FieldDefinition, Location } from '../api/generated/model';
+import type { Attachment, Comment, FieldDefinition, Location } from '../api/generated/model';
 import { hasCode } from '../api/request';
+import { CommentList } from '../comments/CommentList';
+import { commentsQuery } from '../comments/comments-query';
 import { shownFields } from '../fields/field-values';
 import { FieldValue } from '../fields/FieldValue';
 import { locationFieldsQuery } from '../fields/fields-query';
@@ -27,23 +29,39 @@ function StoredLocation({ id }: { id: number }) {
   const location = useQuery(locationQuery(id));
   const fields = useQuery(locationFieldsQuery);
   const files = useQuery(filesQuery('location', id));
+  const comments = useQuery(commentsQuery('location', id));
 
-  if ([location, files].some(({ error }) => hasCode(error, 'not_found'))) {
+  if ([location, files, comments].some(({ error }) => hasCode(error, 'not_found'))) {
     return <LocationNotFound />;
   }
-  if (location.data !== undefined && fields.data !== undefined && files.data !== undefined) {
-    return <LocationDetails location={location.data} fields={fields.data} files={files.data} />;
+  if (
+    location.data !== undefined &&
+    fields.data !== undefined &&
+    files.data !== undefined &&
+    comments.data !== undefined
+  ) {
+    return (
+      <LocationDetails
+        location={location.data}
+        fields={fields.data}
+        files={files.data}
+        comments={comments.data}
+      />
+    );
   }
-  return <NotLoaded title="Could not get the location" queries={[location, fields, files]} />;
+  return (
+    <NotLoaded title="Could not get the location" queries={[location, fields, files, comments]} />
+  );
 }
 
 interface LocationDetailsProps {
   location: Location;
   fields: FieldDefinition[];
   files: Attachment[];
+  comments: Comment[];
 }
 
-function LocationDetails({ location, fields, files }: LocationDetailsProps) {
+function LocationDetails({ location, fields, files, comments }: LocationDetailsProps) {
   const shown = shownFields(location.extra, fields);
 
   return (
@@ -72,6 +90,7 @@ function LocationDetails({ location, fields, files }: LocationDetailsProps) {
         </MetadataList>
       )}
       <FileList entityType="location" id={location.id} files={files} />
+      <CommentList entityType="location" id={location.id} comments={comments} />
     </RecordPage>
   );
 }

@@ -118,7 +118,7 @@ pub(super) async fn patch_item(
     Ok(Json(service.patch_item(ItemId(id), &patch).await?))
 }
 
-/// Delete an item with its attachments
+/// Delete an item with its attachments and comments
 #[utoipa::path(
     delete,
     path = "/items/{id}",

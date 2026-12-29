@@ -4,6 +4,8 @@ What changes for those who use PrinceInventory. Versions before 0.3.0 are on the
 
 ## Unreleased
 
+The database and the backup format change (archive version 2): an older server does not start with the migrated database or read v2 backups, so export before you upgrade. Existing v1 backups continue to restore.
+
 ### Breaking changes
 
 - **Repeated `field` filters for the same key** (`--field` in `pinv`, `field` in the API, `fields` for AI apps) now match items with any of the values. Before, an item needed all of them, which mattered for fields that take several choices. Different keys still all have to match.
@@ -11,6 +13,8 @@ What changes for those who use PrinceInventory. Versions before 0.3.0 are on the
 
 ### New
 
+- **Timestamped comments** can be added, edited and deleted on items and locations in the web app (with auto-linked URLs), through the API (`/api/v1/items/{id}/comments`, `/api/v1/locations/{id}/comments`, `/api/v1/comments/{id}`), via `pinv comment`, and via MCP (`list_comments`, `add_comment`, `edit_comment`). Item comments are found by the search, and all comments are part of archive exports and restores.
+- **Search results** list items with a match in their name first, then those with a match in a tag or custom field, then the rest.
 - The web app can show items as a **List** or a **Gallery** of photos, and remembers the choice in each browser. List rows have a small photo too.
 - The pages of items and locations show their first photo at the top. Click it to see the original.
 - Most images in file lists load as small thumbnails instead of the full files. AVIF and animated images still load in full.

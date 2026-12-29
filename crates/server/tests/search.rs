@@ -157,6 +157,42 @@ async fn ranks_better_matches_first() {
         .id;
 
     assert_eq!(found(&service, "drill").await, [strong, weak]);
+
+    // A long comment log must not push a name, tag, or custom-field match below a description
+    // match, even when other short items keep average document length low.
+    let tagged = service
+        .create_item(&ItemDraft::new("Case"))
+        .await
+        .unwrap()
+        .id;
+    let tag = service.create_tag("drill").await.unwrap().id;
+    service.add_item_tag(tagged, tag).await.unwrap();
+    define(&service, EntityType::Item, "kind", FieldType::Text).await;
+    let mut by_field = ItemDraft::new("Box");
+    by_field.extra.insert("kind".to_owned(), json!("drill"));
+    let by_field = service.create_item(&by_field).await.unwrap().id;
+    for i in 0..40 {
+        service
+            .create_item(&ItemDraft::new(format!("Spacer {i}")))
+            .await
+            .unwrap();
+    }
+    let log_entry = "Routine workshop inspection, battery voltage checked, chuck cleaned, \
+                     torque clutch verified on settings one through twenty. "
+        .repeat(10);
+    for id in [strong, tagged, by_field] {
+        for _ in 0..8 {
+            service
+                .create_comment(prince_inventory_core::CommentTarget::Item(id), &log_entry)
+                .await
+                .unwrap();
+        }
+    }
+    let order = found(&service, "drill").await;
+    assert_eq!(order.len(), 4);
+    assert_eq!(order[0], strong);
+    assert_eq!(order[3], weak);
+    assert!(order[1..3].contains(&tagged) && order[1..3].contains(&by_field));
 }
 
 #[tokio::test]
@@ -266,4 +302,76 @@ async fn finds_archived_items_and_ignores_accents() {
     let id = service.create_item(&item).await.unwrap().id;
 
     assert_eq!(found(&service, "cafe").await, [id]);
+}
+
+#[tokio::test]
+async fn follows_item_comment_addition_edit_deletion_and_ignores_location_comments() {
+    let (service, _dir) = service().await;
+    let item = service.create_item(&ItemDraft::new("Drill")).await.unwrap();
+    let location = service
+        .create_location(&prince_inventory_core::LocationDraft::new("Garage"))
+        .await
+        .unwrap();
+
+    let comment = service
+        .create_comment(
+            prince_inventory_core::CommentTarget::Item(item.id),
+            "Replaced worn carbon brushes",
+        )
+        .await
+        .unwrap();
+    service
+        .create_comment(
+            prince_inventory_core::CommentTarget::Location(location.id),
+            "Leak near north skylight",
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(found(&service, "brushes").await, [item.id]);
+    assert_eq!(found(&service, "drill carbon").await, [item.id]);
+    assert!(found(&service, "skylight").await.is_empty());
+
+    service
+        .edit_comment(comment.id, "Lubricated planetary gearbox")
+        .await
+        .unwrap();
+    assert!(found(&service, "brushes").await.is_empty());
+    assert_eq!(found(&service, "gearbox").await, [item.id]);
+
+    // Item and tag rebuild triggers must keep comments in the index.
+    let change = ItemPatch {
+        description: Some("Blue case".to_owned()),
+        ..ItemPatch::default()
+    };
+    service.patch_item(item.id, &change).await.unwrap();
+    assert_eq!(found(&service, "gearbox").await, [item.id]);
+
+    let tag = service.create_tag("power").await.unwrap().id;
+    service.add_item_tag(item.id, tag).await.unwrap();
+    assert_eq!(found(&service, "gearbox").await, [item.id]);
+    service.rename_tag(tag, "cordless").await.unwrap();
+    assert_eq!(found(&service, "gearbox").await, [item.id]);
+    service.remove_item_tag(item.id, tag).await.unwrap();
+    assert_eq!(found(&service, "gearbox").await, [item.id]);
+
+    service.delete_comment(comment.id).await.unwrap();
+    assert!(found(&service, "gearbox").await.is_empty());
+    assert_eq!(found(&service, "drill").await, [item.id]);
+}
+
+#[tokio::test]
+async fn migration_0007_rebuilds_fts_for_existing_items() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = db::connect_sqlite("sqlite::memory:").await.unwrap();
+    sqlx::migrate!().run_to(6, &pool).await.unwrap();
+    sqlx::query("INSERT INTO items (name, description) VALUES ('Legacy saw', 'sharp teeth')")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    db::migrate(&pool).await.unwrap();
+    let service = Service::open(pool, dir.path()).unwrap();
+
+    assert_eq!(found(&service, "legacy teeth").await, [ItemId(1)]);
 }

@@ -1,7 +1,7 @@
 use std::io::{self, BufReader};
 
 use prince_inventory_core::{
-    ArchiveError, ArchiveRecord, ArchivedItem, Attachment, LastIds, Location,
+    ArchiveError, ArchiveRecord, ArchivedItem, Attachment, Comment, LastIds, Location,
     MAX_ARCHIVE_JSON_BYTES, Sha256Digest, Tag, read_inventory, tag_name_key,
 };
 use sqlx::sqlite::SqliteConnection;
@@ -184,6 +184,15 @@ impl Service {
         sqlx::query("PRAGMA defer_foreign_keys = ON")
             .execute(&mut *tx)
             .await?;
+        // Suspend per-comment reindexing so many comments on one item are indexed once.
+        let comments_trigger: String = sqlx::query_scalar(
+            "SELECT sql FROM sqlite_schema WHERE type = 'trigger' AND name = 'comments_search_insert'",
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        sqlx::query("DROP TRIGGER comments_search_insert")
+            .execute(&mut *tx)
+            .await?;
 
         let (sender, mut records) = mpsc::channel(QUEUED_RECORDS);
         let content = inventory.content.reopen()?;
@@ -214,6 +223,19 @@ impl Service {
         // It was found good before, so what fails here is this server's own file.
         read.map_err(io::Error::other)?;
 
+        sqlx::raw_sql(
+            "DELETE FROM item_search WHERE rowid IN \
+               (SELECT entity_id FROM comments WHERE entity_type = 'item'); \
+             INSERT INTO item_search (rowid, name, description, tags, field_values, comments) \
+             SELECT id, name, description, tags, field_values, comments FROM item_documents \
+             WHERE id IN (SELECT entity_id FROM comments WHERE entity_type = 'item');",
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::raw_sql(sqlx::AssertSqlSafe(comments_trigger))
+            .execute(&mut *tx)
+            .await?;
+
         raise_last_ids(&mut tx, inventory.last_ids).await?;
         sqlx::query("DELETE FROM pending_blobs WHERE sha256 IN (SELECT sha256 FROM attachments)")
             .execute(&mut *tx)
@@ -239,7 +261,7 @@ async fn is_empty(conn: &mut SqliteConnection) -> ServiceResult<bool> {
     let any: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM items) OR EXISTS (SELECT 1 FROM locations) \
          OR EXISTS (SELECT 1 FROM tags) OR EXISTS (SELECT 1 FROM attachments) \
-         OR EXISTS (SELECT 1 FROM extra_field_definitions)",
+         OR EXISTS (SELECT 1 FROM comments) OR EXISTS (SELECT 1 FROM extra_field_definitions)",
     )
     .fetch_one(conn)
     .await?;
@@ -252,6 +274,7 @@ fn given_out(wanted: LastIds, own: LastIds) -> bool {
         && wanted.location <= own.location
         && wanted.tag <= own.tag
         && wanted.attachment <= own.attachment
+        && wanted.comment <= own.comment
 }
 
 async fn insert_record(conn: &mut SqliteConnection, record: ArchiveRecord) -> ServiceResult<()> {
@@ -263,6 +286,7 @@ async fn insert_record(conn: &mut SqliteConnection, record: ArchiveRecord) -> Se
         ArchiveRecord::Tag(tag) => insert_tag(conn, &tag).await,
         ArchiveRecord::Item(item) => insert_item(conn, &item).await,
         ArchiveRecord::Attachment(attachment) => insert_attachment(conn, &attachment).await,
+        ArchiveRecord::Comment(comment) => insert_comment(conn, &comment).await,
     }
 }
 
@@ -342,6 +366,22 @@ async fn insert_attachment(
     Ok(())
 }
 
+async fn insert_comment(conn: &mut SqliteConnection, comment: &Comment) -> ServiceResult<()> {
+    sqlx::query(
+        "INSERT INTO comments (id, entity_type, entity_id, body, created_at, updated_at) \
+         VALUES (?, ?, ?, ?, ?, ?)",
+    )
+    .bind(comment.id.0)
+    .bind(comment.target.entity_type().as_str())
+    .bind(comment.target.entity_id())
+    .bind(&comment.body)
+    .bind(&comment.created_at)
+    .bind(&comment.updated_at)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 /// Lets no ID up to these be given out again. A higher one this inventory has stays.
 async fn raise_last_ids(conn: &mut SqliteConnection, last_ids: LastIds) -> ServiceResult<()> {
     for (table, last) in [
@@ -349,6 +389,7 @@ async fn raise_last_ids(conn: &mut SqliteConnection, last_ids: LastIds) -> Servi
         ("locations", last_ids.location),
         ("tags", last_ids.tag),
         ("attachments", last_ids.attachment),
+        ("comments", last_ids.comment),
     ] {
         let raised = sqlx::query("UPDATE sqlite_sequence SET seq = max(seq, ?) WHERE name = ?")
             .bind(last)

@@ -1,6 +1,7 @@
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { useEffect } from 'react';
 import { useBeforeUnload, useBlocker } from 'react-router';
+import { isDeletedNavigation } from './use-leave-deleted';
 
 interface LeaveGuardProps {
   isNeeded: () => boolean;
@@ -10,7 +11,10 @@ interface LeaveGuardProps {
 
 /** Asks before the page is left, also when the browser tab is closed or reloaded. */
 export function LeaveGuard({ isNeeded, title, description }: LeaveGuardProps) {
-  const blocker = useBlocker(isNeeded);
+  const blocker = useBlocker(
+    ({ historyAction, nextLocation }) =>
+      !isDeletedNavigation(historyAction, nextLocation.state) && isNeeded(),
+  );
   useEffect(() => {
     if (blocker.state === 'blocked' && !isNeeded()) {
       blocker.reset();

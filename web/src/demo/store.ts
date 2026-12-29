@@ -2,6 +2,8 @@ import type {
   ApiKey,
   ApiKeyRequest,
   Attachment,
+  Comment,
+  CommentDraft,
   DeleteFieldMode,
   DeleteLocationMode,
   EntityType,
@@ -23,6 +25,7 @@ import type {
   LocationPatch,
   NewApiKey,
   PageAttachment,
+  PageComment,
   PageItem,
   PageLocation,
   PageTag,
@@ -176,12 +179,14 @@ export class DemoStore {
   private itemTags = new Map<number, Set<number>>();
   private attachments = new Map<number, Attachment>();
   private attachmentBlobs = new Map<number, Blob>();
+  private comments = new Map<number, Comment>();
   private apiKeys = new Map<number, ApiKey>();
 
   private nextItemId = 1;
   private nextLocationId = 1;
   private nextTagId = 1;
   private nextAttachmentId = 1;
+  private nextCommentId = 1;
   private nextApiKeyId = 1;
   private generation = 0;
 
@@ -205,6 +210,7 @@ export class DemoStore {
     );
     this.attachments = new Map(seed.attachments.map((att) => [att.id, clone(att)]));
     this.attachmentBlobs = new Map();
+    this.comments = new Map(seed.comments.map((comment) => [comment.id, clone(comment)]));
     this.apiKeys = new Map(seed.apiKeys.map((key) => [key.id, clone(key)]));
 
     for (const [id, url] of Object.entries(seed.attachmentUrls)) {
@@ -215,6 +221,7 @@ export class DemoStore {
     this.nextLocationId = maxId(this.locations.keys()) + 1;
     this.nextTagId = maxId(this.tags.keys()) + 1;
     this.nextAttachmentId = maxId(this.attachments.keys()) + 1;
+    this.nextCommentId = maxId(this.comments.keys()) + 1;
     this.nextApiKeyId = maxId(this.apiKeys.keys()) + 1;
   }
 
@@ -397,6 +404,7 @@ export class DemoStore {
     this.items.delete(id);
     this.itemTags.delete(id);
     this.deleteEntityAttachments('item', id);
+    this.deleteEntityComments('item', id);
   }
 
   adjustQuantity(id: number, adjustment: QuantityAdjustment): Item {
@@ -652,6 +660,7 @@ export class DemoStore {
 
     this.locations.delete(id);
     this.deleteEntityAttachments('location', id);
+    this.deleteEntityComments('location', id);
   }
 
   listTags(limit: number, offset: number): PageTag {
@@ -1035,6 +1044,69 @@ export class DemoStore {
     deleteDemoAttachmentUrl(id);
   }
 
+  listComments(
+    entityType: EntityType,
+    entityId: number,
+    limit: number,
+    offset: number,
+  ): PageComment {
+    validatePaging(limit, offset);
+    this.assertEntityExists(entityType, entityId);
+    const list = [...this.comments.values()]
+      .filter((comment) => comment.entity_type === entityType && comment.entity_id === entityId)
+      .sort((a, b) => a.id - b.id);
+    return paginate(list, limit, offset);
+  }
+
+  getComment(id: number): Comment {
+    const comment = this.comments.get(id);
+    if (!comment) {
+      throw new ApiError(404, 'not_found', `comment ${id} does not exist`);
+    }
+    return clone(comment);
+  }
+
+  createComment(entityType: EntityType, entityId: number, draft: CommentDraft): Comment {
+    this.assertEntityExists(entityType, entityId);
+    const body = validateCommentBody(draft.body);
+    const now = new Date().toISOString();
+    const comment: Comment = {
+      id: this.nextCommentId++,
+      entity_type: entityType,
+      entity_id: entityId,
+      body,
+      created_at: now,
+      updated_at: now,
+    };
+    this.comments.set(comment.id, comment);
+    return clone(comment);
+  }
+
+  editComment(id: number, draft: CommentDraft): Comment {
+    const existing = this.comments.get(id);
+    if (!existing) {
+      throw new ApiError(404, 'not_found', `comment ${id} does not exist`);
+    }
+    const body = validateCommentBody(draft.body);
+    if (body === existing.body) {
+      return clone(existing);
+    }
+    const next: Comment = {
+      ...clone(existing),
+      body,
+      updated_at: new Date().toISOString(),
+    };
+    this.comments.set(id, next);
+    return clone(next);
+  }
+
+  deleteComment(id: number): void {
+    if (!this.comments.has(id)) {
+      throw new ApiError(404, 'not_found', `comment ${id} does not exist`);
+    }
+    this.comments.delete(id);
+  }
+
   listApiKeys(): ApiKey[] {
     return [...this.apiKeys.values()].map(clone).sort(byName);
   }
@@ -1166,6 +1238,10 @@ export class DemoStore {
       .flatMap((value) => (Array.isArray(value) ? value : [value]))
       .map((value) => String(value).toLowerCase())
       .join(' ');
+    const commentText = [...this.comments.values()]
+      .filter((comment) => comment.entity_type === 'item' && comment.entity_id === item.id)
+      .map((comment) => comment.body.toLowerCase())
+      .join(' ');
 
     let totalScore = 0;
     for (const token of tokens) {
@@ -1179,7 +1255,7 @@ export class DemoStore {
       if (extraText.includes(token)) {
         tokenScore += 2;
       }
-      if (description.includes(token)) {
+      if (description.includes(token) || commentText.includes(token)) {
         tokenScore += 1;
       }
       if (tokenScore === 0) {
@@ -1248,6 +1324,14 @@ export class DemoStore {
     const copy = clone(location);
     copy.primary_image_id = this.primaryImageIdFor('location', location.id);
     return copy;
+  }
+
+  private deleteEntityComments(entityType: EntityType, entityId: number): void {
+    for (const [id, comment] of [...this.comments.entries()]) {
+      if (comment.entity_type === entityType && comment.entity_id === entityId) {
+        this.comments.delete(id);
+      }
+    }
   }
 
   private descendantIds(rootId: number): Set<number> {
@@ -1337,6 +1421,24 @@ function validateDescription(raw: string): string {
     );
   }
   return raw;
+}
+
+function validateCommentBody(raw: string): string {
+  if (typeof raw !== 'string') {
+    throw new ApiError(422, 'validation', 'comment body cannot be empty');
+  }
+  const trimmed = raw.trim();
+  if (trimmed === '') {
+    throw new ApiError(422, 'validation', 'comment body cannot be empty');
+  }
+  if ([...trimmed].length > MAX_DESCRIPTION_LEN) {
+    throw new ApiError(
+      422,
+      'validation',
+      `comment exceeds maximum length of ${MAX_DESCRIPTION_LEN} characters`,
+    );
+  }
+  return trimmed;
 }
 
 function validateQuantity(value: number): number {

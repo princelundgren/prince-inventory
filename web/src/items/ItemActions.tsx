@@ -45,7 +45,7 @@ function DeleteButton({ item }: { item: Item }) {
           }
         }}
         title={`Delete ${item.name}?`}
-        description="Its files are deleted too. This cannot be undone."
+        description="Its files and comments are deleted too. This cannot be undone."
         actionLabel="Delete"
         isActionLoading={remove.isPending}
         onAction={() => remove.mutate(undefined, { onError: () => setIsAsking(false) })}

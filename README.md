@@ -93,7 +93,7 @@ pinv --version
 
 ### Connect it to the server
 
-1. In the web app, go to **Settings → API keys** and create a key. The steps below need `write`. `read` can look and export, `write` can also change items, locations, tags and files, and `manage` can also change custom fields and import.
+1. In the web app, go to **Settings → API keys** and create a key. The steps below need `write`. `read` can look and export, `write` can also change items, locations, tags, comments and files, and `manage` can also change custom fields and import.
 2. Copy the key, which is shown only once, and save it. Paste it after the second command, then press Enter and Ctrl-D:
 
    ```bash
@@ -152,7 +152,7 @@ If the internet can reach it, also limit in the proxy how often one address can 
 pinv export --format archive --output "inventory-$(date +%F).tar.gz"
 ```
 
-The archive has the items, locations, tags, custom fields and files, but not the password, the authenticator codes, the passkeys or the API keys. The server can keep running. Run it on a schedule, and keep copies on another machine.
+The archive has the items, locations, tags, custom fields, comments and files, but not the password, the authenticator codes, the passkeys or the API keys. The server can keep running. Run it on a schedule, and keep copies on another machine.
 
 To restore, start a new server, set a password, create a `manage` key and give it to `pinv`. Then run `pinv import archive <file>`. The inventory must be empty.
 

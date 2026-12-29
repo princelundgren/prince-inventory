@@ -9,8 +9,8 @@ use flate2::Compression;
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 use prince_inventory_core::{
-    AttachmentId, AttachmentTarget, EntityType, FieldType, ItemDraft, ItemId, ItemPatch,
-    LocationDraft, LocationId, PageRequest,
+    AttachmentId, AttachmentTarget, CommentId, CommentTarget, EntityType, FieldType, ItemDraft,
+    ItemId, ItemPatch, LocationDraft, LocationId, PageRequest,
 };
 use prince_inventory_server::service::{Service, ServiceError, ServiceResult};
 use serde_json::{Value, json};
@@ -121,7 +121,14 @@ async fn pending(dir: &TempDir) -> Vec<String> {
 async fn assert_nothing_restored(service: &Service, dir: &TempDir) {
     let json = read(service.export_inventory().await.unwrap()).await;
     let document: Value = serde_json::from_slice(&json).unwrap();
-    for kind in ["fields", "locations", "tags", "items", "attachments"] {
+    for kind in [
+        "fields",
+        "locations",
+        "tags",
+        "items",
+        "attachments",
+        "comments",
+    ] {
         assert_eq!(document[kind], json!([]), "{kind}");
     }
     assert_eq!(files(dir), [""; 0]);
@@ -143,13 +150,35 @@ async fn a_restored_inventory_is_the_exported_one() {
     let file = service.read_attachment(AttachmentId(2)).await.unwrap();
     assert_eq!(file, b"manual");
     let search = service
-        .search_items("asa's a-1", &Default::default(), PageRequest::default())
+        .search_items(
+            "asa's a-1 gearbox",
+            &Default::default(),
+            PageRequest::default(),
+        )
         .await
         .unwrap();
     assert_eq!(search.total, 1);
-    // The item with ID 2 was deleted before the export.
+    assert_eq!(
+        service.get_comment(CommentId(1)).await.unwrap().body,
+        "Replaced gearbox"
+    );
+    assert_eq!(
+        service.get_comment(CommentId(2)).await.unwrap().body,
+        "Dry wall"
+    );
+    // The item with ID 2 and comment with ID 3 were deleted before the export.
     let next = service.create_item(&ItemDraft::new("next")).await.unwrap();
     assert_eq!(next.id.0, 3);
+    let next_comment = service
+        .create_comment(CommentTarget::Item(next.id), "Fresh")
+        .await
+        .unwrap();
+    assert_eq!(next_comment.id.0, 4);
+    let fresh_search = service
+        .search_items("Fresh", &Default::default(), PageRequest::default())
+        .await
+        .unwrap();
+    assert_eq!(fresh_search.total, 1);
 }
 
 /// The archive is one that version 0.1.0 made. It stays as it is when the format changes.
@@ -378,8 +407,14 @@ async fn an_inventory_with_other_records_is_refused() {
     let with_location = service().await;
     let location = LocationDraft::new("Shelf");
     with_location.0.create_location(&location).await.unwrap();
+    let with_comment = inventory().await;
+    with_comment
+        .0
+        .create_comment(CommentTarget::Item(ItemId(1)), "later")
+        .await
+        .unwrap();
 
-    for (service, dir) in [changed, with_field, with_tag, with_location] {
+    for (service, dir) in [changed, with_field, with_tag, with_location, with_comment] {
         let before = exported(&service).await;
 
         let refused = restore(&service, &archive).await.unwrap_err();
@@ -394,15 +429,16 @@ async fn an_inventory_with_other_records_is_refused() {
 async fn the_same_records_with_higher_last_ids_are_refused() {
     let (service, _dir) = inventory().await;
     let entries = unpacked(&exported(&service).await);
-    let higher = with_json(
-        &entries,
-        r#""last_ids":{"item":2"#,
-        r#""last_ids":{"item":3"#,
-    );
+    for (from, to) in [
+        (r#""last_ids":{"item":2"#, r#""last_ids":{"item":3"#),
+        (r#""comment":3"#, r#""comment":4"#),
+    ] {
+        let higher = with_json(&entries, from, to);
 
-    let refused = restore(&service, &packed(&higher)).await.unwrap_err();
+        let refused = restore(&service, &packed(&higher)).await.unwrap_err();
 
-    assert!(matches!(refused, ServiceError::InventoryNotEmpty));
+        assert!(matches!(refused, ServiceError::InventoryNotEmpty));
+    }
 }
 
 #[tokio::test]
@@ -477,7 +513,7 @@ async fn an_archive_that_is_not_as_exported_is_refused_whole() {
         (of_kind(EntryType::GNULongName), "not a plain file"),
         (of_kind(EntryType::GNULongLink), "not a plain file"),
         (of_kind(EntryType::GNUSparse), "not a plain file"),
-        (json(r#""version":1"#, r#""version":2"#), "version is 2"),
+        (json(r#""version":2"#, r#""version":3"#), "version is 3"),
         (json(r#""name":"drill""#, r#""name":"""#), "empty"),
         (
             json(r#""parent_id":null"#, r#""parent_id":1"#),

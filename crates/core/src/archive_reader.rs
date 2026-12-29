@@ -6,8 +6,8 @@ use serde::Deserialize;
 use serde::de::{DeserializeOwned, DeserializeSeed, Error as _, MapAccess, SeqAccess, Visitor};
 
 use crate::{
-    ARCHIVE_FORMAT, ARCHIVE_VERSION, ArchiveError, ArchivedItem, Attachment, FieldDefinition,
-    LastIds, Location, MAX_ARCHIVE_RECORD_BYTES, Tag,
+    ARCHIVE_FORMAT, ARCHIVE_VERSION, ArchiveError, ArchivedItem, Attachment, Comment,
+    FieldDefinition, LastIds, Location, MAX_ARCHIVE_RECORD_BYTES, Tag,
 };
 
 /// One record of an `inventory.json`.
@@ -18,6 +18,17 @@ pub enum ArchiveRecord {
     Tag(Tag),
     Item(ArchivedItem),
     Attachment(Attachment),
+    Comment(Comment),
+}
+
+/// The `last_ids` of version 1 archives, before comments existed.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LastIdsV1 {
+    item: i64,
+    location: i64,
+    tag: i64,
+    attachment: i64,
 }
 
 /// Reads an `inventory.json`, with no more than one record of it in memory. `begin` gets the last
@@ -97,12 +108,23 @@ where
             return Err(A::Error::custom("it is not one of this program"));
         }
         let version: u32 = member(&mut map, "version")?;
-        if version != ARCHIVE_VERSION {
+        if !(1..=ARCHIVE_VERSION).contains(&version) {
             return Err(A::Error::custom(format_args!(
-                "its version is {version}, and this server reads version {ARCHIVE_VERSION}"
+                "its version is {version}, and this server reads versions 1 to {ARCHIVE_VERSION}"
             )));
         }
-        let last_ids = member(&mut map, "last_ids")?;
+        let last_ids = if version == 1 {
+            let v1: LastIdsV1 = member(&mut map, "last_ids")?;
+            LastIds {
+                item: v1.item,
+                location: v1.location,
+                tag: v1.tag,
+                attachment: v1.attachment,
+                comment: 0,
+            }
+        } else {
+            member(&mut map, "last_ids")?
+        };
         let mut state = refusing(self.refusal, (self.begin)(last_ids))?;
 
         let mut sections = Sections {
@@ -116,6 +138,9 @@ where
         sections.read(&mut map, "tags", ArchiveRecord::Tag)?;
         sections.read(&mut map, "items", ArchiveRecord::Item)?;
         sections.read(&mut map, "attachments", ArchiveRecord::Attachment)?;
+        if version >= 2 {
+            sections.read(&mut map, "comments", ArchiveRecord::Comment)?;
+        }
         if let Some(unknown) = map.next_key::<String>()? {
             return Err(A::Error::custom(format_args!("unknown member '{unknown}'")));
         }
@@ -232,10 +257,10 @@ mod tests {
     fn document() -> Vec<(&'static str, Value)> {
         vec![
             ("format", json!("prince-inventory")),
-            ("version", json!(1)),
+            ("version", json!(2)),
             (
                 "last_ids",
-                json!({"item": 4, "location": 3, "tag": 2, "attachment": 1}),
+                json!({"item": 4, "location": 3, "tag": 2, "attachment": 1, "comment": 1}),
             ),
             (
                 "fields",
@@ -273,6 +298,13 @@ mod tests {
                     "created_at": TIME,
                 }]),
             ),
+            (
+                "comments",
+                json!([{
+                    "id": 1, "entity_type": "item", "entity_id": 4, "body": "Sharpened",
+                    "created_at": TIME, "updated_at": TIME,
+                }]),
+            ),
         ]
     }
 
@@ -303,6 +335,7 @@ mod tests {
             ArchiveRecord::Tag(record) => json!(record),
             ArchiveRecord::Item(record) => json!(record),
             ArchiveRecord::Attachment(record) => json!(record),
+            ArchiveRecord::Comment(record) => json!(record),
         }
     }
 
@@ -312,7 +345,7 @@ mod tests {
 
         assert_eq!(
             json!(last_ids),
-            json!({"item": 4, "location": 3, "tag": 2, "attachment": 1})
+            json!({"item": 4, "location": 3, "tag": 2, "attachment": 1, "comment": 1})
         );
         let expected: Vec<Value> = document()[3..]
             .iter()
@@ -320,6 +353,37 @@ mod tests {
             .collect();
         let read: Vec<Value> = records.iter().map(record_json).collect();
         assert_eq!(read, expected);
+    }
+
+    #[test]
+    fn version_1_documents_without_comments_are_still_read() {
+        let mut members = document();
+        members[1].1 = json!(1);
+        members[2].1 = json!({"item": 4, "location": 3, "tag": 2, "attachment": 1});
+        members.pop();
+
+        let (last_ids, records) = read(&text(&members)).unwrap();
+
+        assert_eq!(
+            json!(last_ids),
+            json!({"item": 4, "location": 3, "tag": 2, "attachment": 1, "comment": 0})
+        );
+        assert_eq!(records.len(), 6);
+
+        let mut with_comments = members.clone();
+        with_comments.push(("comments", json!([])));
+        let refused = read(&text(&with_comments)).unwrap_err();
+        assert!(
+            refused.reason.contains("unknown member 'comments'"),
+            "{refused}"
+        );
+
+        members[2].1 = document()[2].1.clone();
+        let refused = read(&text(&members)).unwrap_err();
+        assert!(
+            refused.reason.contains("unknown field `comment`"),
+            "{refused}"
+        );
     }
 
     #[test]
@@ -339,12 +403,13 @@ mod tests {
         let whole = text(&document());
         for (text, reason) in [
             (changed("format", json!("other")), "not one of this program"),
-            (changed("version", json!(2)), "its version is 2"),
+            (changed("version", json!(0)), "its version is 0"),
+            (changed("version", json!(3)), "its version is 3"),
             (changed("last_ids", json!({"item": 4})), "missing field"),
             (changed("tags", json!({"id": 1})), "a list of records"),
             (changed("tags", json!([{"id": 1}])), "missing field `name`"),
             (text(&swapped), "'locations' is where 'fields' should be"),
-            (text(&short), "no 'attachments'"),
+            (text(&short), "no 'comments'"),
             (text(&long), "unknown member 'more'"),
             (format!("{whole}{whole}"), "trailing"),
             (whole[..whole.len() - 1].to_owned(), "EOF"),
@@ -404,7 +469,7 @@ mod tests {
 
         let (_, records) = read_tags(json!([largest, largest])).unwrap();
 
-        assert_eq!(records.len(), 6);
+        assert_eq!(records.len(), 7);
         for tags in [json!([too_large]), json!([largest, too_large])] {
             let refused = read_tags(tags).unwrap_err();
             assert!(refused.reason.contains("more than 1 MiB"), "{refused}");

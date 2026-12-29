@@ -65,18 +65,21 @@ async fn an_older_client_and_a_current_one_list_and_call_tools() {
     assert!(!failed && text.contains("\"tools\""), "{text}");
 }
 
-const READ_TOOLS: [&str; 6] = [
+const READ_TOOLS: [&str; 7] = [
     "get_item",
     "get_location",
+    "list_comments",
     "list_fields",
     "list_locations",
     "list_tags",
     "search_items",
 ];
-const WRITE_TOOLS: [&str; 6] = [
+const WRITE_TOOLS: [&str; 8] = [
+    "add_comment",
     "add_item",
     "add_location",
     "add_tag",
+    "edit_comment",
     "edit_item",
     "edit_item_tags",
     "edit_location",
@@ -591,4 +594,70 @@ async fn the_tags_of_an_item_are_changed_all_or_none() {
     let only_remove = json!({"item_id": item.0, "remove": [old.0, new.0]});
     let none = data(&base, "edit_item_tags", only_remove).await;
     assert_eq!(none, json!([]));
+}
+
+#[tokio::test]
+async fn comments_are_added_listed_and_edited_through_mcp() {
+    let (base, service, _dir) = serve().await;
+    let item = service
+        .create_item(&ItemDraft::new("drill"))
+        .await
+        .unwrap()
+        .id;
+    let shelf = service
+        .create_location(&LocationDraft::new("shelf"))
+        .await
+        .unwrap()
+        .id;
+
+    let added = data(
+        &base,
+        "add_comment",
+        json!({"entity_type": "item", "entity_id": item.0, "body": "Replaced chuck"}),
+    )
+    .await;
+    let loc_added = data(
+        &base,
+        "add_comment",
+        json!({"entity_type": "location", "entity_id": shelf.0, "body": "Upper rack"}),
+    )
+    .await;
+    assert_eq!(added["body"], "Replaced chuck");
+    assert_eq!(loc_added["entity_type"], "location");
+
+    let item_comments = data(
+        &base,
+        "list_comments",
+        json!({"entity_type": "item", "entity_id": item.0}),
+    )
+    .await;
+    assert_eq!(item_comments["total"], 1);
+    assert_eq!(item_comments["items"][0]["body"], "Replaced chuck");
+
+    let edited = data(
+        &base,
+        "edit_comment",
+        json!({"id": added["id"], "body": "Replaced chuck and brushes"}),
+    )
+    .await;
+    assert_eq!(edited["body"], "Replaced chuck and brushes");
+
+    assert_eq!(
+        refusal(
+            &base,
+            "add_comment",
+            json!({"entity_type": "item", "entity_id": 99, "body": "x"}),
+        )
+        .await,
+        "not_found"
+    );
+    assert_eq!(
+        refusal(
+            &base,
+            "edit_comment",
+            json!({"id": added["id"], "body": "  "}),
+        )
+        .await,
+        "validation"
+    );
 }
