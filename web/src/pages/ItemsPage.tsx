@@ -2,7 +2,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { Center } from '@astryxdesign/core/Center';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { HStack } from '@astryxdesign/core/HStack';
-import { useAnnounce } from '@astryxdesign/core/hooks';
+import { useAnnounce, useMediaQuery } from '@astryxdesign/core/hooks';
 import { Icon } from '@astryxdesign/core/Icon';
 import { Link } from '@astryxdesign/core/Link';
 import { Pagination } from '@astryxdesign/core/Pagination';
@@ -21,6 +21,7 @@ import { GridIcon, ListIcon } from '../icons';
 import { FilterError, listAddress, tryReadFilter, type ItemFilter } from '../items/item-filter';
 import { ItemFilterBar } from '../items/ItemFilterBar';
 import { ItemGallery, type ShownLocation } from '../items/ItemGallery';
+import { ItemRows } from '../items/ItemRows';
 import { ItemThumbnail } from '../items/ItemThumbnail';
 import { itemsQuery } from '../items/items-query';
 import {
@@ -288,6 +289,7 @@ interface ItemResultsProps {
 function ItemResults({ filter, view, pageSize, shownLocation, page }: ItemResultsProps) {
   const { offset: _, ...withoutOffset } = filter;
   const isFiltered = listAddress(withoutOffset) !== '/';
+  const isNarrow = useMediaQuery('(max-width: 768px)');
   const announce = useAnnounce();
   useEffect(() => {
     if (page.items.length > 0) {
@@ -321,6 +323,8 @@ function ItemResults({ filter, view, pageSize, shownLocation, page }: ItemResult
     <VStack gap={4}>
       {view === 'gallery' ? (
         <ItemGallery items={page.items} shownLocation={shownLocation} />
+      ) : isNarrow ? (
+        <ItemRows items={page.items} shownLocation={shownLocation} />
       ) : (
         <Table data={page.items} columns={columns(shownLocation)} idKey="id" aria-label="Items" />
       )}

@@ -16,6 +16,7 @@ The database and the backup format change (archive version 2): an older server d
 - **Timestamped comments** can be added, edited and deleted on items and locations in the web app (with auto-linked URLs), through the API (`/api/v1/items/{id}/comments`, `/api/v1/locations/{id}/comments`, `/api/v1/comments/{id}`), via `pinv comment`, and via MCP (`list_comments`, `add_comment`, `edit_comment`). Item comments are found by the search, and all comments are part of archive exports and restores.
 - **Search results** list items with a match in their name first, then those with a match in a tag or custom field, then the rest.
 - The web app can show items as a **List** or a **Gallery** of photos, and remembers the choice in each browser. List rows have a small photo too.
+- In narrow windows, as on phones, the List view shows compact rows in place of a table, without the descriptions.
 - The pages of items and locations show their first photo at the top. Click it to see the original.
 - Most images in file lists load as small thumbnails instead of the full files. AVIF and animated images still load in full.
 - Items and locations now include `primary_image_id` (their first inline image attachment), and `GET /api/v1/attachments/{id}/thumbnail?size=sm|md|lg` serves cached, EXIF-oriented WebP thumbnails with `ETag` revalidation. Images it cannot convert, such as AVIF and animated ones, are sent as the original file.
