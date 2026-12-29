@@ -15,6 +15,7 @@ import { createQueryClient } from './api/query-client';
 import { hasCode } from './api/request';
 import { renewSession } from './api/session';
 import { defaultThemeSlug, themes } from './astryx-themes';
+import { SearchShortcut } from './items/SearchShortcut';
 import { Logo } from './Logo';
 import { LocationNav } from './locations/LocationNav';
 import { ApiKeysPage } from './pages/ApiKeysPage';
@@ -132,6 +133,7 @@ function Layout() {
         }
       >
         <Outlet />
+        <SearchShortcut />
       </AppShell>
     </>
   );
