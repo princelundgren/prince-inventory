@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use prince_inventory_core::{ItemId, Page, PageRequest, Tag, TagId, tag_name_key, validate_name};
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
@@ -123,6 +125,50 @@ impl Service {
         require(&mut tx, Entity::Item, item.0).await?;
         fetch_item_tags(&mut tx, item).await
     }
+}
+
+/// Replaces the tags on `item` with the deduplicated `tags` inside an open transaction.
+/// Every tag must exist.
+pub(super) async fn replace_item_tags(
+    conn: &mut SqliteConnection,
+    item: ItemId,
+    tags: &[TagId],
+) -> ServiceResult<()> {
+    let mut seen = HashSet::with_capacity(tags.len());
+    let mut wanted = Vec::with_capacity(tags.len());
+    for &tag in tags {
+        if seen.insert(tag) {
+            require(conn, Entity::Tag, tag.0).await?;
+            wanted.push(tag);
+        }
+    }
+    let current: HashSet<TagId> =
+        sqlx::query_scalar("SELECT tag_id FROM item_tags WHERE item_id = ?")
+            .bind(item.0)
+            .fetch_all(&mut *conn)
+            .await?
+            .into_iter()
+            .map(TagId)
+            .collect();
+    for tag in &current {
+        if !seen.contains(tag) {
+            sqlx::query("DELETE FROM item_tags WHERE item_id = ? AND tag_id = ?")
+                .bind(item.0)
+                .bind(tag.0)
+                .execute(&mut *conn)
+                .await?;
+        }
+    }
+    for tag in wanted {
+        if !current.contains(&tag) {
+            sqlx::query("INSERT INTO item_tags (item_id, tag_id) VALUES (?, ?)")
+                .bind(item.0)
+                .bind(tag.0)
+                .execute(&mut *conn)
+                .await?;
+        }
+    }
+    Ok(())
 }
 
 pub(super) async fn fetch_item_tags(

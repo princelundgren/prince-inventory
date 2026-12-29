@@ -259,6 +259,8 @@ export class DemoStore {
         extra[def.key] = clone(def.default_value);
       }
     }
+    const tagIds =
+      draft.tag_ids === undefined ? new Set<number>() : this.resolveTagIds(draft.tag_ids);
 
     const now = new Date().toISOString();
     const item: Item = {
@@ -273,6 +275,9 @@ export class DemoStore {
       updated_at: now,
     };
     this.items.set(item.id, item);
+    if (tagIds.size > 0) {
+      this.itemTags.set(item.id, tagIds);
+    }
     return clone(item);
   }
 
@@ -280,6 +285,20 @@ export class DemoStore {
     const existing = this.items.get(id);
     if (!existing) {
       throw new ApiError(404, 'not_found', `item ${id} does not exist`);
+    }
+    const hasExtra = patch.extra !== undefined && Object.keys(patch.extra).length > 0;
+    const hasLocation = 'location_id' in patch && patch.location_id !== undefined;
+    const hasTags = 'tag_ids' in patch && patch.tag_ids !== undefined;
+    const isEmpty =
+      patch.name === undefined &&
+      patch.description === undefined &&
+      patch.quantity === undefined &&
+      patch.archived === undefined &&
+      !hasLocation &&
+      !hasExtra &&
+      !hasTags;
+    if (isEmpty) {
+      return clone(existing);
     }
     const next: Item = clone(existing);
     if (patch.name !== undefined) {
@@ -294,13 +313,13 @@ export class DemoStore {
     if (patch.archived !== undefined) {
       next.archived = Boolean(patch.archived);
     }
-    if ('location_id' in patch && patch.location_id !== undefined) {
-      if (patch.location_id !== null && !this.locations.has(patch.location_id)) {
+    if (hasLocation) {
+      if (patch.location_id !== null && !this.locations.has(patch.location_id!)) {
         throw new ApiError(404, 'not_found', `location ${patch.location_id} does not exist`);
       }
-      next.location_id = patch.location_id;
+      next.location_id = patch.location_id ?? null;
     }
-    if (patch.extra !== undefined) {
+    if (hasExtra && patch.extra !== undefined) {
       const definitions = this.entityFields('item');
       for (const [key, value] of Object.entries(patch.extra)) {
         const def = requireDefinedField(definitions, key);
@@ -312,9 +331,34 @@ export class DemoStore {
         }
       }
     }
+    const nextTagIds = hasTags ? this.resolveTagIds(patch.tag_ids) : undefined;
     next.updated_at = new Date().toISOString();
     this.items.set(id, next);
+    if (nextTagIds !== undefined) {
+      if (nextTagIds.size === 0) {
+        this.itemTags.delete(id);
+      } else {
+        this.itemTags.set(id, nextTagIds);
+      }
+    }
     return clone(next);
+  }
+
+  private resolveTagIds(raw: unknown): Set<number> {
+    if (!Array.isArray(raw)) {
+      throw new ApiError(422, 'validation', 'tag_ids must be an array of tag ids');
+    }
+    const resolved = new Set<number>();
+    for (const tagId of raw) {
+      if (typeof tagId !== 'number' || !Number.isSafeInteger(tagId)) {
+        throw new ApiError(422, 'validation', 'tag_ids must contain whole numbers');
+      }
+      if (!this.tags.has(tagId)) {
+        throw new ApiError(404, 'not_found', `tag ${tagId} does not exist`);
+      }
+      resolved.add(tagId);
+    }
+    return resolved;
   }
 
   deleteItem(id: number): void {

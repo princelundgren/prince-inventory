@@ -1,12 +1,17 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { saveTags } from './save-tags';
-import { tagOption } from './tag-options';
+import * as client from '../api/generated/client';
+import { ApiError } from '../api/request';
+import { resolveTags, saveTags } from './save-tags';
+import { tagOption, type TagOption } from './tag-options';
 
 const cable = { id: 1, name: 'cable' };
 const usb = { id: 2, name: 'USB' };
 const chosen = [tagOption(usb), { id: 'new', label: 'new' }];
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 function answerCreateWith(answer: () => Response) {
   const requests: string[] = [];
@@ -36,4 +41,41 @@ test('leaves the item as it was when a new tag is refused', async () => {
 
   await expect(saveTags(7, [cable], chosen)).rejects.toThrow(refusal.detail);
   expect(requests).toEqual(['POST /api/v1/tags']);
+});
+
+test('creates newly typed tags once, calls onCreated, and returns sorted unique tags', async () => {
+  const createTag = vi
+    .spyOn(client, 'createTag')
+    .mockResolvedValueOnce({ id: 10, name: 'Workshop' });
+  const createdCalls: [TagOption, { id: number; name: string }][] = [];
+  const typedA: TagOption = { id: 'new-1', label: ' Workshop ' };
+  const typedB: TagOption = { id: 'new-2', label: 'workshop' };
+  const existing = tagOption({ id: 2, name: 'cable' });
+
+  const resolved = await resolveTags([typedA, existing, typedB], (option, tag) => {
+    createdCalls.push([option, tag]);
+  });
+
+  expect(createTag).toHaveBeenCalledTimes(1);
+  expect(createTag).toHaveBeenCalledWith({ name: ' Workshop ' });
+  expect(createdCalls).toEqual([
+    [typedA, { id: 10, name: 'Workshop' }],
+    [typedB, { id: 10, name: 'Workshop' }],
+  ]);
+  expect(resolved).toEqual([
+    { id: 2, name: 'cable' },
+    { id: 10, name: 'Workshop' },
+  ]);
+});
+
+test('labels tag name validation refusals so the form marks Tags instead of Name', async () => {
+  vi.spyOn(client, 'createTag').mockRejectedValueOnce(
+    new ApiError(422, 'validation', 'name exceeds maximum length of 256 characters (got 300)'),
+  );
+
+  await expect(resolveTags([{ id: 'long', label: 'x'.repeat(300) }])).rejects.toMatchObject({
+    status: 422,
+    code: 'validation',
+    message: 'tag name exceeds maximum length of 256 characters (got 300)',
+  });
 });

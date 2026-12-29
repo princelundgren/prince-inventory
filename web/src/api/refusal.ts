@@ -14,6 +14,7 @@ export interface Refusal {
 /** By the start of the server's message. The pattern keeps what follows the field's name. */
 const MESSAGES: [field: string, pattern: RegExp][] = [
   ['name', /^name (.*)$/],
+  ['tags', /^tag name (.*)$/],
   ['description', /^description (.*)$/],
   // A negative quantity is refused while the request is read, which wraps the message.
   ['quantity', /(?:^|: )quantity (cannot be negative \(got -\d+\))/],

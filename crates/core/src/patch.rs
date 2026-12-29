@@ -4,7 +4,7 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
-use crate::{Item, ItemDraft, Location, LocationDraft, LocationId, Quantity};
+use crate::{Item, ItemDraft, Location, LocationDraft, LocationId, Quantity, TagId};
 
 /// A change to an item. In `extra`, a `null` removes that key and keys left out are kept.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -53,6 +53,14 @@ pub struct ItemPatch {
     )]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub archived: Option<bool>,
+    /// Replaces the item's tags.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub tag_ids: Option<Vec<TagId>>,
 }
 
 impl ItemPatch {
@@ -67,11 +75,13 @@ impl ItemPatch {
                 location_id: None,
                 extra,
                 archived: None,
+                tag_ids: None,
             } if extra.as_ref().is_none_or(Map::is_empty)
         )
     }
 
-    /// The writable fields `item` has once patched.
+    /// The writable fields `item` has once patched. Because [`Item`] does not carry its tags,
+    /// `tag_ids` is empty when this patch omits it.
     pub fn apply(&self, item: &Item) -> ItemDraft {
         ItemDraft {
             name: self.name.clone().unwrap_or_else(|| item.name.clone()),
@@ -83,6 +93,7 @@ impl ItemPatch {
             location_id: self.location_id.unwrap_or(item.location_id),
             extra: merged(&item.extra, self.extra.as_ref()),
             archived: self.archived.unwrap_or(item.archived),
+            tag_ids: self.tag_ids.clone().unwrap_or_default(),
         }
     }
 }
@@ -223,7 +234,14 @@ mod tests {
 
     #[test]
     fn null_elsewhere_and_unknown_members_are_refused() {
-        for member in ["name", "description", "quantity", "extra", "archived"] {
+        for member in [
+            "name",
+            "description",
+            "quantity",
+            "extra",
+            "archived",
+            "tag_ids",
+        ] {
             assert!(patch(json!({ member: null })).is_err(), "{member}");
         }
         assert!(patch(json!({"quantiy": 2})).is_err());
@@ -234,9 +252,39 @@ mod tests {
         for empty in [json!({}), json!({"extra": {}})] {
             assert!(patch(empty).unwrap().is_empty());
         }
-        for change in [json!({"location_id": null}), json!({"extra": {"a": null}})] {
+        for change in [
+            json!({"location_id": null}),
+            json!({"extra": {"a": null}}),
+            json!({"tag_ids": []}),
+            json!({"tag_ids": [1]}),
+        ] {
             assert!(!patch(change).unwrap().is_empty());
         }
+    }
+
+    #[test]
+    fn tag_ids_round_trip_and_omit_when_absent() {
+        let with_tags = patch(json!({"tag_ids": [3, 1]})).unwrap();
+        assert_eq!(with_tags.tag_ids, Some(vec![TagId(3), TagId(1)]));
+        assert_eq!(
+            serde_json::to_value(&with_tags).unwrap(),
+            json!({"tag_ids": [3, 1]})
+        );
+        assert_eq!(with_tags.apply(&stored()).tag_ids, vec![TagId(3), TagId(1)]);
+
+        let cleared = patch(json!({"tag_ids": []})).unwrap();
+        assert_eq!(cleared.tag_ids, Some(Vec::new()));
+        assert_eq!(
+            serde_json::to_value(&cleared).unwrap(),
+            json!({"tag_ids": []})
+        );
+
+        let absent = patch(json!({"name": "awl"})).unwrap();
+        assert_eq!(absent.tag_ids, None);
+        assert_eq!(
+            serde_json::to_value(&absent).unwrap(),
+            json!({"name": "awl"})
+        );
     }
 
     #[test]

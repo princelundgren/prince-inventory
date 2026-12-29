@@ -16,6 +16,7 @@ test('finds the custom field that the server names by its key', () => {
 
 test.each([
   ['name', 'name cannot be empty', 'cannot be empty'],
+  ['tags', 'tag name cannot be empty', 'cannot be empty'],
   [
     'description',
     'description exceeds maximum length of 16384 characters (got 20000)',

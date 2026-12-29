@@ -3587,6 +3587,13 @@
           },
           "quantity": {
             "$ref": "#/components/schemas/Quantity"
+          },
+          "tag_ids": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagId"
+            },
+            "description": "Tags to put on the item."
           }
         },
         "additionalProperties": false
@@ -3629,6 +3636,13 @@
           },
           "quantity": {
             "$ref": "#/components/schemas/Quantity"
+          },
+          "tag_ids": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagId"
+            },
+            "description": "Replaces the item's tags."
           }
         },
         "additionalProperties": false

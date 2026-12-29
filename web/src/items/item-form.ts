@@ -1,4 +1,4 @@
-import type { FieldDefinition, Item, ItemPatch } from '../api/generated/model';
+import type { FieldDefinition, Item, ItemPatch, Tag } from '../api/generated/model';
 import {
   fieldChanges,
   fieldTexts,
@@ -6,6 +6,7 @@ import {
   wholeNumberProblem,
   type FieldTexts,
 } from '../fields/field-form';
+import { tagOption, tagsChanged, uniqueTagIds, type TagOption } from '../tags/tag-options';
 
 /** What the controls of the item form hold. */
 export interface ItemForm {
@@ -14,11 +15,13 @@ export interface ItemForm {
   quantity: string;
   /** The id of the location, or empty for none. */
   location: string;
+  tags: TagOption[];
   fields: FieldTexts;
 }
 
 export interface ItemFormChanges {
   patch: ItemPatch;
+  tagsChanged: boolean;
   quantityProblem: string | undefined;
   /** What is wrong with a changed custom field, by key. */
   fieldProblems: Map<string, string>;
@@ -30,15 +33,21 @@ export const EMPTY_ITEM: ItemForm = {
   description: '',
   quantity: '',
   location: '',
+  tags: [],
   fields: {},
 };
 
-export function itemForm(item: Item, definitions: FieldDefinition[]): ItemForm {
+export function itemForm(
+  item: Item,
+  definitions: FieldDefinition[],
+  tags: Tag[] = [],
+): ItemForm {
   return {
     name: item.name,
     description: item.description,
     quantity: String(item.quantity),
     location: String(item.location_id ?? ''),
+    tags: tags.map(tagOption),
     fields: fieldTexts(item.extra, definitions),
   };
 }
@@ -72,9 +81,26 @@ export function itemChanges(
   if (Object.keys(values).length > 0) {
     patch.extra = values;
   }
-  return { patch, quantityProblem, fieldProblems: problems };
+  const didTagsChange = tagsChanged(before.tags, after.tags);
+  if (
+    didTagsChange &&
+    after.tags.every(({ auxiliaryData }) => auxiliaryData?.tagId !== undefined)
+  ) {
+    patch.tag_ids = uniqueTagIds(after.tags);
+  }
+  return { patch, tagsChanged: didTagsChange, quantityProblem, fieldProblems: problems };
 }
 
-export function hasChanges({ patch, quantityProblem, fieldProblems }: ItemFormChanges): boolean {
-  return Object.keys(patch).length > 0 || quantityProblem !== undefined || fieldProblems.size > 0;
+export function hasChanges({
+  patch,
+  tagsChanged,
+  quantityProblem,
+  fieldProblems,
+}: ItemFormChanges): boolean {
+  return (
+    Object.keys(patch).length > 0 ||
+    tagsChanged ||
+    quantityProblem !== undefined ||
+    fieldProblems.size > 0
+  );
 }

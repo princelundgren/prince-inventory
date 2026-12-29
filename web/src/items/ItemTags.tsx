@@ -42,7 +42,7 @@ export function ItemTags({ itemId, tags }: ItemTagsProps) {
 }
 
 /** `Tokenizer` removes a tag on Backspace, also when the key is held to erase what was typed. */
-function keepTagsWhileErasing(event: KeyboardEvent) {
+export function keepTagsWhileErasing(event: KeyboardEvent) {
   const { key, repeat, target } = event;
   if (key === 'Backspace' && repeat && target instanceof HTMLInputElement && target.value === '') {
     event.stopPropagation();

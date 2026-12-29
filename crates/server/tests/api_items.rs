@@ -1,7 +1,7 @@
 mod common;
 
 use common::{problem, serve};
-use prince_inventory_core::{Item, LocationDraft, Page};
+use prince_inventory_core::{Item, LocationDraft, Page, Tag};
 use prince_inventory_server::{ServerOptions, build_router, db, service::Service};
 use reqwest::header;
 use serde_json::{Value, json};
@@ -64,11 +64,112 @@ async fn a_patch_tells_null_from_left_out() {
     let cleared = patch(json!({"location_id": null})).await.unwrap();
     assert_eq!(cleared.json::<Item>().await.unwrap().location_id, None);
 
-    for refused in [json!({"name": null}), json!({"quantiy": 2})] {
+    for refused in [
+        json!({"name": null}),
+        json!({"tag_ids": null}),
+        json!({"quantiy": 2}),
+    ] {
         let response = patch(refused).await.unwrap();
         problem(response, 422, "validation").await;
     }
     assert_eq!(service.get_item(item.id).await.unwrap().name, "awl");
+}
+
+#[tokio::test]
+async fn item_tags_can_be_set_on_create_and_patch_atomically() {
+    let (base, service, _dir) = serve().await;
+    let http = common::http();
+    let tools = service.create_tag("tools").await.unwrap();
+    let spare = service.create_tag("spare").await.unwrap();
+
+    // Unknown tag on create returns 404 and leaves no item behind.
+    let bad_create = http
+        .post(format!("{base}/items"))
+        .json(&json!({"name": "ghost", "tag_ids": [tools.id.0, 999]}))
+        .send()
+        .await
+        .unwrap();
+    problem(bad_create, 404, "not_found").await;
+    let listed: Page<Item> = http
+        .get(format!("{base}/items"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(listed.total, 0);
+
+    // Create with tag_ids sets them atomically.
+    let item = create(
+        &base,
+        json!({"name": "drill", "tag_ids": [tools.id.0, tools.id.0]}),
+    )
+    .await;
+    let url = format!("{base}/items/{}", item.id.0);
+    let tags: Vec<Tag> = http
+        .get(format!("{url}/tags"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(tags, vec![tools.clone()]);
+
+    // Patch omitting tag_ids keeps tags untouched.
+    let renamed: Item = http
+        .patch(&url)
+        .json(&json!({"name": "driver"}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(renamed.name, "driver");
+    assert_eq!(
+        service.item_tags(item.id).await.unwrap(),
+        vec![tools.clone()]
+    );
+
+    // Patch with unknown tag returns 404 and rolls back name and tag changes.
+    let bad_patch = http
+        .patch(&url)
+        .json(&json!({"name": "nope", "tag_ids": [spare.id.0, 777]}))
+        .send()
+        .await
+        .unwrap();
+    problem(bad_patch, 404, "not_found").await;
+    assert_eq!(service.get_item(item.id).await.unwrap(), renamed);
+    assert_eq!(
+        service.item_tags(item.id).await.unwrap(),
+        vec![tools.clone()]
+    );
+
+    // Patch with only tag_ids updates updated_at and replaces tags.
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    let retagged: Item = http
+        .patch(&url)
+        .json(&json!({"tag_ids": [spare.id.0]}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_ne!(retagged.updated_at, renamed.updated_at);
+    assert_eq!(service.item_tags(item.id).await.unwrap(), vec![spare]);
+
+    // Patch with empty tag_ids clears tags.
+    let cleared = http
+        .patch(&url)
+        .json(&json!({"tag_ids": []}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(cleared.status(), 200);
+    assert!(service.item_tags(item.id).await.unwrap().is_empty());
 }
 
 #[tokio::test]

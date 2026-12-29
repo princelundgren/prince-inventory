@@ -92,6 +92,9 @@ pub struct ItemDraft {
     pub extra: Map<String, Value>,
     #[serde(default)]
     pub archived: bool,
+    /// Tags to put on the item.
+    #[serde(default)]
+    pub tag_ids: Vec<TagId>,
 }
 
 fn one() -> Quantity {
@@ -108,6 +111,7 @@ impl ItemDraft {
             location_id: None,
             extra: Map::new(),
             archived: false,
+            tag_ids: Vec::new(),
         }
     }
 }
@@ -227,5 +231,15 @@ mod tests {
 
         assert!(serde_json::from_value::<ItemDraft>(typo.clone()).is_err());
         assert!(serde_json::from_value::<LocationDraft>(typo).is_err());
+    }
+
+    #[test]
+    fn an_item_draft_accepts_tag_ids_and_refuses_null() {
+        let draft: ItemDraft =
+            serde_json::from_value(json!({"name": "saw", "tag_ids": [2, 1]})).unwrap();
+        assert_eq!(draft.tag_ids, vec![TagId(2), TagId(1)]);
+        assert!(
+            serde_json::from_value::<ItemDraft>(json!({"name": "saw", "tag_ids": null})).is_err()
+        );
     }
 }
