@@ -1,0 +1,74 @@
+---
+status: draft
+---
+
+# Picture library — Design
+
+## Goal
+
+An item without a photo can still be recognised at a glance. When adding or editing an item, one
+picks a built-in drawing or adds a photo of one's own.
+
+## Behaviour
+
+- **On the item form**: **Picture** offers a search over the library, browsing by category, and
+  **Add photo**. Each choice is a name with its drawing. Those that match the item's name are shown
+  first; none is chosen for you.
+- **A new item's photo** is chosen on the form and uploaded once the item is saved. If the upload
+  fails, the item is kept, and its page says so and offers to add the photo again.
+- **What is shown**, in the list, the gallery and on the item's page: the item's photo if it has
+  one, else its drawing, else what is there today: a placeholder in the list and gallery, and no
+  picture on the item's page. A drawing does not open a larger view.
+- **Without the web app**: `pinv pictures [words]` finds ids, `--picture <id>` sets one when an
+  item is added or edited, and `--no-picture` removes it on edit. `pinv` refuses an id that is not
+  in the server's library.
+- Locations have no drawings.
+
+## The library
+
+- Names and drawings are separate, both in `pictures/`: a few thousand names of physical household
+  things, and a few hundred drawings that they share, such as one hammer for mallets and sledge
+  hammers. A name gets a drawing of its own where the shared one would mislead.
+- The names start from [Shopify's product taxonomy](https://github.com/Shopify/product-taxonomy),
+  cut down to things people keep at home. Its MIT license notice goes in `about.hbs`, so that each
+  time `THIRD-PARTY-LICENSES.txt` is written again, the notice is in it.
+- A drawing has no background. In dark mode the app puts a grey tile behind it, since dark parts
+  such as cables would vanish; in light mode it needs none.
+- The drawings are drawn for this project. `pictures/AGENTS.md` sets the style, so that any person
+  or agent can add one.
+- The index is compiled into the server, with or without `embed-web`, and served by
+  `GET /api/v1/pictures` (read access). The picker and `pinv pictures` both use it, so they list
+  the same names.
+- The drawings ship inside the web app: no request leaves the server, and it works offline. They
+  are separate files, not part of the app's JavaScript.
+- A test holds each file to the frame, the elements and their attributes, the colours and the size
+  in the style guide. It also checks that every name's drawing exists, that every file is used by
+  the name with its id, and that the index has unique, well-formed ids in order and only the
+  guide's categories.
+
+## Data
+
+- `items.picture`: a name's id or `null`, set through the item requests; `null` in a `PATCH` clears
+  it. Storing the name, not the drawing, lets a drawing added later for that name reach existing
+  items.
+- The server checks the id's form (lower case, digits and hyphens, at most 64), not that the name
+  exists. An unknown id is treated as none, so an archive from a newer version with more names still
+  shows its items.
+- The archive gets a new format version, and the CSV export a column.
+
+## Alternatives
+
+| Option | Why not |
+| --- | --- |
+| Upload the chosen drawing as an attachment | No schema change, but it fills the file list, a later photo would not replace it, and a redrawn picture would not reach existing items |
+| A custom field | Custom fields belong to the user |
+| One drawing for every name | Thousands to draw and check, and many variants look alike when small |
+| Writing the list of names from nothing | Shopify's open list already covers the kinds of things |
+| An existing icon set | The ones tried are mostly symbols, emoji and arrows, and have gaps among household tools |
+| Product photos from an online database | Sends requests out of the server, and licenses that require attribution on each photo |
+
+## Delivery
+
+1. This design and the style guide.
+2. The field, API, `pinv`, export, and the picker, with a first set of names and drawings.
+3. The rest of the names and drawings, in batches by category.
