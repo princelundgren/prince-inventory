@@ -18,6 +18,8 @@ import { itemQuery, itemTagsQuery } from '../items/item-query';
 import { ItemTags } from '../items/ItemTags';
 import { QuantityControl } from '../items/QuantityControl';
 import { LocationTrail } from '../locations/LocationTrail';
+import { ItemDrawing } from '../pictures/ItemDrawing';
+import { useDrawing } from '../pictures/use-drawing';
 import { Description } from '../text/Description';
 import { ItemNotFound, NotLoaded } from './missing-data';
 import { RecordOverview, RecordPage } from './RecordPage';
@@ -74,6 +76,7 @@ interface ItemDetailsProps {
 }
 
 function ItemDetails({ item, tags, fields, files, comments }: ItemDetailsProps) {
+  const drawing = useDrawing(item.primary_image_id === null ? item.picture : null);
   return (
     <RecordPage
       hasOverview
@@ -84,8 +87,10 @@ function ItemDetails({ item, tags, fields, files, comments }: ItemDetailsProps) 
       <ItemActions item={item} />
       <RecordOverview
         photo={
-          item.primary_image_id !== null && (
+          item.primary_image_id !== null ? (
             <HeroPhoto primaryImageId={item.primary_image_id} name={item.name} files={files} />
+          ) : (
+            (drawing.isPending || drawing.url !== undefined) && <ItemDrawing url={drawing.url} />
           )
         }
         description={item.description !== '' && <Description text={item.description} />}

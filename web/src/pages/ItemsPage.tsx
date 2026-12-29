@@ -48,9 +48,9 @@ const NARROW = '(max-width: 768px)';
 const columns = (shownLocation: ShownLocation): TableColumn<PageItemItemsItem>[] => [
   {
     ...ITEM_COLUMNS.name,
-    renderCell: ({ id, name, description, archived, primary_image_id }) => (
+    renderCell: ({ id, name, description, archived, primary_image_id, picture }) => (
       <HStack gap={3} vAlign="center">
-        <ItemThumbnail attachmentId={primary_image_id} />
+        <ItemThumbnail attachmentId={primary_image_id} picture={picture} />
         <VStack style={{ minWidth: 0 }}>
           <HStack gap={2} vAlign="center" wrap="wrap">
             <Link href={`/items/${id}`} hasUnderline>

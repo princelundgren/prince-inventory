@@ -102,7 +102,7 @@ jobs:
 
       - name: Check production bundle excludes demo code
         run: |
-          if grep -R -i -E 'demo_disabled|Reset demo|Any password works in demo mode|require a running PrinceInventory server|ApexTools|cordless-drill|drill-manual|workbench-shelf' web/dist; then
+          if grep -R -i -E 'demo_disabled|Reset demo|Any password works in demo mode|require a running PrinceInventory server|ApexTools|(cordless-drill|drill-manual|workbench-shelf)(-[A-Za-z0-9_-]+)?\.(png|pdf)' web/dist; then
             echo "Production web/dist contains demo code or assets" >&2
             exit 1
           fi

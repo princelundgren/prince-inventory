@@ -3,13 +3,23 @@ import { Icon } from '@astryxdesign/core/Icon';
 import { thumbnailAddress } from '../files/files-query';
 import { useImageFallback } from '../files/use-image-fallback';
 import { PhotoIcon } from '../icons';
+import { DRAWING_TILE } from '../pictures/drawing-tile';
+import { useDrawing } from '../pictures/use-drawing';
+
+interface ItemThumbnailProps {
+  attachmentId: number | null;
+  /** The item's picture id, whose drawing shows when there is no photo. */
+  picture: string | null;
+}
 
 /**
- * Compact square thumbnail for an item row in List view, falling back to a consistent placeholder
- * frame when the item has no photo or the thumbnail fails to load.
+ * Compact square thumbnail for an item row in List view: the photo, else the drawing, else a
+ * placeholder frame, which also stands in for an image that fails to load.
  */
-export function ItemThumbnail({ attachmentId }: { attachmentId: number | null }) {
-  const src = attachmentId === null ? '' : thumbnailAddress(attachmentId, 'sm');
+export function ItemThumbnail({ attachmentId, picture }: ItemThumbnailProps) {
+  const drawing = useDrawing(attachmentId === null ? picture : null);
+  const src =
+    attachmentId === null ? (drawing.url ?? '') : thumbnailAddress(attachmentId, 'sm');
   const { showImage, onError } = useImageFallback(src);
 
   return (
@@ -31,7 +41,13 @@ export function ItemThumbnail({ attachmentId }: { attachmentId: number | null })
           loading="lazy"
           decoding="async"
           onError={onError}
-          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+          style={{
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+            display: 'block',
+            ...(attachmentId === null && DRAWING_TILE),
+          }}
         />
       ) : (
         <Icon icon={PhotoIcon} size="sm" color="tertiary" />
