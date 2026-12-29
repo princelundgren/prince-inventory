@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import {
+  containsLocation,
   holdsLocation,
   locationOptions,
   locationPath,
@@ -30,6 +31,13 @@ test('finds a location at any depth, and none outside', () => {
   expect(holdsLocation(house, 3)).toBe(true);
   expect(holdsLocation(house, 5)).toBe(false);
   expect(holdsLocation(house, undefined)).toBe(false);
+});
+
+test('opens the locations around one to show it, not the location itself', () => {
+  expect(containsLocation(house, 3)).toBe(true);
+  expect(containsLocation(garage, 3)).toBe(true);
+  expect(containsLocation(shelf, 3)).toBe(false);
+  expect(containsLocation(boat, 3)).toBe(false);
 });
 
 test('leads from the outermost location to the one asked for', () => {
