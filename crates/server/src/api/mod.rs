@@ -89,6 +89,7 @@ fn documented_routes() -> OpenApiRouter<Service> {
         .routes(routes!(attachments::list_location_attachments))
         .routes(routes!(attachments::get_attachment))
         .routes(routes!(attachments::download_attachment))
+        .routes(routes!(attachments::download_thumbnail))
         .routes(routes!(fields::list_fields))
         .routes(routes!(fields::get_field))
         .routes(routes!(fields::list_field_values))
@@ -168,7 +169,7 @@ pub(crate) fn router(
         .method_not_allowed_fallback(gate::method_not_allowed)
         .layer(DefaultBodyLimit::max(MAX_JSON_BODY_BYTES))
         .layer(middleware::from_fn(cross_site::refuse))
-        .layer(SetResponseHeaderLayer::overriding(
+        .layer(SetResponseHeaderLayer::if_not_present(
             header::CACHE_CONTROL,
             HeaderValue::from_static("no-store"),
         ))
