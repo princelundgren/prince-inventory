@@ -11,6 +11,7 @@ What changes for those who use PrinceInventory. Versions before 0.3.0 are on the
 
 ### New
 
+- Most images in file lists load as small thumbnails instead of the full files. AVIF and animated images still load in full.
 - Items and locations now include `primary_image_id` (their first inline image attachment), and `GET /api/v1/attachments/{id}/thumbnail?size=sm|md|lg` serves cached, EXIF-oriented WebP thumbnails with `ETag` revalidation. Images it cannot convert, such as AVIF and animated ones, are sent as the original file.
 - The item list has one search bar for words, tags and fields, which suggests values as you type. Buttons below it filter by tag, field and archived items, and show how many items have each value (the five most used first, then A–Z). The API has `tag_mode=any` and `GET /api/v1/tags/counts` for this.
 - Text custom fields in item and location forms suggest previously used values via a typeahead (most used first, with multi-line fallback), backed by `GET /api/v1/fields/{entity_type}/{key}/values`.

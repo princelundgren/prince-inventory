@@ -1,20 +1,24 @@
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Button } from '@astryxdesign/core/Button';
+import { Center } from '@astryxdesign/core/Center';
+import { ClickableCard } from '@astryxdesign/core/ClickableCard';
 import { useAnnounce } from '@astryxdesign/core/hooks';
+import { Icon } from '@astryxdesign/core/Icon';
 import { Lightbox } from '@astryxdesign/core/Lightbox';
 import { Link } from '@astryxdesign/core/Link';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { Heading, Text } from '@astryxdesign/core/Text';
-import { Thumbnail } from '@astryxdesign/core/Thumbnail';
 import { Timestamp } from '@astryxdesign/core/Timestamp';
 import { VStack } from '@astryxdesign/core/VStack';
 import { useState } from 'react';
 import { deleteAttachment } from '../api/generated/client';
 import type { Attachment, EntityType } from '../api/generated/model';
 import { useWrite } from '../api/use-write';
+import { PhotoIcon } from '../icons';
 import { fileKind, sizeText } from './file-kind';
-import { contentAddress } from './files-query';
+import { contentAddress, thumbnailAddress } from './files-query';
 import { FileUpload } from './FileUpload';
+import { useImageFallback } from './use-image-fallback';
 
 interface FileListProps {
   entityType: EntityType;
@@ -44,11 +48,7 @@ export function FileList({ entityType, id, files }: FileListProps) {
               key={file.id}
               startContent={
                 fileKind(file.mime_type) === 'image' && (
-                  <Thumbnail
-                    src={contentAddress(file.id)}
-                    alt={file.filename}
-                    onClick={() => setShownId(file.id)}
-                  />
+                  <FilePreview file={file} onOpen={() => setShownId(file.id)} />
                 )
               }
               label={
@@ -81,6 +81,42 @@ export function FileList({ entityType, id, files }: FileListProps) {
         hasZoom
       />
     </VStack>
+  );
+}
+
+function FilePreview({ file, onOpen }: { file: Attachment; onOpen: () => void }) {
+  const src = thumbnailAddress(file.id, 'sm');
+  const { showImage, onError } = useImageFallback(src);
+
+  return (
+    <ClickableCard
+      label={`View ${file.filename}`}
+      aria-haspopup="dialog"
+      padding={0}
+      width="var(--size-element-lg)"
+      height="var(--size-element-lg)"
+      onClick={onOpen}
+      style={{
+        overflow: 'hidden',
+        backgroundColor: 'var(--color-background-muted)',
+        flexShrink: 0,
+      }}
+    >
+      {showImage ? (
+        <img
+          src={src}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          onError={onError}
+          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+        />
+      ) : (
+        <Center width="100%" height="100%">
+          <Icon icon={PhotoIcon} size="sm" color="tertiary" />
+        </Center>
+      )}
+    </ClickableCard>
   );
 }
 
