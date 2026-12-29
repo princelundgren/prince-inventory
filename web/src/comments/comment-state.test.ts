@@ -6,6 +6,7 @@ import {
   commentTargetKey,
   isCommentEdited,
   MAX_COMMENT_LEN,
+  shownCommentLimit,
 } from './comment-state';
 import { commentsQuery } from './comments-query';
 
@@ -39,6 +40,12 @@ describe('comment state helpers', () => {
     expect(canSubmitComment('Replaced chuck')).toBe(true);
     expect(canSubmitComment(`  ${'a'.repeat(MAX_COMMENT_LEN)}  `)).toBe(true);
     expect(canSubmitComment('a'.repeat(MAX_COMMENT_LEN + 1))).toBe(false);
+  });
+
+  test('shownCommentLimit gives the limit only when the text is near it', () => {
+    const threshold = Math.floor(MAX_COMMENT_LEN * 0.8);
+    expect(shownCommentLimit('a'.repeat(threshold))).toBeUndefined();
+    expect(shownCommentLimit('a'.repeat(threshold + 1))).toBe(MAX_COMMENT_LEN);
   });
 
   test('commentExcerpt keeps short single-line text and trims long or multi-line bodies', () => {
