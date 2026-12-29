@@ -11,9 +11,11 @@ import { LocationContents } from './LocationContents';
 
 export function LocationActions({ location }: { location: Location }) {
   return (
-    <HStack gap={2}>
-      <Button label="Edit" href={`/locations/${location.id}/edit`} />
-      <Button label="Show items" href={listAddress(inLocation({}, location.id))} />
+    <HStack gap={6} justify="between" wrap="wrap">
+      <HStack gap={2} wrap="wrap">
+        <Button label="Edit" href={`/locations/${location.id}/edit`} />
+        <Button label="Show items" href={listAddress(inLocation({}, location.id))} />
+      </HStack>
       <DeleteButton location={location} />
     </HStack>
   );
@@ -28,7 +30,7 @@ function DeleteButton({ location }: { location: Location }) {
 
   return (
     <>
-      <Button label="Delete" onClick={ask} />
+      <Button label="Delete" variant="destructive" onClick={ask} />
       <AlertDialog
         isOpen={isAsking}
         onOpenChange={cancel}

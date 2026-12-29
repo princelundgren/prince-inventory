@@ -22,6 +22,7 @@ The database and the backup format change (archive version 2): an older server d
 - On wide screens the pages of an item and a location with a photo show it and the description beside the details.
 - On both pages the location path is under the title.
 - On those pages the file dropzone takes one row, and the comment box is one line until you type in it.
+- Delete on those pages looks destructive and stands apart from the other buttons.
 - The location path of an item or location is underlined, so that it reads as links.
 - With no items yet, the item list and the label page explain what to add and have a **New item** button.
 - The pages of items and locations show their first photo at the top. Click it to see the original.

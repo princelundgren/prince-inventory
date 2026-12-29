@@ -16,14 +16,16 @@ export function ItemActions({ item }: { item: Item }) {
   );
 
   return (
-    <HStack gap={2} wrap="wrap">
-      <Button label="Edit" href={`/items/${item.id}/edit`} />
-      <Button label="Print label" href={`/items/${item.id}/label`} />
-      <Button
-        label={item.archived ? 'Unarchive' : 'Archive'}
-        isLoading={archive.isPending}
-        onClick={() => archive.mutate()}
-      />
+    <HStack gap={6} justify="between" wrap="wrap">
+      <HStack gap={2} wrap="wrap">
+        <Button label="Edit" href={`/items/${item.id}/edit`} />
+        <Button label="Print label" href={`/items/${item.id}/label`} />
+        <Button
+          label={item.archived ? 'Unarchive' : 'Archive'}
+          isLoading={archive.isPending}
+          onClick={() => archive.mutate()}
+        />
+      </HStack>
       <DeleteButton item={item} />
     </HStack>
   );
@@ -36,7 +38,7 @@ function DeleteButton({ item }: { item: Item }) {
 
   return (
     <>
-      <Button label="Delete" onClick={() => setIsAsking(true)} />
+      <Button label="Delete" variant="destructive" onClick={() => setIsAsking(true)} />
       <AlertDialog
         isOpen={isAsking}
         onOpenChange={(isOpen) => {
