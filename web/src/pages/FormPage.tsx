@@ -15,6 +15,7 @@ import { readAgain, writeFailure } from '../api/use-write';
 import { LeaveGuard } from './LeaveGuard';
 import { PageTitle } from './PageTitle';
 import { useFocusIfLost } from './use-focus-if-lost';
+import { showDescriptions } from './use-focus-refused';
 import { useIsMounted } from './use-is-mounted';
 
 interface FormPageProps {
@@ -32,12 +33,16 @@ interface FormPageProps {
   children: (problemOf: (field: string) => string | undefined) => ReactNode;
 }
 
-/** A page with a form, which asks before what was typed is lost. */
+/**
+ * A page with a form, which asks before what was typed is lost. Save and Cancel stay at the bottom
+ * of the window while the form is longer than it.
+ */
 export function FormPage(props: FormPageProps) {
   const { title, hasChanges, check, save, cancelHref, labels, children } = props;
   const form = useRef<HTMLFormElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
+  const banner = useRef<HTMLDivElement>(null);
   const isSaved = useRef(false);
   const isOnPage = useIsMounted();
   const navigate = useNavigate();
@@ -70,9 +75,16 @@ export function FormPage(props: FormPageProps) {
     onSettled: () => void readAgain(queryClient),
   });
   useFocusIfLost(heading);
+  /** Focuses the first field marked wrong, and says whether there is one. */
+  const focusInvalid = () => {
+    const field = form.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    field?.focus();
+    showDescriptions(field);
+    return Boolean(field);
+  };
   useEffect(() => {
-    if (saving.error !== null) {
-      form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+    if (saving.error !== null && !focusInvalid()) {
+      banner.current?.scrollIntoView({ block: 'nearest' });
     }
   }, [saving.error]);
   const refused = saving.error === null ? undefined : refusedField(saving.error);
@@ -93,13 +105,17 @@ export function FormPage(props: FormPageProps) {
       saveButton.current?.focus();
       saving.mutate();
     } else {
-      form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+      focusInvalid();
     }
   };
 
   return (
     <VStack padding={6} gap={4} maxWidth={640}>
       <PageTitle page={title} />
+      {/* What is focused or scrolled into view stops above the bar with Save and Cancel. */}
+      <style>
+        {'html { scroll-padding-bottom: calc(var(--size-element-lg) + var(--spacing-8)); }'}
+      </style>
       <Heading level={1} ref={heading} tabIndex={-1} style={{ outline: 'none' }}>
         {title}
       </Heading>
@@ -116,9 +132,20 @@ export function FormPage(props: FormPageProps) {
         <VStack gap={4}>
           <FormLayout inert={saving.isPending}>{children(problemOf)}</FormLayout>
           {saving.isError && !hasCode(saving.error, 'unauthenticated') && (
-            <Banner role="alert" status="error" title={failure(saving.error)} />
+            <Banner ref={banner} role="alert" status="error" title={failure(saving.error)} />
           )}
-          <HStack gap={2}>
+          <HStack
+            gap={2}
+            paddingBlock={3}
+            style={{
+              position: 'sticky',
+              bottom: 0,
+              // Above the layers that inputs have of their own.
+              zIndex: 1,
+              backgroundColor: 'var(--color-background-surface)',
+              borderTop: 'var(--border-width) solid var(--color-border)',
+            }}
+          >
             <Button
               ref={saveButton}
               label="Save"

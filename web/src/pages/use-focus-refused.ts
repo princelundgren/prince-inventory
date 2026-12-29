@@ -1,6 +1,16 @@
 import { useEffect, type RefObject } from 'react';
 
 /**
+ * Scrolls what describes the field, such as its error message, into view: focusing the field
+ * scrolls only as far as the field itself.
+ */
+export function showDescriptions(field: Element | null | undefined) {
+  for (const id of field?.getAttribute('aria-describedby')?.split(' ') ?? []) {
+    document.getElementById(id)?.scrollIntoView({ block: 'nearest' });
+  }
+}
+
+/**
  * Puts the focus on the field marked wrong once the answer is in, with its value selected, so that
  * typing replaces it, and with its message in view.
  */
@@ -12,10 +22,7 @@ export function useFocusRefused(form: RefObject<HTMLFormElement | null>, isSendi
       if (field instanceof HTMLInputElement) {
         field.select();
       }
-      // The focus scrolls a dialog only as far as the field, and the message is under it.
-      for (const id of field?.getAttribute('aria-describedby')?.split(' ') ?? []) {
-        document.getElementById(id)?.scrollIntoView({ block: 'nearest' });
-      }
+      showDescriptions(field);
     }
   }, [form, isSending]);
 }

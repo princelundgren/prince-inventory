@@ -1,10 +1,17 @@
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
-import { PowerSearch, type PowerSearchFilter } from '@astryxdesign/core/PowerSearch';
+import { useMediaQuery } from '@astryxdesign/core/hooks';
+import { Kbd } from '@astryxdesign/core/Kbd';
+import {
+  PowerSearch,
+  type PowerSearchFilter,
+  type PowerSearchHandle,
+} from '@astryxdesign/core/PowerSearch';
 import type { SearchSource } from '@astryxdesign/core/Typeahead';
 import { VStack } from '@astryxdesign/core/VStack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
+import { useLocation, useNavigationType } from 'react-router';
 import {
   fieldValuesQuery,
   itemFieldsQuery,
@@ -20,15 +27,29 @@ import {
   withTokens,
 } from './filter-tokens';
 import type { ItemFilter } from './item-filter';
+import { wantsSearchFocus } from './search-shortcut';
 
 interface ItemFilterBarProps {
   filter: ItemFilter;
   onChange: (filter: ItemFilter) => void;
 }
 
-/** Unified smart search and filter bar with value-only autocomplete and faceted filter buttons. */
+/**
+ * Unified smart search and filter bar with value-only autocomplete and faceted filter buttons.
+ * Takes the focus when a navigation asks for the search, as the search shortcut's does.
+ */
 export function ItemFilterBar({ filter, onChange }: ItemFilterBarProps) {
   const queryClient = useQueryClient();
+  const search = useRef<PowerSearchHandle>(null);
+  const location = useLocation();
+  const navigationType = useNavigationType();
+  // Browsers do not tell whether there is a keyboard; a mouse or trackpad suggests one.
+  const hasFinePointer = useMediaQuery('(hover: hover) and (pointer: fine)');
+  useEffect(() => {
+    if (wantsSearchFocus(location.state, navigationType)) {
+      search.current?.focusTypeahead();
+    }
+  }, [location, navigationType]);
   const tags = useQuery(tagsQuery);
   const fields = useQuery(itemFieldsQuery);
   const archived = filter.archived && filter.archived !== 'exclude' ? filter.archived : undefined;
@@ -84,6 +105,8 @@ export function ItemFilterBar({ filter, onChange }: ItemFilterBarProps) {
         />
       )}
       <PowerSearch
+        handleRef={search}
+        endContent={hasFinePointer ? <Kbd keys="mod+k" /> : undefined}
         label="Search and filter items"
         placeholder="Search items, tags, or fields…"
         startIcon="search"
