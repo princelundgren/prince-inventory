@@ -23,6 +23,7 @@ The database and the backup format change (archive version 2): an older server d
 - Text custom fields in item and location forms suggest previously used values via a typeahead (most used first, with multi-line fallback), backed by `GET /api/v1/fields/{entity_type}/{key}/values`.
 - Item tags can be set atomically when creating or editing an item via `tag_ids` on `POST /api/v1/items` and `PATCH /api/v1/items/{id}`, in `pinv item add --tag` as a single request, and directly in the web app's item form.
 - A static browser demo (`VITE_DEMO=1`, `pnpm --dir web dev:demo`) runs the web app with a 300-item sample household dataset (280 active and 20 archived items, 32 locations up to 4 levels deep, 21 tags, typed custom fields, 54 comments, and lightweight category illustrations) in memory without a server, with a **Reset demo** button and automatic GitHub Pages deployment.
+- A reproducible sample archive generator (`cargo run -p prince-inventory-server --example sample_archive -- sample-inventory.tar.gz`) builds a valid archive v2 `.tar.gz` of the 300-item sample dataset for importing into any fresh server via `pinv import archive`.
 - Files and screenshots can be attached by dragging and dropping onto the upload dropzone or pasting from the clipboard (`Ctrl+V` / `Cmd+V`) on item and location pages.
 
 ## v0.4.0
