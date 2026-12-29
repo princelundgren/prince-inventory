@@ -394,11 +394,11 @@ The first version signs in, browses, searches and filters. What [Changing things
 - **Requests**: One function sends every request. An error answer is thrown as an error that carries the status, and the `code` and `detail` when the body is a problem document.
 - **Queries**: Orval can also generate TanStack Query hooks, but that about doubles the generated code. The few queries are written by hand around the generated functions. A read is tried again after a network failure or a `5xx`, but not after a `4xx`, which would only delay the message. A write is never tried again, since it may have been done.
 
-**Loading**: The item list, the gallery and the pages of an item and a location show Astryx `Skeleton`s in the layout to come, built from the same table columns, list, grid and overview, so little moves when the data arrives. A record page is outlined as for one with a photo, since that is not known yet. The skeletons are hidden from screen readers, which get a hidden `Spinner`'s announcement. The row of filter buttons is outlined too, with a guessed number of buttons and no announcement of its own. Other pages show a spinner.
+**Loading**: The item list, the gallery and the pages of an item and a location show Astryx `Skeleton`s in the layout to come, built from the same table columns, list, grid and overview, so little moves when the data arrives. A record page is outlined as for one with a photo, since that is not known yet. The skeletons are hidden from screen readers, which get a hidden `Spinner`'s announcement. The row of filter buttons is outlined too, with a guessed number of buttons and no announcement of its own. Other pages show a spinner. The photos of the gallery and the one at the top of a record page then fade in as each loads; the small thumbnails of list rows do not, being looked at too often for it. With `prefers-reduced-motion` nothing fades.
 
 **Tab titles**: Each page names the browser tab after itself, as in `Cordless drill · PrinceInventory`, with React's `<title>` element. The one in `index.html` stays, for the moments before a page has its data; React puts its own before it, and a browser takes the first.
 
-**Signing in**: `GET auth/session` chooses between first-run setup, sign-in and the app. None of the three has an address of its own, so a link to an item still opens that item after signing in. The app has a button to sign out. Signing out, or an `unauthenticated` answer to any request, drops the data the app holds and then asks for the session again, which brings back the sign-in page. So do `setup_required` and `already_set_up`, the answers to a sign-in or setup page that is out of date. When the session cannot be read, the app says why and offers to try again.
+**Signing in**: `GET auth/session` chooses between first-run setup, sign-in and the app. None of the three has an address of its own, so a link to an item still opens that item after signing in. The top bar has a way to sign out. Signing out, or an `unauthenticated` answer to any request, drops the data the app holds and then asks for the session again, which brings back the sign-in page. So do `setup_required` and `already_set_up`, the answers to a sign-in or setup page that is out of date. When the session cannot be read, the app says why and offers to try again.
 
 **Addresses**
 
@@ -444,7 +444,7 @@ The first version signs in, browses, searches and filters. What [Changing things
 | `/settings/api-keys` | API keys |
 | `/settings/sign-in` | Codes and passkeys |
 
-The top bar leads to the settings, the item list to a new item and to the page of the location it shows, and the sidebar to a new location. A new item starts in the location that the list shows (`/items/new?location={id}`).
+The top bar leads to the settings and signs out, with two buttons or, in a window of 480 pixels or less, where they would cut off the app's name, with one menu. The item list leads to a new item and to the page of the location it shows, and the sidebar to a new location. A new item starts in the location that the list shows (`/items/new?location={id}`).
 
 **Forms** are pages, not dialogs: an item form has a control for every custom field, which a dialog on a phone has no room for, and the browser's back button leaves it.
 

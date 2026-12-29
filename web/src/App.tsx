@@ -1,19 +1,13 @@
 import { AppShell } from '@astryxdesign/core/AppShell';
 import { Banner } from '@astryxdesign/core/Banner';
-import { Button } from '@astryxdesign/core/Button';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { LinkProvider } from '@astryxdesign/core/Link';
 import { Theme } from '@astryxdesign/core/theme';
-import { useToast } from '@astryxdesign/core/Toast';
 import { TopNav, TopNavHeading } from '@astryxdesign/core/TopNav';
-import { QueryClientProvider, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { createBrowserRouter, createHashRouter, Link, Outlet, ScrollRestoration } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
-import { logOut } from './api/generated/client';
 import { createQueryClient } from './api/query-client';
-import { hasCode } from './api/request';
-import { renewSession } from './api/session';
 import { defaultThemeSlug, themes } from './astryx-themes';
 import { SearchShortcut } from './items/SearchShortcut';
 import { Logo } from './Logo';
@@ -30,58 +24,9 @@ import { LocationPage } from './pages/LocationPage';
 import { PageTitle } from './pages/PageTitle';
 import { SignInSettingsPage } from './pages/SignInSettingsPage';
 import { SessionGate } from './SessionGate';
+import { TopBarActions } from './TopBarActions';
 
 const queryClient = createQueryClient();
-
-function SignOutButton() {
-  const queryClient = useQueryClient();
-  const showToast = useToast();
-  const signOut = useMutation({
-    mutationFn: () => logOut(),
-    onSuccess: () => renewSession(queryClient),
-    onError: (error) => {
-      if (!hasCode(error, 'unauthenticated')) {
-        showToast({ type: 'error', body: `Not signed out: ${error.message}` });
-      }
-    },
-  });
-  return (
-    <Button
-      label="Sign out"
-      variant="ghost"
-      isLoading={signOut.isPending}
-      onClick={() => signOut.mutate()}
-    />
-  );
-}
-
-function ResetDemoButton() {
-  const queryClient = useQueryClient();
-  const showToast = useToast();
-  const [isResetting, setIsResetting] = useState(false);
-
-  async function handleReset() {
-    setIsResetting(true);
-    try {
-      const { resetDemoStore } = await import('./demo/store');
-      resetDemoStore();
-      queryClient.removeQueries({ type: 'inactive' });
-      await queryClient.resetQueries();
-      showToast({ body: 'Demo data reset' });
-    } finally {
-      setIsResetting(false);
-    }
-  }
-
-  return (
-    <Button
-      label="Reset demo"
-      variant="ghost"
-      isLoading={isResetting}
-      onClick={() => void handleReset()}
-    />
-  );
-}
 
 function DemoBanner() {
   return (
@@ -123,12 +68,7 @@ function Layout() {
             heading={
               <TopNavHeading logo={<Logo size={24} />} heading="PrinceInventory" headingHref="/" />
             }
-            endContent={
-              <>
-                <Button label="Settings" variant="ghost" href="/settings/fields" />
-                {import.meta.env.VITE_DEMO === '1' ? <ResetDemoButton /> : <SignOutButton />}
-              </>
-            }
+            endContent={<TopBarActions />}
           />
         }
       >
