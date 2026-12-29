@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <g stroke="#16161d" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+    <g>
+      <rect x="14" y="14" width="100" height="100" rx="7" fill="#c98a4b"/>
+      <rect x="24" y="24" width="80" height="80" fill="#ffffff"/>
+      <rect x="24" y="44" width="20" height="20" fill="#3a3f4a"/>
+      <rect x="24" y="84" width="20" height="20" fill="#3a3f4a"/>
+      <rect x="44" y="24" width="20" height="20" fill="#3a3f4a"/>
+      <rect x="44" y="64" width="20" height="20" fill="#3a3f4a"/>
+      <rect x="64" y="44" width="20" height="20" fill="#3a3f4a"/>
+      <rect x="64" y="84" width="20" height="20" fill="#3a3f4a"/>
+      <rect x="84" y="24" width="20" height="20" fill="#3a3f4a"/>
+      <rect x="84" y="64" width="20" height="20" fill="#3a3f4a"/>
+      <circle cx="54" cy="54" r="8" fill="#d94f3d"/>
+      <circle cx="94" cy="54" r="8" fill="#d94f3d"/>
+      <circle cx="34" cy="74" r="8" fill="#f2a20c"/>
+      <circle cx="74" cy="94" r="8" fill="#f2a20c"/>
+    </g>
+  </g>
+</svg>
