@@ -189,6 +189,17 @@ export async function handleDemoRequest<T>(
   }
 
   // Attachments
+  const attachmentThumbnailMatch = /^\/api\/v1\/attachments\/([^/]+)\/thumbnail$/.exec(path);
+  if (attachmentThumbnailMatch && method === 'GET') {
+    const id = readId(attachmentThumbnailMatch[1]!);
+    for (const key of params.keys()) {
+      if (key !== 'size') {
+        throw new ApiError(400, 'invalid_request', `unknown query parameter '${key}'`);
+      }
+    }
+    const size = params.get('size') ?? undefined;
+    return (await store.getThumbnail(id, size)) as T;
+  }
   const attachmentMatch = /^\/api\/v1\/attachments\/([^/]+)$/.exec(path);
   if (attachmentMatch) {
     const id = readId(attachmentMatch[1]!);

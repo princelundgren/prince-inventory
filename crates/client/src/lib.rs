@@ -474,6 +474,7 @@ mod tests {
             location_id: Some(LocationId(i64::MAX)),
             extra: serde_json::Map::new(),
             archived: false,
+            primary_image_id: None,
             created_at: "2026-01-01T00:00:00.000Z".to_owned(),
             updated_at: "2026-01-01T00:00:00.000Z".to_owned(),
         };
@@ -532,6 +533,11 @@ mod tests {
         let uploaded = client.upload_attachment(target, &name, &kind, b"a".to_vec());
         let file = record(answer.len() as i64);
         let downloaded = client.download_attachment(&file);
+        let thumb = client.thumbnail(
+            AttachmentId(1),
+            prince_inventory_core::ThumbnailSize::Sm,
+            answer.len() as u64,
+        );
         let exported = client.export(ExportFormat::Csv);
         let empty = || tokio::fs::File::from_std(tempfile::tempfile().unwrap());
         let restored = client.restore_archive(empty(), 0);
@@ -540,6 +546,7 @@ mod tests {
         assert!(matches!(timed, Err(ClientError::Http(error)) if error.is_timeout()));
         assert_eq!(uploaded.await.unwrap().id, AttachmentId(1));
         assert_eq!(downloaded.await.unwrap(), answer.as_bytes());
+        assert_eq!(thumb.await.unwrap().0, answer.as_bytes());
         assert!(exported.await.unwrap().chunk().await.unwrap().is_some());
         // These two are answered as well, though not with what they expect.
         assert!(matches!(
@@ -547,6 +554,25 @@ mod tests {
             Err(ClientError::UnexpectedStatus { status: 200, .. })
         ));
         assert!(matches!(imported.await, Err(ClientError::InvalidJson(_))));
+    }
+
+    #[tokio::test]
+    async fn a_thumbnail_stops_once_it_is_larger_than_allowed() {
+        for answer in over_eight_bytes() {
+            let client = InventoryClient::new(unfinished(answer.clone()), None).unwrap();
+            let size = prince_inventory_core::ThumbnailSize::Sm;
+
+            let refused = tokio::time::timeout(
+                Duration::from_secs(5),
+                client.thumbnail(AttachmentId(1), size, 8),
+            );
+
+            let error = refused.await.expect("no wait for the rest").unwrap_err();
+            assert!(
+                matches!(error, ClientError::TooLarge { limit: 8 }),
+                "{answer:?}: {error}"
+            );
+        }
     }
 
     #[tokio::test]

@@ -249,7 +249,7 @@ mod tests {
                 "locations",
                 json!([{
                     "id": 3, "name": "Shelf", "parent_id": null, "description": "", "extra": {},
-                    "created_at": TIME, "updated_at": TIME,
+                    "primary_image_id": null, "created_at": TIME, "updated_at": TIME,
                 }]),
             ),
             (
@@ -260,7 +260,8 @@ mod tests {
                 "items",
                 json!([{
                     "id": 4, "name": "Saw", "description": "", "quantity": 1, "location_id": 3,
-                    "extra": {"bought": "2026-01-31"}, "archived": false, "created_at": TIME,
+                    "extra": {"bought": "2026-01-31"}, "archived": false,
+                    "primary_image_id": null, "created_at": TIME,
                     "updated_at": TIME, "tag_ids": [1, 2],
                 }]),
             ),

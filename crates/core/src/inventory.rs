@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::ValidationError;
+use crate::{AttachmentId, ValidationError};
 
 macro_rules! id_type {
     ($($(#[$doc:meta])* $name:ident),* $(,)?) => {$(
@@ -71,6 +71,10 @@ pub struct Item {
     pub location_id: Option<LocationId>,
     pub extra: Map<String, Value>,
     pub archived: bool,
+    /// The oldest attachment that is an inline image, or `null`. Derived, so it cannot be set.
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub primary_image_id: Option<AttachmentId>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -126,6 +130,10 @@ pub struct Location {
     pub parent_id: Option<LocationId>,
     pub description: String,
     pub extra: Map<String, Value>,
+    /// The oldest attachment that is an inline image, or `null`. Derived, so it cannot be set.
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub primary_image_id: Option<AttachmentId>,
     pub created_at: String,
     pub updated_at: String,
 }

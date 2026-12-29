@@ -284,6 +284,99 @@
         ]
       }
     },
+    "/api/v1/attachments/{id}/thumbnail": {
+      "get": {
+        "summary": "Download a WebP thumbnail (or original fallback) of an image attachment",
+        "operationId": "download_thumbnail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The attachment",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "description": "Thumbnail bounding box: `sm` (128 px), `md` (480 px, default), or `lg` (1200 px)",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Fixed maximum-edge size for a generated attachment thumbnail.",
+              "enum": [
+                "sm",
+                "md",
+                "lg"
+              ]
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "An `ETag` from an earlier answer; a match gets `304`",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A WebP thumbnail, or the original file when none can be made (AVIF, animated, damaged, too large, or unsupported colour profile)",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`private, no-cache` on generated WebP thumbnails; `no-store` on original-file fallbacks"
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Content-addressed tag for conditional revalidation, present on generated WebP thumbnails"
+              }
+            },
+            "content": {
+              "image/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary",
+                  "description": "Any file, as raw bytes."
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Thumbnail unchanged since the client's cached ETag"
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ]
+      }
+    },
     "/api/v1/auth/codes": {
       "get": {
         "summary": "Whether codes are on, and how many recovery codes are left",
@@ -3825,6 +3918,7 @@
           "location_id",
           "extra",
           "archived",
+          "primary_image_id",
           "created_at",
           "updated_at"
         ],
@@ -3860,6 +3954,17 @@
           },
           "name": {
             "type": "string"
+          },
+          "primary_image_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AttachmentId",
+                "description": "The oldest attachment that is an inline image, or `null`. Derived, so it cannot be set."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "quantity": {
             "$ref": "#/components/schemas/Quantity"
@@ -3973,6 +4078,7 @@
           "parent_id",
           "description",
           "extra",
+          "primary_image_id",
           "created_at",
           "updated_at"
         ],
@@ -4000,6 +4106,17 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/LocationId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "primary_image_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AttachmentId",
+                "description": "The oldest attachment that is an inline image, or `null`. Derived, so it cannot be set."
               },
               {
                 "type": "null"
@@ -4246,6 +4363,7 @@
                 "location_id",
                 "extra",
                 "archived",
+                "primary_image_id",
                 "created_at",
                 "updated_at"
               ],
@@ -4281,6 +4399,17 @@
                 },
                 "name": {
                   "type": "string"
+                },
+                "primary_image_id": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/AttachmentId",
+                      "description": "The oldest attachment that is an inline image, or `null`. Derived, so it cannot be set."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "quantity": {
                   "$ref": "#/components/schemas/Quantity"
@@ -4326,6 +4455,7 @@
                 "parent_id",
                 "description",
                 "extra",
+                "primary_image_id",
                 "created_at",
                 "updated_at"
               ],
@@ -4353,6 +4483,17 @@
                   "oneOf": [
                     {
                       "$ref": "#/components/schemas/LocationId"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "primary_image_id": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/AttachmentId",
+                      "description": "The oldest attachment that is an inline image, or `null`. Derived, so it cannot be set."
                     },
                     {
                       "type": "null"

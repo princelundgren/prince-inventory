@@ -20,6 +20,7 @@ const garage: Location = {
   description: 'Cold',
   parent_id: 1,
   extra: { shelves: 4 },
+  primary_image_id: null,
   created_at: '2026-12-25T00:00:00.000Z',
   updated_at: '2026-12-25T00:00:00.000Z',
 };

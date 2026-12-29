@@ -1,9 +1,10 @@
 use prince_inventory_core::{
     Attachment, AttachmentId, AttachmentTarget, Filename, MimeType, Page, PageRequest,
+    ThumbnailSize,
 };
 use reqwest::header;
 
-use crate::{ClientError, InventoryClient, body_within};
+use crate::{ClientError, InventoryClient, body_within, media_type};
 
 impl InventoryClient {
     pub async fn list_attachments(
@@ -52,6 +53,24 @@ impl InventoryClient {
         let url = self.url(&format!("attachments/{}", id.0));
         self.send(self.http.delete(url)).await?;
         Ok(())
+    }
+
+    /// Downloads a thumbnail for an image attachment (up to `max_bytes`, allowing for
+    /// original-file fallbacks), returning its bytes and media type. No request timeout applies.
+    pub async fn thumbnail(
+        &self,
+        id: AttachmentId,
+        size: ThumbnailSize,
+        max_bytes: u64,
+    ) -> Result<(Vec<u8>, String), ClientError> {
+        let url = self.url(&format!("attachments/{}/thumbnail", id.0));
+        let request = self.http.get(url).query(&[("size", size.as_str())]);
+        let response = self.send_untimed(request).await?;
+        let content_type = media_type(&response)
+            .unwrap_or("application/octet-stream")
+            .to_owned();
+        let bytes = body_within(response, max_bytes).await?;
+        Ok((bytes, content_type))
     }
 }
 

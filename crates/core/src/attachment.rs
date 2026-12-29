@@ -138,6 +138,57 @@ pub struct Attachment {
 #[serde(transparent)]
 pub struct AttachmentId(pub i64);
 
+/// The image media types a browser can show without giving anything in them the rights of the web
+/// app, so not SVG. They are served inline and eligible for `primary_image_id` and thumbnails.
+pub const INLINE_IMAGE_MIME_TYPES: [&str; 5] = [
+    "image/png",
+    "image/jpeg",
+    "image/gif",
+    "image/webp",
+    "image/avif",
+];
+
+/// Returns the canonical lowercase media type if `raw` is an inline image type, ignoring case and
+/// any `;...` parameters.
+pub fn inline_image_mime(raw: &str) -> Option<&'static str> {
+    let essence = raw.split(';').next().unwrap_or(raw).trim();
+    INLINE_IMAGE_MIME_TYPES
+        .into_iter()
+        .find(|safe| safe.eq_ignore_ascii_case(essence))
+}
+
+/// Fixed maximum-edge size for a generated attachment thumbnail.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThumbnailSize {
+    /// Up to 128 px on the longest edge.
+    Sm,
+    /// Up to 480 px on the longest edge.
+    #[default]
+    Md,
+    /// Up to 1200 px on the longest edge.
+    Lg,
+}
+
+impl ThumbnailSize {
+    pub const fn max_edge(self) -> u32 {
+        match self {
+            Self::Sm => 128,
+            Self::Md => 480,
+            Self::Lg => 1200,
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Sm => "sm",
+            Self::Md => "md",
+            Self::Lg => "lg",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -221,5 +272,42 @@ mod tests {
 
         assert_eq!(attachment.target, AttachmentTarget::Location(LocationId(7)));
         assert_eq!(serde_json::to_value(&attachment).unwrap(), json);
+    }
+
+    #[test]
+    fn inline_image_mime_matches_only_safe_image_types() {
+        for (raw, expected) in [
+            ("image/png", Some("image/png")),
+            ("IMAGE/JPEG; quality=80", Some("image/jpeg")),
+            ("image/gif", Some("image/gif")),
+            ("image/webp ; foo=bar", Some("image/webp")),
+            ("image/avif", Some("image/avif")),
+            ("application/pdf", None),
+            ("image/svg+xml", None),
+            ("text/html; image/png", None),
+            ("text/plain", None),
+        ] {
+            assert_eq!(inline_image_mime(raw), expected, "{raw}");
+        }
+    }
+
+    #[test]
+    fn thumbnail_size_has_fixed_bounds_and_names() {
+        assert_eq!(ThumbnailSize::default(), ThumbnailSize::Md);
+        for (size, name, edge) in [
+            (ThumbnailSize::Sm, "sm", 128),
+            (ThumbnailSize::Md, "md", 480),
+            (ThumbnailSize::Lg, "lg", 1200),
+        ] {
+            assert_eq!(size.as_str(), name);
+            assert_eq!(size.max_edge(), edge);
+            let encoded = serde_json::to_string(&size).unwrap();
+            assert_eq!(encoded, format!("\"{name}\""));
+            assert_eq!(
+                serde_json::from_str::<ThumbnailSize>(&encoded).unwrap(),
+                size
+            );
+        }
+        assert!(serde_json::from_str::<ThumbnailSize>("\"xl\"").is_err());
     }
 }

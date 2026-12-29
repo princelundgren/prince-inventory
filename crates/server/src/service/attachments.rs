@@ -4,14 +4,15 @@ use std::io::ErrorKind;
 
 use prince_inventory_core::{
     Attachment, AttachmentId, AttachmentTarget, Filename, ItemId, LocationId, MimeType, Page,
-    PageRequest, Sha256Digest,
+    PageRequest, Sha256Digest, ThumbnailSize, inline_image_mime,
 };
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
 use tokio::io::AsyncReadExt;
 
-use super::{Entity, Service, ServiceError, ServiceResult, require};
+use super::{Entity, Service, ServiceError, ServiceResult, Thumbnail, require};
 use crate::blob::with_digest;
+use crate::thumbnails::ThumbnailError;
 
 macro_rules! select_attachments {
     ($tail:literal) => {
@@ -22,6 +23,24 @@ macro_rules! select_attachments {
         )
     };
 }
+
+macro_rules! primary_image_id_sql {
+    ($entity_type:literal, $owner_id:literal) => {
+        concat!(
+            "(SELECT a.id FROM attachments a ",
+            "WHERE a.entity_type = '",
+            $entity_type,
+            "' AND a.entity_id = ",
+            $owner_id,
+            " AND lower(trim(CASE WHEN instr(a.mime_type, ';') > 0 ",
+            "THEN substr(a.mime_type, 1, instr(a.mime_type, ';') - 1) ",
+            "ELSE a.mime_type END)) ",
+            "IN ('image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif') ",
+            "ORDER BY a.id ASC LIMIT 1) AS primary_image_id"
+        )
+    };
+}
+pub(super) use primary_image_id_sql;
 pub(super) use select_attachments;
 
 impl Service {
@@ -135,6 +154,42 @@ impl Service {
                 Err(err.into())
             }
             file => Ok((attachment, file?)),
+        }
+    }
+
+    /// Resolves an image attachment and its canonical inline image media type, rejecting
+    /// non-image attachments with [`ServiceError::NotAnImage`].
+    pub async fn thumbnail_target(
+        &self,
+        id: AttachmentId,
+    ) -> ServiceResult<(Attachment, &'static str)> {
+        let attachment = self.get_attachment(id).await?;
+        let mime =
+            inline_image_mime(attachment.mime_type.as_str()).ok_or(ServiceError::NotAnImage)?;
+        Ok((attachment, mime))
+    }
+
+    /// Opens (generating and caching on disk as needed) a thumbnail for an already-resolved image
+    /// attachment.
+    pub async fn open_thumbnail_for(
+        &self,
+        attachment: &Attachment,
+        original_mime: &'static str,
+        size: ThumbnailSize,
+    ) -> ServiceResult<Thumbnail> {
+        match self
+            .thumbnails
+            .open(&self.blobs, &attachment.sha256, original_mime, size)
+            .await
+        {
+            Ok(thumbnail) => Ok(thumbnail),
+            Err(ThumbnailError::Busy) => Err(ServiceError::ThumbnailsBusy),
+            Err(ThumbnailError::Io(err)) if err.kind() == ErrorKind::NotFound => {
+                // Deleted since the first look: report that, not a storage failure.
+                self.get_attachment(attachment.id).await?;
+                Err(err.into())
+            }
+            Err(ThumbnailError::Io(err)) => Err(err.into()),
         }
     }
 

@@ -198,6 +198,7 @@ mod tests {
             location_id: Some(LocationId(2)),
             extra: json!({"a": 1, "b": 2}).as_object().unwrap().clone(),
             archived: true,
+            primary_image_id: None,
             created_at: String::new(),
             updated_at: String::new(),
         }
@@ -295,6 +296,7 @@ mod tests {
             parent_id: Some(LocationId(1)),
             description: "blue".to_owned(),
             extra: json!({"a": 1}).as_object().unwrap().clone(),
+            primary_image_id: None,
             created_at: String::new(),
             updated_at: String::new(),
         };

@@ -55,14 +55,20 @@ const BIDI_CONTROL_PATTERN = /[\u202A-\u202E\u2066-\u2069]/;
 const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 const VALID_SCOPES: readonly Scope[] = ['read', 'write', 'manage'];
-const INLINE_BLOB_TYPES = new Set([
+const INLINE_IMAGE_TYPES = new Set([
   'image/png',
   'image/jpeg',
   'image/gif',
   'image/webp',
   'image/avif',
-  'application/pdf',
 ]);
+const INLINE_BLOB_TYPES = new Set([...INLINE_IMAGE_TYPES, 'application/pdf']);
+const VALID_THUMBNAIL_SIZES = new Set(['sm', 'md', 'lg']);
+
+function isInlineImageMime(raw: string): boolean {
+  const essence = raw.replace(/;.*/s, '').trim().toLowerCase();
+  return INLINE_IMAGE_TYPES.has(essence);
+}
 
 const PRESET_DEFINITIONS: Record<FieldPreset, Omit<FieldDefinition, 'sort_order'>[]> = {
   purchases: [
@@ -169,6 +175,7 @@ export class DemoStore {
   private items = new Map<number, Item>();
   private itemTags = new Map<number, Set<number>>();
   private attachments = new Map<number, Attachment>();
+  private attachmentBlobs = new Map<number, Blob>();
   private apiKeys = new Map<number, ApiKey>();
 
   private nextItemId = 1;
@@ -197,6 +204,7 @@ export class DemoStore {
       Object.entries(seed.itemTags).map(([itemId, tagIds]) => [Number(itemId), new Set(tagIds)]),
     );
     this.attachments = new Map(seed.attachments.map((att) => [att.id, clone(att)]));
+    this.attachmentBlobs = new Map();
     this.apiKeys = new Map(seed.apiKeys.map((key) => [key.id, clone(key)]));
 
     for (const [id, url] of Object.entries(seed.attachmentUrls)) {
@@ -214,7 +222,8 @@ export class DemoStore {
     validatePaging(options.limit, options.offset);
     const filtered = this.filterItems(options);
     filtered.sort((a, b) => b.id - a.id);
-    return paginate(filtered, options.limit, options.offset);
+    const page = paginate(filtered, options.limit, options.offset);
+    return { ...page, items: page.items.map((item) => this.materializeItem(item)) };
   }
 
   searchItems(options: ItemQueryOptions): PageItem {
@@ -240,11 +249,12 @@ export class DemoStore {
       }
     }
     scored.sort((a, b) => b.score - a.score || b.item.id - a.item.id);
-    return paginate(
+    const page = paginate(
       scored.map(({ item }) => item),
       options.limit,
       options.offset,
     );
+    return { ...page, items: page.items.map((item) => this.materializeItem(item)) };
   }
 
   getItem(id: number): Item {
@@ -252,7 +262,7 @@ export class DemoStore {
     if (!item) {
       throw new ApiError(404, 'not_found', `item ${id} does not exist`);
     }
-    return clone(item);
+    return this.materializeItem(item);
   }
 
   createItem(draft: ItemDraft): Item {
@@ -289,6 +299,7 @@ export class DemoStore {
       location_id: locationId,
       extra,
       archived: draft.archived ?? false,
+      primary_image_id: null,
       created_at: now,
       updated_at: now,
     };
@@ -296,7 +307,7 @@ export class DemoStore {
     if (tagIds.size > 0) {
       this.itemTags.set(item.id, tagIds);
     }
-    return clone(item);
+    return this.materializeItem(item);
   }
 
   patchItem(id: number, patch: ItemPatch): Item {
@@ -359,7 +370,7 @@ export class DemoStore {
         this.itemTags.set(id, nextTagIds);
       }
     }
-    return clone(next);
+    return this.materializeItem(next);
   }
 
   private resolveTagIds(raw: unknown): Set<number> {
@@ -406,7 +417,7 @@ export class DemoStore {
       updated_at: new Date().toISOString(),
     };
     this.items.set(id, next);
-    return clone(next);
+    return this.materializeItem(next);
   }
 
   listItemTags(id: number): Tag[] {
@@ -446,7 +457,8 @@ export class DemoStore {
   listLocations(limit: number, offset: number): PageLocation {
     validatePaging(limit, offset);
     const list = [...this.locations.values()].sort((a, b) => a.id - b.id);
-    return paginate(list, limit, offset);
+    const page = paginate(list, limit, offset);
+    return { ...page, items: page.items.map((loc) => this.materializeLocation(loc)) };
   }
 
   locationTree(): LocationNode[] {
@@ -473,7 +485,7 @@ export class DemoStore {
     if (!loc) {
       throw new ApiError(404, 'not_found', `location ${id} does not exist`);
     }
-    return clone(loc);
+    return this.materializeLocation(loc);
   }
 
   createLocation(draft: LocationDraft): Location {
@@ -513,11 +525,12 @@ export class DemoStore {
       parent_id: parentId,
       description,
       extra,
+      primary_image_id: null,
       created_at: now,
       updated_at: now,
     };
     this.locations.set(loc.id, loc);
-    return clone(loc);
+    return this.materializeLocation(loc);
   }
 
   patchLocation(id: number, patch: LocationPatch): Location {
@@ -566,7 +579,7 @@ export class DemoStore {
     }
     next.updated_at = new Date().toISOString();
     this.locations.set(id, next);
-    return clone(next);
+    return this.materializeLocation(next);
   }
 
   deleteLocation(id: number, mode: DeleteLocationMode, target?: number): void {
@@ -974,6 +987,7 @@ export class DemoStore {
     const url =
       typeof URL.createObjectURL === 'function' ? URL.createObjectURL(safeBlob) : `demo-blob:${id}`;
     setDemoAttachmentUrl(id, url);
+    this.attachmentBlobs.set(id, safeBlob);
 
     const attachment: Attachment = {
       id,
@@ -989,11 +1003,35 @@ export class DemoStore {
     return clone(attachment);
   }
 
+  /** Validates inputs as the server does, returning the original image at every size (no encoder in demo). */
+  async getThumbnail(id: number, size?: string): Promise<Blob> {
+    if (size !== undefined && !VALID_THUMBNAIL_SIZES.has(size)) {
+      throw new ApiError(400, 'invalid_request', `invalid thumbnail size '${size}'`);
+    }
+    const att = this.attachments.get(id);
+    if (!att) {
+      throw new ApiError(404, 'not_found', `attachment ${id} does not exist`);
+    }
+    if (!isInlineImageMime(att.mime_type)) {
+      throw new ApiError(422, 'not_an_image', 'attachment is not a supported image');
+    }
+    const uploaded = this.attachmentBlobs.get(id);
+    if (uploaded) {
+      return uploaded;
+    }
+    const response = await fetch(demoAttachmentUrl(id));
+    if (!response.ok) {
+      throw new ApiError(500, 'demo_asset_unavailable', 'could not load demo attachment');
+    }
+    return response.blob();
+  }
+
   deleteAttachment(id: number): void {
     if (!this.attachments.has(id)) {
       throw new ApiError(404, 'not_found', `attachment ${id} does not exist`);
     }
     this.attachments.delete(id);
+    this.attachmentBlobs.delete(id);
     deleteDemoAttachmentUrl(id);
   }
 
@@ -1178,9 +1216,38 @@ export class DemoStore {
     for (const [id, att] of [...this.attachments.entries()]) {
       if (att.entity_type === entityType && att.entity_id === entityId) {
         this.attachments.delete(id);
+        this.attachmentBlobs.delete(id);
         deleteDemoAttachmentUrl(id);
       }
     }
+  }
+
+  private primaryImageIdFor(entityType: EntityType, entityId: number): number | null {
+    let firstId: number | null = null;
+    for (const att of this.attachments.values()) {
+      if (
+        att.entity_type === entityType &&
+        att.entity_id === entityId &&
+        isInlineImageMime(att.mime_type)
+      ) {
+        if (firstId === null || att.id < firstId) {
+          firstId = att.id;
+        }
+      }
+    }
+    return firstId;
+  }
+
+  private materializeItem(item: Item): Item {
+    const copy = clone(item);
+    copy.primary_image_id = this.primaryImageIdFor('item', item.id);
+    return copy;
+  }
+
+  private materializeLocation(location: Location): Location {
+    const copy = clone(location);
+    copy.primary_image_id = this.primaryImageIdFor('location', location.id);
+    return copy;
   }
 
   private descendantIds(rootId: number): Set<number> {

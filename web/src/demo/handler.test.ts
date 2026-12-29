@@ -723,6 +723,72 @@ describe('demo handler and store', () => {
     ).rejects.toMatchObject({ status: 400, code: 'invalid_request' });
   });
 
+  test('tracks primary_image_id on items/locations and serves demo thumbnails', async () => {
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:demo-thumb');
+
+    // Seeded primary images: item 20 -> attachment 1, location 2 -> attachment 3, item 19 -> null
+    const drill = await handleDemoRequest<Item>('/api/v1/items/20', { method: 'GET' }, store);
+    expect(drill.primary_image_id).toBe(1);
+    const wrench = await handleDemoRequest<Item>('/api/v1/items/19', { method: 'GET' }, store);
+    expect(wrench.primary_image_id).toBeNull();
+    const bench = await handleDemoRequest<Location>('/api/v1/locations/2', { method: 'GET' }, store);
+    expect(bench.primary_image_id).toBe(3);
+
+    // Seeded image thumbnail returns a Blob; PDF returns 422 not_an_image; invalid size returns 400
+    const seededBytes = new Uint8Array([137, 80, 78, 71]);
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(new Blob([seededBytes], { type: 'image/png' }), { status: 200 }));
+    const thumb = await handleDemoRequest<Blob>(
+      '/api/v1/attachments/1/thumbnail?size=sm',
+      { method: 'GET' },
+      store,
+    );
+    expect(fetchSpy).toHaveBeenCalledWith(demoAttachmentUrl(1));
+    expect(thumb).toBeInstanceOf(Blob);
+    expect(new Uint8Array(await thumb.arrayBuffer())).toEqual(seededBytes);
+
+    await expect(
+      handleDemoRequest('/api/v1/attachments/2/thumbnail', { method: 'GET' }, store),
+    ).rejects.toMatchObject({ status: 422, code: 'not_an_image' });
+    await expect(
+      handleDemoRequest('/api/v1/attachments/1/thumbnail?size=xl', { method: 'GET' }, store),
+    ).rejects.toMatchObject({ status: 400, code: 'invalid_request' });
+    await expect(
+      handleDemoRequest('/api/v1/attachments/1/thumbnail?size=sm&width=100', { method: 'GET' }, store),
+    ).rejects.toMatchObject({ status: 400, code: 'invalid_request' });
+    await expect(
+      handleDemoRequest('/api/v1/attachments/999/thumbnail', { method: 'GET' }, store),
+    ).rejects.toMatchObject({ status: 404, code: 'not_found' });
+
+    // Uploading a non-image does not set primary_image_id; uploading an image sets it and returns its Blob
+    await handleDemoRequest<Attachment>(
+      '/api/v1/items/19/attachments?filename=notes.txt',
+      { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: new Blob(['hi'], { type: 'text/plain' }) },
+      store,
+    );
+    expect((await handleDemoRequest<Item>('/api/v1/items/19', { method: 'GET' }, store)).primary_image_id).toBeNull();
+
+    const uploadedImg = await handleDemoRequest<Attachment>(
+      '/api/v1/items/19/attachments?filename=wrench.png',
+      { method: 'POST', headers: { 'Content-Type': 'image/png' }, body: new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' }) },
+      store,
+    );
+    expect((await handleDemoRequest<Item>('/api/v1/items/19', { method: 'GET' }, store)).primary_image_id).toBe(uploadedImg.id);
+
+    const uploadedThumb = await handleDemoRequest<Blob>(
+      `/api/v1/attachments/${uploadedImg.id}/thumbnail?size=md`,
+      { method: 'GET' },
+      store,
+    );
+    expect(uploadedThumb).toBeInstanceOf(Blob);
+
+    // Deleting the image clears primary_image_id back to null
+    await handleDemoRequest(`/api/v1/attachments/${uploadedImg.id}`, { method: 'DELETE' }, store);
+    expect((await handleDemoRequest<Item>('/api/v1/items/19', { method: 'GET' }, store)).primary_image_id).toBeNull();
+  });
+
   test('rejects unknown demo endpoints with 404 ApiError', async () => {
     await expect(handleDemoRequest('/api/v1/does-not-exist', { method: 'GET' }, store)).rejects.toBeInstanceOf(
       ApiError,

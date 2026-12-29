@@ -5,6 +5,7 @@ pub mod db;
 mod host;
 pub mod service;
 pub mod sign_in;
+mod thumbnails;
 mod token;
 #[cfg(feature = "embed-web")]
 pub mod web;

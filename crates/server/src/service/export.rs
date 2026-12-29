@@ -21,7 +21,7 @@ use tokio_util::sync::CancellationToken;
 use super::attachments::{attachment_from_row, run_to_completion, select_attachments};
 use super::fields::{field_from_row, select_fields};
 use super::items::item_from_row;
-use super::locations::{location_from_row, select_locations};
+use super::locations::location_from_row;
 use super::tags::tag_from_row;
 use super::{Service, ServiceError, ServiceResult};
 use crate::blob::{BlobStore, digest_of};
@@ -31,8 +31,14 @@ pub(super) const PAGE_ROWS: i64 = 500;
 /// How much of an export is gathered before it is written.
 const BUFFER_BYTES: usize = 64 * 1024;
 
+/// `primary_image_id` is derived from `attachments`; archive exports always write `null` and
+/// restores ignore it.
+const SELECT_ARCHIVED_LOCATIONS: &str = "SELECT id, name, parent_id, description, extra, \
+    NULL AS primary_image_id, created_at, updated_at \
+    FROM locations WHERE id > ? ORDER BY id LIMIT ?";
+
 const SELECT_ARCHIVED_ITEMS: &str = "SELECT id, name, description, quantity, location_id, extra, \
-    archived, created_at, updated_at, \
+    archived, NULL AS primary_image_id, created_at, updated_at, \
     (SELECT json_group_array(tag_id ORDER BY tag_id) FROM item_tags WHERE item_id = items.id) \
     AS tag_ids FROM items WHERE id > ? ORDER BY id LIMIT ?";
 
@@ -214,7 +220,7 @@ impl Service {
                 &mut tx,
                 stop,
                 "location",
-                select_locations!("WHERE id > ? ORDER BY id LIMIT ?"),
+                SELECT_ARCHIVED_LOCATIONS,
                 location_from_row,
                 |location| checker.location(location),
             )

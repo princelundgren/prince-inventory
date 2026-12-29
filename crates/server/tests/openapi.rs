@@ -92,6 +92,7 @@ fn openapi_prints_every_route_and_creates_no_files() {
         "get /api/v1/attachments/{id}",
         "delete /api/v1/attachments/{id}",
         "get /api/v1/attachments/{id}/content",
+        "get /api/v1/attachments/{id}/thumbnail",
         "get /api/v1/tags",
         "get /api/v1/tags/counts",
         "post /api/v1/tags",
@@ -113,7 +114,9 @@ fn openapi_prints_every_route_and_creates_no_files() {
     // Sent as `null` when empty, never left out.
     for (schema, member) in [
         ("Item", "location_id"),
+        ("Item", "primary_image_id"),
         ("Location", "parent_id"),
+        ("Location", "primary_image_id"),
         ("FieldDefinition", "unit"),
         ("FieldDefinition", "default_value"),
     ] {

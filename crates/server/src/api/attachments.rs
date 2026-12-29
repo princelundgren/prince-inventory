@@ -10,7 +10,7 @@ use http_body_util::BodyExt;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use prince_inventory_core::{
     Attachment, AttachmentId, AttachmentTarget, Filename, ItemId, LocationId, MimeType, Page,
-    PageRequest, ValidationError,
+    PageRequest, ThumbnailSize, ValidationError, inline_image_mime,
 };
 use serde::Deserialize;
 use tokio::sync::Semaphore;
@@ -26,16 +26,7 @@ use crate::service::Service;
 const CONCURRENT_UPLOADS: usize = 4;
 const BODY_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const DOWNLOAD_CHUNK_BYTES: usize = 64 * 1024;
-
-/// The media types a browser can show without giving anything in them the rights of the web app.
-const INLINE_TYPES: [&str; 6] = [
-    "image/png",
-    "image/jpeg",
-    "image/gif",
-    "image/webp",
-    "image/avif",
-    "application/pdf",
-];
+const THUMBNAIL_CACHE_CONTROL: &str = "private, no-cache";
 
 /// Everything but the `attr-char` of RFC 8187.
 const NOT_ATTR_CHAR: &AsciiSet = &NON_ALPHANUMERIC
@@ -256,9 +247,11 @@ pub(super) async fn get_attachment(
 fn presentation(attachment: &Attachment) -> (String, String) {
     let stored = attachment.mime_type.as_str();
     let essence = stored.split(';').next().unwrap_or(stored).trim();
-    let inline = INLINE_TYPES
-        .into_iter()
-        .find(|safe| safe.eq_ignore_ascii_case(essence));
+    let inline = inline_image_mime(stored).or_else(|| {
+        essence
+            .eq_ignore_ascii_case("application/pdf")
+            .then_some("application/pdf")
+    });
     // An inline file is sent as the bare type: browsers take the last of a comma-separated list,
     // which a parameter could smuggle in.
     // Nothing else is sent under its own type, so no browser runs it, whatever its headers say.
@@ -307,6 +300,95 @@ pub(super) async fn download_attachment(
     ];
     let body = Body::from_stream(ReaderStream::with_capacity(file, DOWNLOAD_CHUNK_BYTES));
     Ok((headers, body).into_response())
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ThumbnailQuery {
+    /// Thumbnail bounding box: `sm` (128 px), `md` (480 px, default), or `lg` (1200 px)
+    #[serde(default)]
+    #[param(inline)]
+    size: ThumbnailSize,
+}
+
+/// Checks RFC 9110 §13.1.2 `If-None-Match` (weak comparison) against the strong `etag`.
+fn if_none_match_matches(headers: &HeaderMap, etag: &str) -> bool {
+    headers.get_all(header::IF_NONE_MATCH).iter().any(|value| {
+        let Ok(raw) = value.to_str() else {
+            return false;
+        };
+        if raw.trim() == "*" {
+            return true;
+        }
+        raw.split(',').any(|candidate| {
+            let candidate = candidate.trim();
+            candidate.strip_prefix("W/").unwrap_or(candidate) == etag
+        })
+    })
+}
+
+/// Download a WebP thumbnail (or original fallback) of an image attachment
+#[utoipa::path(
+    get,
+    path = "/attachments/{id}/thumbnail",
+    params(
+        ("id" = i64, Path, description = "The attachment"),
+        ThumbnailQuery,
+        ("If-None-Match" = Option<String>, Header, nullable = false, description = "An `ETag` from an earlier answer; a match gets `304`")
+    ),
+    responses(
+        (status = 200, description = "A WebP thumbnail, or the original file when none can be made (AVIF, animated, damaged, too large, or unsupported colour profile)", body = inline(FileContent), content_type = "image/*",
+            headers(
+                ("ETag" = String, description = "Content-addressed tag for conditional revalidation, present on generated WebP thumbnails"),
+                ("Cache-Control" = String, description = "`private, no-cache` on generated WebP thumbnails; `no-store` on original-file fallbacks")
+            )),
+        (status = 304, description = "Thumbnail unchanged since the client's cached ETag"),
+        Problems
+    )
+)]
+pub(super) async fn download_thumbnail(
+    State(service): State<Service>,
+    PathParam(id): PathParam<i64>,
+    QueryParams(query): QueryParams<ThumbnailQuery>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let (attachment, original_mime) = service.thumbnail_target(AttachmentId(id)).await?;
+    let thumbnail = service
+        .open_thumbnail_for(&attachment, original_mime, query.size)
+        .await?;
+    let etag = format!(
+        "\"{}-{}-{}\"",
+        crate::blob::THUMBNAILS_VERSION,
+        attachment.sha256.as_str(),
+        query.size.as_str()
+    );
+    if thumbnail.is_generated && if_none_match_matches(&headers, &etag) {
+        let response_headers = [
+            (header::CACHE_CONTROL, THUMBNAIL_CACHE_CONTROL.to_owned()),
+            (header::ETAG, etag),
+        ];
+        return Ok((StatusCode::NOT_MODIFIED, response_headers).into_response());
+    }
+    let response_headers = [
+        (header::CONTENT_TYPE, thumbnail.content_type.to_owned()),
+        (header::CONTENT_LENGTH, thumbnail.size_bytes.to_string()),
+        (header::CONTENT_DISPOSITION, "inline".to_owned()),
+    ];
+    let body = Body::from_stream(ReaderStream::with_capacity(
+        thumbnail.file,
+        DOWNLOAD_CHUNK_BYTES,
+    ));
+    let response = (response_headers, body).into_response();
+    if !thumbnail.is_generated {
+        // The router adds `no-store`.
+        return Ok(response);
+    }
+    let caching = [
+        (header::CACHE_CONTROL, THUMBNAIL_CACHE_CONTROL.to_owned()),
+        (header::ETAG, etag),
+    ];
+    Ok((caching, response).into_response())
 }
 
 /// Delete an attachment

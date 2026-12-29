@@ -226,13 +226,14 @@ struct Check {
 }
 
 impl Check {
-    fn take(&mut self, record: ArchiveRecord) -> Result<(), ArchiveError> {
-        let json = match &record {
+    fn take(&mut self, mut record: ArchiveRecord) -> Result<(), ArchiveError> {
+        let json = match &mut record {
             ArchiveRecord::Field(field) => {
                 self.checker.field(field)?;
                 serde_json::to_vec(field)
             }
             ArchiveRecord::Location(location) => {
+                location.primary_image_id = None;
                 self.checker.location(location)?;
                 serde_json::to_vec(location)
             }
@@ -241,6 +242,7 @@ impl Check {
                 serde_json::to_vec(tag)
             }
             ArchiveRecord::Item(item) => {
+                item.item.primary_image_id = None;
                 self.checker.item(item)?;
                 serde_json::to_vec(item)
             }
@@ -407,8 +409,8 @@ mod tests {
         let item = |description: String| {
             let item = json!({
                 "id": 1, "name": "saw", "description": description, "quantity": 1,
-                "location_id": null, "extra": {}, "archived": false, "created_at": TIME,
-                "updated_at": TIME, "tag_ids": TAGS.collect::<Vec<_>>(),
+                "location_id": null, "extra": {}, "archived": false, "primary_image_id": null,
+                "created_at": TIME, "updated_at": TIME, "tag_ids": TAGS.collect::<Vec<_>>(),
             });
             item.to_string()
         };
