@@ -10,16 +10,20 @@ import { useFocusIfLost } from './use-focus-if-lost';
 interface NotLoadedProps {
   title: string;
   queries: UseQueryResult[];
+  /** Stands for the page while it loads, in place of a spinner. */
+  skeleton?: ReactNode;
 }
 
 /** What a page shows until it has all its data: that it is loading, or what went wrong. */
-export function NotLoaded({ title, queries }: NotLoadedProps) {
+export function NotLoaded({ title, queries, skeleton }: NotLoadedProps) {
   const failed = queries.filter(({ isError, isFetching }) => isError && !isFetching);
   if (failed.length === 0) {
     return (
-      <Center padding={8}>
-        <Spinner size="lg" />
-      </Center>
+      skeleton ?? (
+        <Center padding={8}>
+          <Spinner size="lg" />
+        </Center>
+      )
     );
   }
   return (

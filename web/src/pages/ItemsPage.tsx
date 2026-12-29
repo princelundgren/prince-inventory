@@ -8,7 +8,7 @@ import { Link } from '@astryxdesign/core/Link';
 import { Pagination } from '@astryxdesign/core/Pagination';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { Spinner } from '@astryxdesign/core/Spinner';
-import { pixel, proportional, Table, type TableColumn } from '@astryxdesign/core/Table';
+import { Table, type TableColumn } from '@astryxdesign/core/Table';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { Token } from '@astryxdesign/core/Token';
 import { VStack } from '@astryxdesign/core/VStack';
@@ -18,10 +18,12 @@ import { useNavigate, useSearchParams } from 'react-router';
 import type { PageItem, PageItemItemsItem } from '../api/generated/model';
 import { isRefused } from '../api/query-client';
 import { GridIcon, ListIcon } from '../icons';
+import { ITEM_COLUMNS } from '../items/item-columns';
 import { FilterError, listAddress, tryReadFilter, type ItemFilter } from '../items/item-filter';
 import { ItemFilterBar } from '../items/ItemFilterBar';
 import { ItemGallery, type ShownLocation } from '../items/ItemGallery';
 import { ItemRows } from '../items/ItemRows';
+import { ItemsSkeleton } from '../items/ItemsSkeleton';
 import { ItemThumbnail } from '../items/ItemThumbnail';
 import { itemsQuery } from '../items/items-query';
 import {
@@ -36,14 +38,16 @@ import { labelsAddress } from '../items/label';
 import { QuantityControl } from '../items/QuantityControl';
 import { LocationLabel } from '../locations/LocationLabel';
 import { locationOptions, locationsQuery } from '../locations/locations-query';
+import { LoadingRegion } from './LoadingRegion';
 import { PageTitle } from './PageTitle';
 import { useFocusIfLost } from './use-focus-if-lost';
 
+/** Windows where the list shows rows, since the table's columns do not fit. */
+const NARROW = '(max-width: 768px)';
+
 const columns = (shownLocation: ShownLocation): TableColumn<PageItemItemsItem>[] => [
   {
-    key: 'name',
-    header: 'Name',
-    width: proportional(1.7),
+    ...ITEM_COLUMNS.name,
     renderCell: ({ id, name, description, archived, primary_image_id }) => (
       <HStack gap={3} vAlign="center">
         <ItemThumbnail attachmentId={primary_image_id} />
@@ -64,8 +68,7 @@ const columns = (shownLocation: ShownLocation): TableColumn<PageItemItemsItem>[]
     ),
   },
   {
-    key: 'location_id',
-    header: 'Location',
+    ...ITEM_COLUMNS.location,
     renderCell: ({ location_id }) => {
       if (location_id === null) {
         return null;
@@ -75,10 +78,7 @@ const columns = (shownLocation: ShownLocation): TableColumn<PageItemItemsItem>[]
     },
   },
   {
-    key: 'quantity',
-    header: 'Quantity',
-    align: 'end',
-    width: pixel(124),
+    ...ITEM_COLUMNS.quantity,
     renderCell: (item) => (
       <HStack hAlign="end">
         <QuantityControl item={item} />
@@ -243,12 +243,14 @@ function ItemList({
   heading,
 }: ItemListProps) {
   useFocusIfLost(heading);
+  const isNarrow = useMediaQuery(NARROW);
 
   if (items.data !== undefined && !isListRefused) {
     return (
       <ItemResults
         filter={filter}
         view={view}
+        isNarrow={isNarrow}
         pageSize={pageSize}
         shownLocation={shownLocation}
         page={items.data}
@@ -256,7 +258,7 @@ function ItemList({
     );
   }
   if (items.isPending || items.error === null) {
-    return <Loading heading={heading} />;
+    return <ListSkeleton heading={heading} view={view} isNarrow={isNarrow} />;
   }
   if (isListRefused && listAddress(filter) !== '/') {
     return <FilterProblem message={items.error.message} heading={heading} />;
@@ -271,7 +273,21 @@ function ItemList({
   );
 }
 
-/** A spinner for the list, which takes over a lost focus to `heading`. */
+interface ListSkeletonProps extends Pick<ItemListProps, 'heading' | 'view'> {
+  isNarrow: boolean;
+}
+
+/** The outline of the list, which takes over a lost focus to `heading`. */
+function ListSkeleton({ heading, view, isNarrow }: ListSkeletonProps) {
+  useFocusIfLost(heading);
+  return (
+    <LoadingRegion>
+      <ItemsSkeleton view={view} isNarrow={isNarrow} />
+    </LoadingRegion>
+  );
+}
+
+/** A spinner for a page without a skeleton, which takes over a lost focus to `heading`. */
 export function Loading({ heading }: Pick<ItemListProps, 'heading'>) {
   useFocusIfLost(heading);
   return (
@@ -284,15 +300,15 @@ export function Loading({ heading }: Pick<ItemListProps, 'heading'>) {
 interface ItemResultsProps {
   filter: ItemFilter;
   view: ItemsView;
+  isNarrow: boolean;
   pageSize: number;
   shownLocation: ShownLocation;
   page: PageItem;
 }
 
-function ItemResults({ filter, view, pageSize, shownLocation, page }: ItemResultsProps) {
+function ItemResults({ filter, view, isNarrow, pageSize, shownLocation, page }: ItemResultsProps) {
   const { offset: _, ...withoutOffset } = filter;
   const isFiltered = listAddress(withoutOffset) !== '/';
-  const isNarrow = useMediaQuery('(max-width: 768px)');
   const announce = useAnnounce();
   useEffect(() => {
     if (page.items.length > 0) {

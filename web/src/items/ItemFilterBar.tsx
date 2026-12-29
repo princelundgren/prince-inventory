@@ -1,5 +1,6 @@
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
+import { HStack } from '@astryxdesign/core/HStack';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { Kbd } from '@astryxdesign/core/Kbd';
 import {
@@ -7,6 +8,7 @@ import {
   type PowerSearchFilter,
   type PowerSearchHandle,
 } from '@astryxdesign/core/PowerSearch';
+import { Skeleton } from '@astryxdesign/core/Skeleton';
 import type { SearchSource } from '@astryxdesign/core/Typeahead';
 import { VStack } from '@astryxdesign/core/VStack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -114,6 +116,19 @@ export function ItemFilterBar({ filter, onChange }: ItemFilterBarProps) {
         filters={tokens}
         onChange={changeTokens}
       />
+      {/* About as many as there are filter buttons, to wrap onto rows as they do. */}
+      {!isReady && failed.length === 0 && (
+        <HStack gap={2} wrap="wrap" aria-hidden="true">
+          {[0, 1, 2, 3, 4, 5].map((index) => (
+            <Skeleton
+              key={index}
+              width="calc(var(--spacing-12) * 2)"
+              height="var(--size-element-sm)"
+              index={index}
+            />
+          ))}
+        </HStack>
+      )}
       {isReady && (
         <FilterButtons
           filter={buttonFilter}
