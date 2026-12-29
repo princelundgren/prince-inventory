@@ -1,7 +1,7 @@
 export type FileKind = 'image' | 'pdf' | 'other';
 
 /** The images that the server lets a browser show. */
-const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif'];
+export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif'];
 
 /** How the server sends a file with this media type: as an image, as a PDF or as a download. */
 export function fileKind(mimeType: string): FileKind {

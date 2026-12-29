@@ -18,6 +18,15 @@ import { useFocusIfLost } from './use-focus-if-lost';
 import { showDescriptions } from './use-focus-refused';
 import { useIsMounted } from './use-is-mounted';
 
+/** A form that was sent, where there is more to say than which page to open. */
+export interface Saved {
+  address: string;
+  /** The history state of that page. */
+  state?: unknown;
+  /** What was not done, said in a message when the form's page was left before it was saved. */
+  problem?: string;
+}
+
 interface FormPageProps {
   title: string;
   /** Whether leaving the page would lose something. */
@@ -25,7 +34,7 @@ interface FormPageProps {
   /** Shows what is wrong with the form, and says whether it can be sent. */
   check: () => boolean;
   /** Sends the form and gives the address of the page to open next. */
-  save: () => Promise<string>;
+  save: () => Promise<string | Saved>;
   cancelHref: string;
   /** The labels of the controls that a value the server refuses can be in, by `Refusal.field`. */
   labels: Record<string, string>;
@@ -60,10 +69,14 @@ export function FormPage(props: FormPageProps) {
   };
   const saving = useMutation({
     mutationFn: save,
-    onSuccess: async (address) => {
+    onSuccess: async (saved) => {
       isSaved.current = true;
+      const { address, state, problem } =
+        typeof saved === 'string' ? ({ address: saved } as Saved) : saved;
       if (isOnPage.current) {
-        await navigate(address, { replace: true, flushSync: true });
+        await navigate(address, { replace: true, flushSync: true, state });
+      } else if (problem !== undefined) {
+        showToast({ type: 'error', body: problem });
       }
     },
     onError: (error) => {
