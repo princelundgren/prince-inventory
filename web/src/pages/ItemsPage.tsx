@@ -36,6 +36,7 @@ import { labelsAddress } from '../items/label';
 import { QuantityControl } from '../items/QuantityControl';
 import { LocationLabel } from '../locations/LocationLabel';
 import { locationOptions, locationsQuery } from '../locations/locations-query';
+import { PageTitle } from './PageTitle';
 import { useFocusIfLost } from './use-focus-if-lost';
 
 const columns = (shownLocation: ShownLocation): TableColumn<PageItemItemsItem>[] => [
@@ -101,6 +102,7 @@ export function ItemsPage() {
   const id = filter instanceof FilterError ? undefined : filter.location;
   const name = id === undefined ? undefined : locations.get(id)?.name;
   const location = name === undefined ? undefined : { id, name };
+  const title = location === undefined ? 'Items' : `Items in ${location.name}`;
 
   const handleViewChange = (next: string) => {
     if (!isItemsView(next) || next === view) {
@@ -119,6 +121,7 @@ export function ItemsPage() {
 
   return (
     <VStack padding={6} gap={4}>
+      <PageTitle page={title} />
       <HStack gap={3} vAlign="center" hAlign="between" wrap="wrap">
         <Heading
           level={1}
@@ -126,7 +129,7 @@ export function ItemsPage() {
           tabIndex={-1}
           style={{ outline: 'none', overflowWrap: 'anywhere' }}
         >
-          {location === undefined ? 'Items' : `Items in ${location.name}`}
+          {title}
         </Heading>
         <HStack gap={2} wrap="wrap">
           {location !== undefined && (

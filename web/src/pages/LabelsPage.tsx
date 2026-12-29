@@ -24,6 +24,7 @@ import { isThisComputerOnly, labelOrigin, labelsAddress } from '../items/label';
 import { LabelSheet } from '../items/LabelSheet';
 import { FilterProblem, Loading } from './ItemsPage';
 import { ItemNotFound, NotLoaded } from './missing-data';
+import { PageTitle } from './PageTitle';
 import { useFocusIfLost } from './use-focus-if-lost';
 
 /** The labels of every item that the list with the same address shows. */
@@ -114,6 +115,7 @@ function StoredItemLabel({ id }: { id: number }) {
   }
   return (
     <LabelScreen
+      title={`${item.data.name} label`}
       back={{ label: 'Back to item', href: `/items/${id}` }}
       heading={heading}
       items={[item.data]}
@@ -123,6 +125,8 @@ function StoredItemLabel({ id }: { id: number }) {
 }
 
 interface LabelScreenProps {
+  /** Names the tab, and so the file when the page is saved as a PDF. */
+  title?: string;
   back: { label: string; href: string };
   heading: RefObject<HTMLHeadingElement | null>;
   items?: Item[];
@@ -132,10 +136,18 @@ interface LabelScreenProps {
   children?: ReactNode;
 }
 
-function LabelScreen({ back, heading, items = [], query, children }: LabelScreenProps) {
+function LabelScreen({
+  title = 'Labels',
+  back,
+  heading,
+  items = [],
+  query,
+  children,
+}: LabelScreenProps) {
   useFocusIfLost(heading);
   return (
     <>
+      <PageTitle page={title} />
       <VStack className="labels-screen" padding={6} gap={4}>
         <HStack gap={3} vAlign="center" hAlign="between" wrap="wrap">
           <Heading level={1} ref={heading} tabIndex={-1} style={{ outline: 'none' }}>

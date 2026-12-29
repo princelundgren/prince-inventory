@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { SignInState } from './api/generated/model';
 import { sessionQuery } from './api/session';
+import { PageTitle } from './pages/PageTitle';
 import { SetupPage } from './pages/SetupPage';
 import { SignInPage } from './pages/SignInPage';
 
@@ -23,6 +24,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
   if (session.isError) {
     return (
       <Center role="main" minHeight="100dvh" padding={6}>
+        <PageTitle page="Could not check who is signed in" />
         <EmptyState
           headingLevel={1}
           title="Could not check who is signed in"

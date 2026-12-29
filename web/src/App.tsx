@@ -26,6 +26,7 @@ import { ItemsPage } from './pages/ItemsPage';
 import { ItemLabelPage, LabelsPage } from './pages/LabelsPage';
 import { EditLocationPage, NewLocationPage } from './pages/LocationFormPage';
 import { LocationPage } from './pages/LocationPage';
+import { PageTitle } from './pages/PageTitle';
 import { SignInSettingsPage } from './pages/SignInSettingsPage';
 import { SessionGate } from './SessionGate';
 
@@ -147,11 +148,14 @@ function PrintLayout() {
 
 function PageNotFound() {
   return (
-    <EmptyState
-      headingLevel={1}
-      title="Page not found"
-      description="The requested page does not exist."
-    />
+    <>
+      <PageTitle page="Page not found" />
+      <EmptyState
+        headingLevel={1}
+        title="Page not found"
+        description="The requested page does not exist."
+      />
+    </>
   );
 }
 

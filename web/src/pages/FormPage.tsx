@@ -13,6 +13,7 @@ import { readRefusal } from '../api/refusal';
 import { hasCode } from '../api/request';
 import { readAgain, writeFailure } from '../api/use-write';
 import { LeaveGuard } from './LeaveGuard';
+import { PageTitle } from './PageTitle';
 import { useFocusIfLost } from './use-focus-if-lost';
 import { useIsMounted } from './use-is-mounted';
 
@@ -98,6 +99,7 @@ export function FormPage(props: FormPageProps) {
 
   return (
     <VStack padding={6} gap={4} maxWidth={640}>
+      <PageTitle page={title} />
       <Heading level={1} ref={heading} tabIndex={-1} style={{ outline: 'none' }}>
         {title}
       </Heading>
