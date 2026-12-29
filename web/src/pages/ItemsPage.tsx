@@ -309,7 +309,12 @@ function ItemResults({ filter, view, pageSize, shownLocation, page }: ItemResult
         actions={<Button label="Clear search and filters" href="/" />}
       />
     ) : (
-      <EmptyState headingLevel={2} title="No items" />
+      <EmptyState
+        headingLevel={2}
+        title="No items"
+        description="Add what you own, with how many there are and where it is kept. Archived items are not listed here."
+        actions={<Button label="New item" variant="primary" href="/items/new" />}
+      />
     );
   }
   if (page.items.length === 0) {

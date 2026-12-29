@@ -66,7 +66,12 @@ function MatchingLabels({ filter, heading }: MatchingLabelsProps) {
       <LabelScreen back={back} heading={heading} items={items.data} query={items}>
         {items.data.length === 0 &&
           (address === '/' ? (
-            <EmptyState headingLevel={2} title="No items" />
+            <EmptyState
+              headingLevel={2}
+              title="No items"
+              description="Add an item to print its label. Archived items are not listed here."
+              actions={<Button label="New item" variant="primary" href="/items/new" />}
+            />
           ) : (
             <EmptyState
               headingLevel={2}
