@@ -11,6 +11,7 @@ on:
       - '**/Cargo.toml'
       - Dockerfile
       - LICENSE
+      - pictures/**
       - THIRD-PARTY-LICENSES.txt
       - web/package.json
       - web/pnpm-*.yaml

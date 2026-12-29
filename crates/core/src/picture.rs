@@ -42,6 +42,21 @@ impl From<PictureId> for String {
     }
 }
 
+/// A name in the picture library.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Picture {
+    pub id: PictureId,
+    pub name: String,
+    pub category: String,
+    /// What else someone might type to find it.
+    pub words: Vec<String>,
+    /// The id of the drawing the name shows, left out when the name has its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub drawing: Option<PictureId>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

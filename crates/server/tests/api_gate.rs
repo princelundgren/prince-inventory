@@ -24,7 +24,7 @@ enum Level {
 
 use Level::{Admin, Manage, Public, Read, Write};
 
-const OPERATIONS: [(&str, &str, Level); 67] = [
+const OPERATIONS: [(&str, &str, Level); 68] = [
     ("get", "/api/v1/health", Public),
     ("get", "/api/v1/auth/session", Public),
     ("post", "/api/v1/auth/setup", Public),
@@ -82,6 +82,7 @@ const OPERATIONS: [(&str, &str, Level); 67] = [
     ("post", "/api/v1/fields/{entity_type}/{key}", Manage),
     ("put", "/api/v1/fields/{entity_type}/{key}", Manage),
     ("delete", "/api/v1/fields/{entity_type}/{key}", Manage),
+    ("get", "/api/v1/pictures", Read),
     ("get", "/api/v1/search", Read),
     ("get", "/api/v1/tags", Read),
     ("get", "/api/v1/tags/counts", Read),

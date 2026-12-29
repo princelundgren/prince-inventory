@@ -3318,6 +3318,47 @@
         ]
       }
     },
+    "/api/v1/pictures": {
+      "get": {
+        "summary": "List the names of the picture library, in the order of their ids",
+        "operationId": "list_pictures",
+        "responses": {
+          "200": {
+            "description": "Every name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Picture"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ]
+      }
+    },
     "/api/v1/search": {
       "get": {
         "summary": "Search items, best match first",
@@ -5285,6 +5326,38 @@
           "options": {
             "type": "object",
             "description": "For `PublicKeyCredential.parseRequestOptionsFromJSON`."
+          }
+        }
+      },
+      "Picture": {
+        "type": "object",
+        "description": "A name in the picture library.",
+        "required": [
+          "id",
+          "name",
+          "category",
+          "words"
+        ],
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "drawing": {
+            "$ref": "#/components/schemas/PictureId",
+            "description": "The id of the drawing the name shows, left out when the name has its own."
+          },
+          "id": {
+            "$ref": "#/components/schemas/PictureId"
+          },
+          "name": {
+            "type": "string"
+          },
+          "words": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What else someone might type to find it."
           }
         }
       },

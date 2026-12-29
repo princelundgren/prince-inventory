@@ -4,6 +4,7 @@
 !THIRD-PARTY-LICENSES.txt
 !Cargo.lock
 !crates
+!pictures
 !web
 web/.env*
 web/dist

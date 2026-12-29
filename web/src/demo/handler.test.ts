@@ -16,6 +16,7 @@ import type {
   PageItem,
   PageTag,
   Passkey,
+  Picture,
   SessionState,
   Tag,
   TagCount,
@@ -490,7 +491,10 @@ describe('demo handler and store', () => {
     expect(restored.name).toBe('18V Brushless Cordless Drill');
   });
 
-  test('keeps an item picture until null clears it', async () => {
+  test('serves the picture library and keeps an item picture until null clears it', async () => {
+    const library = await handleDemoRequest<Picture[]>('/api/v1/pictures', { method: 'GET' }, store);
+    expect(library.map(({ id }) => id)).toContain('hammer');
+
     const created = await handleDemoRequest<Item>(
       '/api/v1/items',
       jsonInit('POST', { name: 'Mallet', picture: 'hammer' }),

@@ -1,6 +1,26 @@
 [
+  { "id": "bicycle", "name": "Bicycle", "category": "Sports and camping", "words": ["bike", "cycle"] },
+  { "id": "blender", "name": "Blender", "category": "Kitchen", "words": ["mixer", "smoothie"] },
+  { "id": "cordless-drill", "name": "Cordless drill", "category": "Power tools", "words": ["driver", "battery"] },
+  { "id": "extension-cord", "name": "Extension cord", "category": "Cables and electronics", "words": ["power", "strip", "socket", "plug"] },
+  { "id": "frying-pan", "name": "Frying pan", "category": "Kitchen", "words": ["skillet", "cook"] },
+  { "id": "game-controller", "name": "Game controller", "category": "Cables and electronics", "words": ["gamepad", "console", "joystick"] },
   { "id": "hammer", "name": "Hammer", "category": "Hand tools", "words": ["claw", "nail"] },
+  { "id": "headphones", "name": "Headphones", "category": "Cables and electronics", "words": ["headset", "audio", "music"] },
+  { "id": "iron", "name": "Iron", "category": "Cleaning", "words": ["ironing", "clothes", "press"] },
+  { "id": "jigsaw", "name": "Jigsaw", "category": "Power tools", "words": ["saw", "cut", "power"] },
+  { "id": "kettle", "name": "Kettle", "category": "Kitchen", "words": ["water", "boil", "tea"] },
   { "id": "pliers", "name": "Pliers", "category": "Hand tools", "words": ["grip", "wire"] },
+  { "id": "saw", "name": "Saw", "category": "Hand tools", "words": ["handsaw", "wood", "cut"] },
   { "id": "scraper", "name": "Scraper", "category": "Hand tools", "words": ["paint", "putty"] },
-  { "id": "screwdriver", "name": "Screwdriver", "category": "Hand tools", "words": ["screw"] }
+  { "id": "screwdriver", "name": "Screwdriver", "category": "Hand tools", "words": ["screw"] },
+  { "id": "tape-measure", "name": "Tape measure", "category": "Hand tools", "words": ["ruler"] },
+  { "id": "tent", "name": "Tent", "category": "Sports and camping", "words": ["camping", "camp", "outdoor"] },
+  { "id": "toolbox", "name": "Toolbox", "category": "Storage", "words": ["tool", "box", "case"] },
+  { "id": "usb-cable", "name": "USB cable", "category": "Cables and electronics", "words": ["charger", "cord", "lead"] },
+  { "id": "vacuum-cleaner", "name": "Vacuum cleaner", "category": "Cleaning", "words": ["hoover", "floor"] },
+  { "id": "watering-can", "name": "Watering can", "category": "Garden", "words": ["water", "plants"] },
+  { "id": "wheelbarrow", "name": "Wheelbarrow", "category": "Garden", "words": ["barrow", "cart", "soil"] },
+  { "id": "whisk", "name": "Whisk", "category": "Kitchen", "words": ["beat", "egg", "baking"] },
+  { "id": "wrench", "name": "Wrench", "category": "Hand tools", "words": ["spanner", "bolt", "nut"] }
 ]
