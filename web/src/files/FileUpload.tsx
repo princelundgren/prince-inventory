@@ -1,7 +1,9 @@
 import { FileInput } from '@astryxdesign/core/FileInput';
 import { useAnnounce } from '@astryxdesign/core/hooks';
+import { useCallback, useEffect, useRef } from 'react';
 import type { EntityType } from '../api/generated/model';
 import { useWrite } from '../api/use-write';
+import { handleFilePaste } from './paste-files';
 import { uploadFiles } from './upload-files';
 
 interface FileUploadProps {
@@ -9,9 +11,13 @@ interface FileUploadProps {
   id: number;
 }
 
-/** Attaches files to a record as soon as they are chosen, also when its page is left meanwhile. */
+/**
+ * Attaches files to a record as soon as they are chosen, dropped or pasted on the window while
+ * mounted, and finishes the upload even if the page is left meanwhile.
+ */
 export function FileUpload({ entityType, id }: FileUploadProps) {
   const announce = useAnnounce();
+  const inFlight = useRef(false);
   const upload = useWrite(
     async (files: File[]) => {
       // Its own listener, since the upload goes on after this component is gone.
@@ -23,24 +29,41 @@ export function FileUpload({ entityType, id }: FileUploadProps) {
         await uploadFiles(entityType, id, files);
       } finally {
         stopAsking.abort();
+        inFlight.current = false;
       }
       return files.length;
     },
     (count) => announce(count === 1 ? 'Added 1 file' : `Added ${count} files`),
   );
 
+  const startUpload = useCallback(
+    (files: File[]) => {
+      if (files.length === 0 || inFlight.current) {
+        return;
+      }
+      inFlight.current = true;
+      upload.mutate(files);
+    },
+    [upload.mutate],
+  );
+
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => {
+      handleFilePaste(event, inFlight.current, startUpload);
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [startUpload]);
+
   return (
     <FileInput
       label="Add files"
+      description="Drop files here or paste from the clipboard."
+      mode="dropzone"
       isMultiple
       width="100%"
       value={upload.isPending ? upload.variables : []}
-      onChange={(files) => {
-        const chosen = [files ?? []].flat();
-        if (chosen.length > 0 && !upload.isPending) {
-          upload.mutate(chosen);
-        }
-      }}
+      onChange={(files) => startUpload([files ?? []].flat())}
       isLoading={upload.isPending}
     />
   );
