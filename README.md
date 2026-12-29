@@ -214,6 +214,13 @@ To work on the web app without running the server, start the in-memory static de
 pnpm --dir web install && pnpm --dir web dev:demo
 ```
 
+To populate a fresh local server with the same 300-item sample dataset (including nested locations, comments, and sample images), start the server with a password set and an empty inventory, configure `pinv` with a `manage` API key, then generate and import the archive v2 backup:
+
+```bash
+cargo run -p prince-inventory-server --example sample_archive -- sample-inventory.tar.gz
+pinv import archive sample-inventory.tar.gz
+```
+
 [AGENTS.md](AGENTS.md) has the checks to run before a pull request, and [docs/design.md](docs/design.md) says how it works and why, with the alternatives it was compared with. Report bugs in the [issues](https://github.com/princelundgren/prince-inventory/issues).
 
 ## License

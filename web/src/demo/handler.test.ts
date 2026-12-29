@@ -23,6 +23,7 @@ import type {
 import { ApiError } from '../api/request';
 import { demoAttachmentUrl } from './attachment-urls';
 import { handleDemoRequest } from './handler';
+import { createDemoSeed } from './seed';
 import { DemoStore, getDemoStore, resetDemoStore } from './store';
 
 function jsonInit(method: string, body?: unknown): RequestInit {
@@ -69,23 +70,44 @@ describe('demo handler and store', () => {
 
   test('lists items newest-first and respects archived, location, nested, tag, field, and paging filters', async () => {
     const active = await handleDemoRequest<PageItem>('/api/v1/items?limit=5&offset=0', { method: 'GET' }, store);
-    expect(active.total).toBe(18);
+    expect(active.total).toBe(280);
     expect(active.items).toHaveLength(5);
-    expect(active.items[0]?.id).toBe(20);
+    expect(active.items[0]?.id).toBe(300);
     expect(active.items.every((item) => !item.archived)).toBe(true);
 
+    const page2 = await handleDemoRequest<PageItem>('/api/v1/items?limit=50&offset=50', { method: 'GET' }, store);
+    expect(page2.items).toHaveLength(50);
+    expect(page2.items[0]?.id).toBeLessThan(active.items[4]!.id);
+
+    const lastPage = await handleDemoRequest<PageItem>('/api/v1/items?limit=50&offset=250', { method: 'GET' }, store);
+    expect(lastPage.items).toHaveLength(30);
+    expect(lastPage.items.some((item) => item.id === 20)).toBe(true);
+
     const onlyArchived = await handleDemoRequest<PageItem>('/api/v1/items?archived=only', { method: 'GET' }, store);
-    expect(onlyArchived.total).toBe(2);
+    expect(onlyArchived.total).toBe(20);
     expect(onlyArchived.items.every((item) => item.archived)).toBe(true);
 
-    const garageDirect = await handleDemoRequest<PageItem>('/api/v1/items?location=1', { method: 'GET' }, store);
+    const allItems = await handleDemoRequest<PageItem>(
+      '/api/v1/items?archived=include&limit=1&offset=0',
+      { method: 'GET' },
+      store,
+    );
+    expect(allItems.total).toBe(300);
+
+    const garageDirect = await handleDemoRequest<PageItem>(
+      '/api/v1/items?location=1&limit=200',
+      { method: 'GET' },
+      store,
+    );
     const garageNested = await handleDemoRequest<PageItem>(
-      '/api/v1/items?location=1&nested=true',
+      '/api/v1/items?location=1&nested=true&limit=200',
       { method: 'GET' },
       store,
     );
     expect(garageNested.total).toBeGreaterThan(garageDirect.total);
     expect(garageNested.items.some((item) => item.id === 20)).toBe(true);
+    // Depth-4 location (Garage -> Workbench -> Top Drawer -> Hex Bits Tray, id 13) is included.
+    expect(garageNested.items.some((item) => item.location_id === 13)).toBe(true);
 
     await expect(handleDemoRequest('/api/v1/items?nested=true', { method: 'GET' }, store)).rejects.toMatchObject({
       status: 422,
@@ -121,13 +143,13 @@ describe('demo handler and store', () => {
 
   test('searches across item names, tags, custom fields, and descriptions', async () => {
     const byName = await handleDemoRequest<PageItem>('/api/v1/search?q=drill', { method: 'GET' }, store);
-    expect(byName.items[0]?.id).toBe(20);
+    expect(byName.items.some((item) => item.id === 20)).toBe(true);
 
     const byField = await handleDemoRequest<PageItem>('/api/v1/search?q=BrewLab', { method: 'GET' }, store);
-    expect(byField.total).toBe(2);
+    expect(byField.total).toBe(22);
 
     const byTag = await handleDemoRequest<PageItem>('/api/v1/search?q=seasonal', { method: 'GET' }, store);
-    expect(byTag.total).toBe(2);
+    expect(byTag.total).toBe(15);
 
     const byDescription = await handleDemoRequest<PageItem>(
       '/api/v1/search?q=blow-molded',
@@ -277,7 +299,26 @@ describe('demo handler and store', () => {
 
   test('handles location tree, cycle rejection, and guarded delete modes', async () => {
     const tree = await handleDemoRequest<LocationNode[]>('/api/v1/locations/tree', { method: 'GET' }, store);
-    expect(tree.map((node) => node.name)).toEqual(['Garage', 'Home Office', 'Kitchen', 'Utility Closet']);
+    expect(tree.map((node) => node.name)).toEqual([
+      'Basement',
+      'Garage',
+      'Home Office',
+      'Kitchen',
+      'Living Room',
+      'Shed',
+      'Utility Closet',
+    ]);
+
+    // Verify 4-level nesting paths exist
+    const garage = tree.find((node) => node.name === 'Garage')!;
+    const workbench = garage.children.find((node) => node.name === 'Workbench')!;
+    const topDrawer = workbench.children.find((node) => node.name === 'Top Drawer')!;
+    expect(topDrawer.children.map((node) => node.name)).toContain('Hex Bits Tray');
+
+    const office = tree.find((node) => node.name === 'Home Office')!;
+    const elecCabinet = office.children.find((node) => node.name === 'Electronics Cabinet')!;
+    const sbcDrawer = elecCabinet.children.find((node) => node.name === 'SBC Drawer')!;
+    expect(sbcDrawer.children.map((node) => node.name)).toContain('Sensor Box');
 
     // Cannot place Garage (1) inside its child Workbench (2)
     await expect(
@@ -521,14 +562,20 @@ describe('demo handler and store', () => {
       allBrands.some((entry) => entry.value === 'ArchivedOnlyBrand' && entry.count === 1),
     ).toBe(true);
 
-    // Scoped by location + nested + search query
+    // Scoped by location + nested + search query narrows brands compared to the unfiltered list
+    const drillSearch = await handleDemoRequest<PageItem>(
+      '/api/v1/search?location=1&nested=true&q=drill',
+      { method: 'GET' },
+      store,
+    );
     const drillBrands = await handleDemoRequest<FieldValueCount[]>(
       '/api/v1/fields/item/brand/values?location=1&nested=true&q=drill',
       { method: 'GET' },
       store,
     );
-    expect(drillBrands).toHaveLength(1);
-    expect(drillBrands[0]?.count).toBe(1);
+    expect(drillBrands.length).toBeGreaterThan(0);
+    expect(drillBrands.length).toBeLessThan(brands.length);
+    expect(drillBrands.every((entry) => entry.count <= drillSearch.total)).toBe(true);
 
     // Blank search query returns empty list
     const blankQuery = await handleDemoRequest<FieldValueCount[]>(
@@ -673,13 +720,19 @@ describe('demo handler and store', () => {
       ).toBe(true);
     }
 
+    const drillMatches = await handleDemoRequest<PageItem>(
+      '/api/v1/search?location=1&nested=true&q=drill',
+      { method: 'GET' },
+      store,
+    );
     const scoped = await handleDemoRequest<TagCount[]>(
       '/api/v1/tags/counts?location=1&nested=true&q=drill',
       { method: 'GET' },
       store,
     );
     expect(scoped.length).toBeGreaterThan(0);
-    expect(scoped.every((entry) => entry.count === 1)).toBe(true);
+    expect(scoped.length).toBeLessThan(counts.length);
+    expect(scoped.every((entry) => entry.count <= drillMatches.total)).toBe(true);
 
     const blankQ = await handleDemoRequest<TagCount[]>(
       '/api/v1/tags/counts?q=%20%20',
@@ -729,13 +782,19 @@ describe('demo handler and store', () => {
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:demo-thumb');
 
-    // Seeded primary images: item 20 -> attachment 1, location 2 -> attachment 3, item 19 -> null
+    // Seeded primary images: item 20 -> attachment 1, location 2 -> attachment 3
     const drill = await handleDemoRequest<Item>('/api/v1/items/20', { method: 'GET' }, store);
     expect(drill.primary_image_id).toBe(1);
-    const wrench = await handleDemoRequest<Item>('/api/v1/items/19', { method: 'GET' }, store);
-    expect(wrench.primary_image_id).toBeNull();
     const bench = await handleDemoRequest<Location>('/api/v1/locations/2', { method: 'GET' }, store);
     expect(bench.primary_image_id).toBe(3);
+
+    // A newly created item starts with no primary image
+    const bare = await handleDemoRequest<Item>(
+      '/api/v1/items',
+      jsonInit('POST', { name: 'Bare Test Item' }),
+      store,
+    );
+    expect(bare.primary_image_id).toBeNull();
 
     // Seeded image thumbnail returns a Blob; PDF returns 422 not_an_image; invalid size returns 400
     const seededBytes = new Uint8Array([137, 80, 78, 71]);
@@ -766,18 +825,18 @@ describe('demo handler and store', () => {
 
     // Uploading a non-image does not set primary_image_id; uploading an image sets it and returns its Blob
     await handleDemoRequest<Attachment>(
-      '/api/v1/items/19/attachments?filename=notes.txt',
+      `/api/v1/items/${bare.id}/attachments?filename=notes.txt`,
       { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: new Blob(['hi'], { type: 'text/plain' }) },
       store,
     );
-    expect((await handleDemoRequest<Item>('/api/v1/items/19', { method: 'GET' }, store)).primary_image_id).toBeNull();
+    expect((await handleDemoRequest<Item>(`/api/v1/items/${bare.id}`, { method: 'GET' }, store)).primary_image_id).toBeNull();
 
     const uploadedImg = await handleDemoRequest<Attachment>(
-      '/api/v1/items/19/attachments?filename=wrench.png',
+      `/api/v1/items/${bare.id}/attachments?filename=wrench.png`,
       { method: 'POST', headers: { 'Content-Type': 'image/png' }, body: new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' }) },
       store,
     );
-    expect((await handleDemoRequest<Item>('/api/v1/items/19', { method: 'GET' }, store)).primary_image_id).toBe(uploadedImg.id);
+    expect((await handleDemoRequest<Item>(`/api/v1/items/${bare.id}`, { method: 'GET' }, store)).primary_image_id).toBe(uploadedImg.id);
 
     const uploadedThumb = await handleDemoRequest<Blob>(
       `/api/v1/attachments/${uploadedImg.id}/thumbnail?size=md`,
@@ -788,7 +847,7 @@ describe('demo handler and store', () => {
 
     // Deleting the image clears primary_image_id back to null
     await handleDemoRequest(`/api/v1/attachments/${uploadedImg.id}`, { method: 'DELETE' }, store);
-    expect((await handleDemoRequest<Item>('/api/v1/items/19', { method: 'GET' }, store)).primary_image_id).toBeNull();
+    expect((await handleDemoRequest<Item>(`/api/v1/items/${bare.id}`, { method: 'GET' }, store)).primary_image_id).toBeNull();
   });
 
   test('lists, creates, edits, deletes and searches comments on items and locations', async () => {
@@ -850,6 +909,102 @@ describe('demo handler and store', () => {
     await expect(
       handleDemoRequest(`/api/v1/comments/${seedCommentId}`, { method: 'GET' }, store),
     ).rejects.toMatchObject({ status: 404, code: 'not_found' });
+  });
+
+  test('expanded sample dataset has skewed brands, rich comments, and bundled image attachments', async () => {
+    const first200 = await handleDemoRequest<PageItem>(
+      '/api/v1/items?archived=include&limit=200&offset=0',
+      { method: 'GET' },
+      store,
+    );
+    const rest100 = await handleDemoRequest<PageItem>(
+      '/api/v1/items?archived=include&limit=200&offset=200',
+      { method: 'GET' },
+      store,
+    );
+    const allItems = [...first200.items, ...rest100.items];
+    expect(allItems).toHaveLength(300);
+
+    const brandCounts = new Map<string, number>();
+    for (const item of allItems) {
+      if (typeof item.extra.brand === 'string') {
+        brandCounts.set(item.extra.brand, (brandCounts.get(item.extra.brand) ?? 0) + 1);
+      }
+    }
+    const sortedBrands = [...brandCounts.entries()].sort((a, b) => b[1] - a[1]);
+    expect(sortedBrands).toHaveLength(18);
+    expect(sortedBrands[0]![1]).toBeGreaterThan(sortedBrands[sortedBrands.length - 1]![1] * 5);
+
+    const tags = await handleDemoRequest<PageTag>('/api/v1/tags?limit=50', { method: 'GET' }, store);
+    expect(tags.total).toBe(21);
+
+    // Check edited comments and attachment URLs across seeded items/locations
+    const grinderComments = await handleDemoRequest<PageComment>(
+      '/api/v1/items/12/comments',
+      { method: 'GET' },
+      store,
+    );
+    expect(grinderComments.total).toBe(2);
+    expect(grinderComments.items.some((c) => c.updated_at !== c.created_at)).toBe(true);
+
+    const newestAttachments = await handleDemoRequest<PageAttachment>(
+      '/api/v1/items/300/attachments',
+      { method: 'GET' },
+      store,
+    );
+    expect(newestAttachments.total).toBe(1);
+    expect(demoAttachmentUrl(newestAttachments.items[0]!.id)).not.toBe('');
+  });
+
+  test('seed expansion matches the totals pinned in sample_archive.rs', () => {
+    const seed = createDemoSeed();
+    expect(seed.items).toHaveLength(300);
+    expect(seed.items.filter((item) => !item.archived)).toHaveLength(280);
+    expect(seed.items.filter((item) => item.archived)).toHaveLength(20);
+    expect(seed.locations).toHaveLength(32);
+    expect(seed.tags).toHaveLength(21);
+    expect(seed.fields).toHaveLength(11);
+    expect(seed.attachments).toHaveLength(108);
+    expect(new Set(seed.attachments.map((attachment) => attachment.sha256)).size).toBe(15);
+    expect(seed.comments).toHaveLength(54);
+    expect(seed.comments.filter((comment) => comment.updated_at !== comment.created_at)).toHaveLength(
+      19,
+    );
+    expect(seed.items.filter((item) => item.location_id === null)).toHaveLength(6);
+    expect(
+      seed.attachments
+        .slice(0, 3)
+        .map((attachment) => [attachment.id, attachment.entity_type, attachment.entity_id]),
+    ).toEqual([
+      [1, 'item', 20],
+      [2, 'item', 20],
+      [3, 'location', 2],
+    ]);
+    expect(seed.items.find((item) => item.id === 21)).toMatchObject({
+      name: '18V Brushless Impact Driver',
+      quantity: 1,
+      location_id: 2,
+      archived: false,
+      created_at: '2025-02-15T08:00:00.000Z',
+      updated_at: '2025-03-01T10:15:00.000Z',
+      extra: {
+        condition: 'Good',
+        brand: 'ApexTools',
+        power_source: ['Battery'],
+        purchased_on: '2023-06-01',
+        warranty_months: 36,
+        model_number: 'AT-ID18',
+        price: 149,
+        insured: false,
+        reference_url: 'https://example.com/manuals/at-id18',
+      },
+    });
+    expect(seed.itemTags[21]).toEqual([7, 8, 9]);
+    expect(seed.items.find((item) => item.id === 42)).toMatchObject({
+      name: 'PZ1 / PZ2 / PH2 Torsion Impact Bits',
+      quantity: 25,
+      extra: { condition: 'New' },
+    });
   });
 
   test('rejects unknown demo endpoints with 404 ApiError', async () => {

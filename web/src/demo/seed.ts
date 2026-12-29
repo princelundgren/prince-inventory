@@ -7,9 +7,22 @@ import type {
   Location,
   Tag,
 } from '../api/generated/model';
+import audioGearUrl from './assets/audio-gear.png?no-inline';
+import cablesChargerUrl from './assets/cables-charger.png?no-inline';
+import campingTentUrl from './assets/camping-tent.png?no-inline';
 import drillPhotoUrl from './assets/cordless-drill.png?no-inline';
 import drillManualUrl from './assets/drill-manual.pdf?no-inline';
+import electronicsSbcUrl from './assets/electronics-sbc.png?no-inline';
+import gardenBikeUrl from './assets/garden-bike.png?no-inline';
+import handToolsUrl from './assets/hand-tools.png?no-inline';
+import kitchenCoffeeUrl from './assets/kitchen-coffee.png?no-inline';
+import kitchenCookwareUrl from './assets/kitchen-cookware.png?no-inline';
+import lightingLampUrl from './assets/lighting-lamp.png?no-inline';
+import powerSawUrl from './assets/power-saw.png?no-inline';
+import safetyHomeUrl from './assets/safety-home.png?no-inline';
+import storageTotesUrl from './assets/storage-totes.png?no-inline';
 import workbenchPhotoUrl from './assets/workbench-shelf.png?no-inline';
+import rawSeed from './seed-data.json';
 
 export interface DemoSeed {
   locations: Location[];
@@ -23,670 +36,249 @@ export interface DemoSeed {
   apiKeys: ApiKey[];
 }
 
+interface RawAssetMeta {
+  mime_type: string;
+  sha256: string;
+  size_bytes: number;
+}
+
+interface RawLocation {
+  id: number;
+  name: string;
+  parent_id: number | null;
+  description: string;
+  extra: Record<string, unknown>;
+  created_at: string;
+}
+
+interface RawBaseItem {
+  id: number;
+  name: string;
+  description: string;
+  quantity: number;
+  location_id: number | null;
+  extra: Record<string, unknown>;
+  archived?: boolean;
+  created_at: string;
+  updated_at?: string;
+  tag_ids: number[];
+  img?: string;
+}
+
+interface RawCatalogItem {
+  name: string;
+  desc: string;
+  at: string;
+  upd?: string;
+  loc?: number;
+  qty?: number;
+  brand?: string;
+  cond?: string;
+  pwr?: string[];
+  bought?: string;
+  warr?: number;
+  model?: string;
+  price?: number;
+  ins?: boolean;
+  url?: string;
+  tags: number[];
+  img?: string;
+  arch?: boolean;
+}
+
+interface RawItemAttachment {
+  item: number;
+  asset: string;
+  at: string;
+}
+
+interface RawLocationAttachment {
+  loc: number;
+  asset: string;
+  at: string;
+}
+
+interface RawComment {
+  type: 'item' | 'location';
+  id: number;
+  body: string;
+  at: string;
+  upd?: string;
+}
+
+interface RawSeedData {
+  fields: FieldDefinition[];
+  locations: RawLocation[];
+  tags: string[];
+  assets: Record<string, RawAssetMeta>;
+  base_items: RawBaseItem[];
+  catalog: RawCatalogItem[];
+  item_attachments: RawItemAttachment[];
+  location_attachments: RawLocationAttachment[];
+  comments: RawComment[];
+  api_keys: ApiKey[];
+}
+
+const ASSET_URLS: Record<string, string> = {
+  'audio-gear.png': audioGearUrl,
+  'cables-charger.png': cablesChargerUrl,
+  'camping-tent.png': campingTentUrl,
+  'cordless-drill.png': drillPhotoUrl,
+  'drill-manual.pdf': drillManualUrl,
+  'electronics-sbc.png': electronicsSbcUrl,
+  'garden-bike.png': gardenBikeUrl,
+  'hand-tools.png': handToolsUrl,
+  'kitchen-coffee.png': kitchenCoffeeUrl,
+  'kitchen-cookware.png': kitchenCookwareUrl,
+  'lighting-lamp.png': lightingLampUrl,
+  'power-saw.png': powerSawUrl,
+  'safety-home.png': safetyHomeUrl,
+  'storage-totes.png': storageTotesUrl,
+  'workbench-shelf.png': workbenchPhotoUrl,
+};
+
 export function createDemoSeed(): DemoSeed {
-  const fields: FieldDefinition[] = [
-    {
-      entity_type: 'item',
-      key: 'brand',
-      name: 'Brand',
-      field_type: 'text',
-      unit: null,
-      default_value: null,
-      choices: [],
-      multi_choice: false,
-      sort_order: 0,
-    },
-    {
-      entity_type: 'item',
-      key: 'condition',
-      name: 'Condition',
-      field_type: 'choice',
-      unit: null,
-      default_value: 'Good',
-      choices: ['New', 'Good', 'Fair', 'Needs repair'],
-      multi_choice: false,
-      sort_order: 1,
-    },
-    {
-      entity_type: 'item',
-      key: 'power_source',
-      name: 'Power source',
-      field_type: 'choice',
-      unit: null,
-      default_value: null,
-      choices: ['Corded', 'Battery', 'USB-C', 'Manual'],
-      multi_choice: true,
-      sort_order: 2,
-    },
-    {
-      entity_type: 'item',
-      key: 'purchased_on',
-      name: 'Purchased',
-      field_type: 'date',
-      unit: null,
-      default_value: null,
-      choices: [],
-      multi_choice: false,
-      sort_order: 3,
-    },
-    {
-      entity_type: 'item',
-      key: 'warranty_months',
-      name: 'Warranty',
-      field_type: 'integer',
-      unit: 'months',
-      default_value: null,
-      choices: [],
-      multi_choice: false,
-      sort_order: 4,
-    },
-    {
-      entity_type: 'item',
-      key: 'reference_url',
-      name: 'Reference URL',
-      field_type: 'url',
-      unit: null,
-      default_value: null,
-      choices: [],
-      multi_choice: false,
-      sort_order: 5,
-    },
-    {
-      entity_type: 'location',
-      key: 'climate_controlled',
-      name: 'Climate controlled',
-      field_type: 'boolean',
-      unit: null,
-      default_value: true,
-      choices: [],
-      multi_choice: false,
-      sort_order: 0,
-    },
-    {
-      entity_type: 'location',
-      key: 'access_notes',
-      name: 'Access notes',
-      field_type: 'text',
-      unit: null,
-      default_value: null,
-      choices: [],
-      multi_choice: false,
-      sort_order: 1,
-    },
-  ];
+  // TypeScript skips structural checks across this cast; crates/server/tests/sample_archive.rs
+  // deserializes seed-data.json strictly (all fields except api_keys) and runs ArchiveChecker.
+  const data = rawSeed as unknown as RawSeedData;
 
-  const locations: Location[] = [
-    {
-      id: 1,
-      name: 'Garage',
-      parent_id: null,
-      description: 'Attached single-car garage with tool storage and seasonal gear.',
-      extra: { climate_controlled: false, access_notes: 'Side entry door or main bay' },
-      primary_image_id: null,
-      created_at: '2025-02-01T09:00:00Z',
-      updated_at: '2025-02-01T09:00:00Z',
-    },
-    {
-      id: 2,
-      name: 'Workbench',
-      parent_id: 1,
-      description: 'Back wall timber bench with pegboard bins and charging strip.',
-      extra: { climate_controlled: false },
-      primary_image_id: 3,
-      created_at: '2025-02-01T09:05:00Z',
-      updated_at: '2025-02-01T09:05:00Z',
-    },
-    {
-      id: 3,
-      name: 'Tool Cabinet',
-      parent_id: 1,
-      description: 'Five-drawer rolling cabinet for sockets, wrenches, and measuring tools.',
-      extra: { climate_controlled: false, access_notes: 'Top drawer holds torque and hex sets' },
-      primary_image_id: null,
-      created_at: '2025-02-01T09:10:00Z',
-      updated_at: '2025-02-01T09:10:00Z',
-    },
-    {
-      id: 4,
-      name: 'Camping Shelf',
-      parent_id: 1,
-      description: 'Upper steel shelving rack with clear weatherproof totes.',
-      extra: { climate_controlled: false },
-      primary_image_id: null,
-      created_at: '2025-02-01T09:15:00Z',
-      updated_at: '2025-02-01T09:15:00Z',
-    },
-    {
-      id: 5,
-      name: 'Kitchen',
-      parent_id: null,
-      description: 'Main cooking area and dry goods storage.',
-      extra: { climate_controlled: true },
-      primary_image_id: null,
-      created_at: '2025-02-02T10:00:00Z',
-      updated_at: '2025-02-02T10:00:00Z',
-    },
-    {
-      id: 6,
-      name: 'Pantry',
-      parent_id: 5,
-      description: 'Walk-in dry pantry shelves.',
-      extra: { climate_controlled: true },
-      primary_image_id: null,
-      created_at: '2025-02-02T10:05:00Z',
-      updated_at: '2025-02-02T10:05:00Z',
-    },
-    {
-      id: 7,
-      name: 'Appliance Cupboard',
-      parent_id: 5,
-      description: 'Lower corner cabinet for countertop appliances and cookware.',
-      extra: { climate_controlled: true },
-      primary_image_id: null,
-      created_at: '2025-02-02T10:10:00Z',
-      updated_at: '2025-02-02T10:10:00Z',
-    },
-    {
-      id: 8,
-      name: 'Home Office',
-      parent_id: null,
-      description: 'Desk setup, small electronics, and desk supplies.',
-      extra: { climate_controlled: true },
-      primary_image_id: null,
-      created_at: '2025-02-03T11:00:00Z',
-      updated_at: '2025-02-03T11:00:00Z',
-    },
-    {
-      id: 9,
-      name: 'Desk Drawer',
-      parent_id: 8,
-      description: 'Top organizer drawer under the monitor.',
-      extra: { climate_controlled: true },
-      primary_image_id: null,
-      created_at: '2025-02-03T11:05:00Z',
-      updated_at: '2025-02-03T11:05:00Z',
-    },
-    {
-      id: 10,
-      name: 'Cable Box',
-      parent_id: 8,
-      description: 'Labelled plastic crate with spare adapters, hubs, and leads.',
-      extra: { climate_controlled: true },
-      primary_image_id: null,
-      created_at: '2025-02-03T11:10:00Z',
-      updated_at: '2025-02-03T11:10:00Z',
-    },
-    {
-      id: 11,
-      name: 'Utility Closet',
-      parent_id: null,
-      description: 'Hallway closet for safety gear, spare batteries, and household supplies.',
-      extra: { climate_controlled: true, access_notes: 'Upper shelf out of children reach' },
-      primary_image_id: null,
-      created_at: '2025-02-04T12:00:00Z',
-      updated_at: '2025-02-04T12:00:00Z',
-    },
-  ];
+  const fields: FieldDefinition[] = data.fields.map((field) => ({
+    ...field,
+    choices: [...field.choices],
+  }));
 
-  const tags: Tag[] = [
-    { id: 1, name: 'batteries' },
-    { id: 2, name: 'electronics' },
-    { id: 3, name: 'kitchen' },
-    { id: 4, name: 'outdoor' },
-    { id: 5, name: 'seasonal' },
-    { id: 6, name: 'spare-parts' },
-    { id: 7, name: 'tools' },
-    { id: 8, name: 'warranty' },
-  ];
+  const locations: Location[] = data.locations.map((loc) => ({
+    id: loc.id,
+    name: loc.name,
+    parent_id: loc.parent_id,
+    description: loc.description,
+    extra: { ...loc.extra },
+    primary_image_id: null,
+    created_at: loc.created_at,
+    updated_at: loc.created_at,
+  }));
 
-  const items: Item[] = [
-    {
-      id: 1,
-      name: 'Old Corded Jigsaw (Retired)',
-      description: 'Blade clamp worn out; replaced with cordless unit. Kept for spare blades only.',
-      quantity: 1,
-      location_id: 3,
-      extra: {
-        brand: 'ApexTools',
-        condition: 'Needs repair',
-        power_source: ['Corded'],
-        purchased_on: '2018-06-12',
-      },
-      archived: true,
-      primary_image_id: null,
-      created_at: '2025-02-10T08:00:00Z',
-      updated_at: '2025-09-01T14:00:00Z',
-    },
-    {
-      id: 2,
-      name: 'Micro-USB Travel Charger',
-      description: 'Retired wall charger kept only in case an older device turns up.',
-      quantity: 1,
-      location_id: 10,
-      extra: {
-        brand: 'VoltCore',
-        condition: 'Fair',
-        power_source: ['Corded'],
-        purchased_on: '2019-11-03',
-      },
-      archived: true,
-      primary_image_id: null,
-      created_at: '2025-02-10T08:30:00Z',
-      updated_at: '2025-10-12T11:20:00Z',
-    },
-    {
-      id: 3,
-      name: 'Water Filter Cartridges',
-      description: 'Replacement pitcher cartridges; change every 60 days.',
-      quantity: 4,
-      location_id: 6,
-      extra: {
-        brand: 'ClearFlow',
-        condition: 'New',
-        purchased_on: '2026-01-14',
-      },
-      archived: false,
-      primary_image_id: null,
-      created_at: '2025-03-01T09:00:00Z',
-      updated_at: '2026-01-14T09:00:00Z',
-    },
-    {
-      id: 4,
-      name: 'Holiday LED String Lights',
-      description: 'Warm white 20 m outdoor-rated strand on a winding reel.',
-      quantity: 2,
-      location_id: 4,
-      extra: {
-        brand: 'LumaLine',
-        condition: 'Good',
-        power_source: ['Corded'],
-        purchased_on: '2023-12-02',
-      },
-      archived: false,
-      primary_image_id: null,
-      created_at: '2025-03-04T15:00:00Z',
-      updated_at: '2025-12-28T16:10:00Z',
-    },
-    {
-      id: 5,
-      name: 'Smoke Detector Spare',
-      description: 'Photoelectric 10-year sealed battery alarm, unopened in box.',
-      quantity: 2,
-      location_id: 11,
-      extra: {
-        brand: 'SafeGuard',
-        condition: 'New',
-        power_source: ['Battery'],
-        purchased_on: '2025-04-20',
-        warranty_months: 120,
-      },
-      archived: false,
-      primary_image_id: null,
-      created_at: '2025-04-20T12:00:00Z',
-      updated_at: '2025-04-20T12:00:00Z',
-    },
-    {
-      id: 6,
-      name: 'First Aid Kit',
-      description: 'Compact zippered kit with bandages, antiseptic wipes, and shears.',
-      quantity: 1,
-      location_id: 11,
-      extra: {
-        brand: 'TrailPeak',
-        condition: 'Good',
-        purchased_on: '2025-05-05',
-      },
-      archived: false,
-      primary_image_id: null,
-      created_at: '2025-05-05T10:30:00Z',
-      updated_at: '2025-05-05T10:30:00Z',
-    },
-    {
-      id: 7,
-      name: '2-Person Backpacking Tent',
-      description: 'Freestanding double-wall dome tent with footprint and aluminum stakes.',
-      quantity: 1,
-      location_id: 4,
-      extra: {
-        brand: 'TrailPeak',
-        condition: 'Good',
-        purchased_on: '2024-05-18',
-        warranty_months: 36,
-      },
-      archived: false,
-      primary_image_id: null,
-      created_at: '2025-05-19T14:00:00Z',
-      updated_at: '2025-05-19T14:00:00Z',
-    },
-    {
-      id: 8,
-      name: 'Rechargeable Headlamp',
-      description: '450-lumen IPX6 headlamp with red night-vision mode and lock switch.',
-      quantity: 2,
-      location_id: 4,
-      extra: {
-        brand: 'TrailPeak',
-        condition: 'Good',
-        power_source: ['Battery', 'USB-C'],
-        purchased_on: '2025-06-08',
-        warranty_months: 24,
-      },
-      archived: false,
-      primary_image_id: null,
-      created_at: '2025-06-08T18:00:00Z',
-      updated_at: '2025-06-08T18:00:00Z',
-    },
-    {
-      id: 9,
-      name: 'Bike Floor Pump',
-      description: 'Dual Presta/Schrader head with analog pressure gauge up to 11 bar.',
-      quantity: 1,
-      location_id: 1,
-      extra: {
-        brand: 'VeloWorks',
-        condition: 'Good',
-        power_source: ['Manual'],
-        purchased_on: '2023-04-11',
-      },
-      archived: false,
-      primary_image_id: null,
-      created_at: '2025-06-15T11:00:00Z',
-      updated_at: '2025-06-15T11:00:00Z',
-    },
-    {
-      id: 10,
-      name: 'Cast Iron Skillet (26 cm)',
-      description: 'Pre-seasoned heavy skillet with helper handle. Oven safe to 260 C.',
-      quantity: 1,
-      location_id: 7,
-      extra: {
-        brand: 'HearthForge',
-        condition: 'Good',
-        power_source: ['Manual'],
-        purchased_on: '2022-09-14',
-      },
-      archived: false,
-      primary_image_id: null,
-      created_at: '2025-07-02T17:00:00Z',
-      updated_at: '2025-07-02T17:00:00Z',
-    },
-    {
-      id: 11,
-      name: 'Digital Kitchen Scale',
-      description: '0.1 g precision stainless platform, tare button, 5 kg capacity.',
-      quantity: 1,
-      location_id: 6,
-      extra: {
-        brand: 'BrewLab',
-        condition: 'Good',
-        power_source: ['Battery', 'USB-C'],
-        purchased_on: '2024-11-22',
-        warranty_months: 24,
-      },
-      archived: false,
-      primary_image_id: null,
-      created_at: '2025-07-14T13:15:00Z',
-      updated_at: '2025-07-14T13:15:00Z',
-    },
-    {
-      id: 12,
-      name: 'Burr Espresso Grinder',
-      description: 'Flat 54 mm steel burrs with stepless grind dial and single-dose hopper.',
-      quantity: 1,
-      location_id: 7,
-      extra: {
-        brand: 'BrewLab',
-        condition: 'Good',
-        power_source: ['Corded'],
-        purchased_on: '2025-01-19',
-        warranty_months: 24,
-        reference_url: 'https://example.com/manuals/burr-grinder',
-      },
-      archived: false,
-      primary_image_id: null,
-      created_at: '2025-08-01T08:45:00Z',
-      updated_at: '2025-08-01T08:45:00Z',
-    },
-    {
-      id: 13,
-      name: 'AA Rechargeable Batteries (NiMH)',
-      description: 'Low self-discharge 2000 mAh cells stored in 4-cell snap cases.',
-      quantity: 12,
-      location_id: 11,
-      extra: {
-        brand: 'VoltCore',
-        condition: 'Good',
-        power_source: ['Battery'],
-        purchased_on: '2025-08-18',
-      },
-      archived: false,
-      primary_image_id: null,
-      created_at: '2025-08-18T19:00:00Z',
-      updated_at: '2025-08-18T19:00:00Z',
-    },
-    {
-      id: 14,
-      name: 'USB-C 100W Braided Cables (2 m)',
-      description: 'E-marked PD cables with silicone ties for travel and desk charging.',
-      quantity: 3,
-      location_id: 10,
-      extra: {
-        brand: 'ClearLink',
-        condition: 'New',
-        power_source: ['USB-C'],
-        purchased_on: '2025-09-10',
-      },
-      archived: false,
-      primary_image_id: null,
-      created_at: '2025-09-10T10:00:00Z',
-      updated_at: '2025-09-10T10:00:00Z',
-    },
-    {
-      id: 15,
-      name: '7-in-1 USB-C Hub',
-      description: 'HDMI 4K60, Gigabit Ethernet, SD/microSD card reader, and 100W pass-through.',
-      quantity: 1,
-      location_id: 10,
-      extra: {
-        brand: 'ClearLink',
-        condition: 'Good',
-        power_source: ['USB-C'],
-        purchased_on: '2025-09-25',
-        warranty_months: 18,
-      },
-      archived: false,
-      primary_image_id: null,
-      created_at: '2025-09-25T15:30:00Z',
-      updated_at: '2025-09-25T15:30:00Z',
-    },
-    {
-      id: 16,
-      name: 'Thermal Label Maker',
-      description: 'Portable Bluetooth label printer with 12 mm and 24 mm laminated tape cartridges.',
-      quantity: 1,
-      location_id: 9,
-      extra: {
-        brand: 'MarkMate',
-        condition: 'Good',
-        power_source: ['Battery', 'USB-C'],
-        purchased_on: '2025-10-08',
-        warranty_months: 12,
-      },
-      archived: false,
-      primary_image_id: null,
-      created_at: '2025-10-08T11:20:00Z',
-      updated_at: '2025-10-08T11:20:00Z',
-    },
-    {
-      id: 17,
-      name: 'Portable Soldering Iron',
-      description: 'Temperature-controlled USB-C PD iron (65W) with chisel and fine conical tips.',
-      quantity: 1,
-      location_id: 9,
-      extra: {
-        brand: 'VoltCore',
-        condition: 'New',
-        power_source: ['USB-C'],
-        purchased_on: '2025-11-04',
-        warranty_months: 24,
-      },
-      archived: false,
-      primary_image_id: null,
-      created_at: '2025-11-04T16:40:00Z',
-      updated_at: '2025-11-04T16:40:00Z',
-    },
-    {
-      id: 18,
-      name: 'Folding Step Stool',
-      description: 'Lightweight 2-step aluminum stool; currently unplaced while hallway is painted.',
-      quantity: 1,
-      location_id: null,
-      extra: {
-        brand: 'HearthForge',
-        condition: 'Good',
-        power_source: ['Manual'],
-        purchased_on: '2024-03-10',
-      },
-      archived: false,
-      primary_image_id: null,
-      created_at: '2025-11-18T09:10:00Z',
-      updated_at: '2025-11-18T09:10:00Z',
-    },
-    {
-      id: 19,
-      name: '3/8" Click Torque Wrench',
-      description: '10-80 Nm reversible ratchet wrench in blow-molded storage case. Reset to minimum after use.',
-      quantity: 1,
-      location_id: 3,
-      extra: {
-        brand: 'ApexTools',
-        condition: 'Good',
-        power_source: ['Manual'],
-        purchased_on: '2025-12-01',
-        warranty_months: 60,
-      },
-      archived: false,
-      primary_image_id: null,
-      created_at: '2025-12-01T14:25:00Z',
-      updated_at: '2025-12-01T14:25:00Z',
-    },
-    {
-      id: 20,
-      name: '18V Brushless Cordless Drill',
-      description:
-        'Compact 2-speed drill/driver with 13 mm keyless chuck, two 4.0 Ah packs, and charger. Specs at https://example.com/tools/drill-18v.',
-      quantity: 1,
-      location_id: 2,
-      extra: {
-        brand: 'ApexTools',
-        condition: 'Good',
-        power_source: ['Battery'],
-        purchased_on: '2026-01-10',
-        warranty_months: 36,
-        reference_url: 'https://example.com/tools/drill-18v',
-      },
-      archived: false,
-      primary_image_id: 1,
-      created_at: '2026-01-10T10:00:00Z',
-      updated_at: '2026-01-10T10:00:00Z',
-    },
-  ];
+  const tags: Tag[] = data.tags.map((name, index) => ({
+    id: index + 1,
+    name,
+  }));
 
-  const itemTags: Record<number, number[]> = {
-    1: [7],
-    2: [2, 6],
-    3: [3, 6],
-    4: [4, 5],
-    5: [1, 6, 8],
-    6: [4],
-    7: [4, 5, 8],
-    8: [1, 4, 8],
-    9: [4, 7],
-    10: [3],
-    11: [3, 8],
-    12: [3, 8],
-    13: [1, 6],
-    14: [2, 6],
-    15: [2, 8],
-    16: [2, 7],
-    17: [2, 7, 8],
-    18: [7],
-    19: [7, 8],
-    20: [1, 7, 8],
+  const items: Item[] = [];
+  const itemTags: Record<number, number[]> = {};
+  const attachments: Attachment[] = [];
+  const attachmentUrls: Record<number, string> = {};
+  let nextAttachmentId = 1;
+
+  const pushAttachment = (
+    entity_type: 'item' | 'location',
+    entity_id: number,
+    asset: string,
+    created_at: string,
+  ): void => {
+    const meta = data.assets[asset];
+    const url = ASSET_URLS[asset];
+    if (!meta || !url) {
+      throw new Error(`Unknown demo asset '${asset}'`);
+    }
+    const id = nextAttachmentId++;
+    attachments.push({
+      id,
+      entity_type,
+      entity_id,
+      filename: asset,
+      mime_type: meta.mime_type,
+      sha256: meta.sha256,
+      size_bytes: meta.size_bytes,
+      created_at,
+    });
+    attachmentUrls[id] = url;
   };
 
-  const attachments: Attachment[] = [
-    {
-      id: 1,
-      entity_type: 'item',
-      entity_id: 20,
-      filename: 'cordless-drill.png',
-      mime_type: 'image/png',
-      sha256: 'a7ba0b32f912eef1d014f3c47612099b28cf0f20a2bcc797177b272e0cf616dc',
-      size_bytes: 2981,
-      created_at: '2026-01-10T10:05:00Z',
-    },
-    {
-      id: 2,
-      entity_type: 'item',
-      entity_id: 20,
-      filename: 'drill-manual.pdf',
-      mime_type: 'application/pdf',
-      sha256: 'a75c01c3709c104d295821acc1be873f4c64e5d1cf04d251a836628214aa7387',
-      size_bytes: 1221,
-      created_at: '2026-01-10T10:06:00Z',
-    },
-    {
-      id: 3,
-      entity_type: 'location',
-      entity_id: 2,
-      filename: 'workbench-shelf.png',
-      mime_type: 'image/png',
-      sha256: 'caf8da4630935e9a8ddf5c9048ff022416a643df70d2b68b3099d06fef5ab6d2',
-      size_bytes: 2588,
-      created_at: '2025-02-01T09:06:00Z',
-    },
-  ];
+  // Preserve well-known attachment IDs 1, 2, 3 on item 20 and location 2.
+  for (const itemAtt of data.item_attachments) {
+    pushAttachment('item', itemAtt.item, itemAtt.asset, itemAtt.at);
+  }
+  for (const locAtt of data.location_attachments) {
+    pushAttachment('location', locAtt.loc, locAtt.asset, locAtt.at);
+  }
 
-  const attachmentUrls: Record<number, string> = {
-    1: drillPhotoUrl,
-    2: drillManualUrl,
-    3: workbenchPhotoUrl,
-  };
+  for (const base of data.base_items) {
+    items.push({
+      id: base.id,
+      name: base.name,
+      description: base.description,
+      quantity: base.quantity,
+      location_id: base.location_id,
+      extra: structuredClone(base.extra),
+      archived: base.archived ?? false,
+      primary_image_id: null,
+      created_at: base.created_at,
+      updated_at: base.updated_at ?? base.created_at,
+    });
+    itemTags[base.id] = [...base.tag_ids];
+    if (base.img) {
+      pushAttachment('item', base.id, base.img, base.created_at);
+    }
+  }
 
-  const comments: Comment[] = [
-    {
-      id: 1,
-      entity_type: 'item',
-      entity_id: 20,
-      body: 'Charged both 4.0 Ah battery packs and checked chuck runout. Replacement brushes listed at https://example.com/parts/drill-brushes.',
-      created_at: '2026-01-12T18:30:00Z',
-      updated_at: '2026-01-12T18:30:00Z',
-    },
-    {
-      id: 2,
-      entity_type: 'location',
-      entity_id: 2,
-      body: 'Mounted magnetic bit strip above the charging station.',
-      created_at: '2025-02-05T16:15:00Z',
-      updated_at: '2025-02-05T16:15:00Z',
-    },
-  ];
+  data.catalog.forEach((entry, index) => {
+    const id = data.base_items.length + index + 1;
+    const extra: Record<string, unknown> = {
+      condition: entry.cond ?? 'Good',
+    };
+    if (entry.brand !== undefined) {
+      extra.brand = entry.brand;
+    }
+    if (entry.pwr !== undefined && entry.pwr.length > 0) {
+      extra.power_source = [...entry.pwr];
+    }
+    if (entry.bought !== undefined) {
+      extra.purchased_on = entry.bought;
+    }
+    if (entry.warr !== undefined) {
+      extra.warranty_months = entry.warr;
+    }
+    if (entry.model !== undefined) {
+      extra.model_number = entry.model;
+    }
+    if (entry.price !== undefined) {
+      extra.price = entry.price;
+    }
+    if (entry.ins !== undefined) {
+      extra.insured = entry.ins;
+    }
+    if (entry.url !== undefined) {
+      extra.reference_url = entry.url;
+    }
 
-  const apiKeys: ApiKey[] = [
-    {
-      id: 1,
-      name: 'AI assistant (demo)',
-      scope: 'read',
-      created_at: '2026-01-05T14:00:00Z',
-    },
-    {
-      id: 2,
-      name: 'CLI (demo)',
-      scope: 'write',
-      created_at: '2026-01-02T09:30:00Z',
-    },
-  ];
+    items.push({
+      id,
+      name: entry.name,
+      description: entry.desc,
+      quantity: entry.qty ?? 1,
+      location_id: entry.loc ?? null,
+      extra,
+      archived: entry.arch ?? false,
+      primary_image_id: null,
+      created_at: entry.at,
+      updated_at: entry.upd ?? entry.at,
+    });
+    itemTags[id] = [...entry.tags];
+    if (entry.img) {
+      pushAttachment('item', id, entry.img, entry.at);
+    }
+  });
+
+  const comments: Comment[] = data.comments.map((comment, index) => ({
+    id: index + 1,
+    entity_type: comment.type,
+    entity_id: comment.id,
+    body: comment.body,
+    created_at: comment.at,
+    updated_at: comment.upd ?? comment.at,
+  }));
+
+  const apiKeys: ApiKey[] = data.api_keys.map((key) => ({ ...key }));
 
   return {
     locations,
