@@ -8,6 +8,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { Token } from '@astryxdesign/core/Token';
 import { VStack } from '@astryxdesign/core/VStack';
 import type { PageItemItemsItem } from '../api/generated/model';
+import { FadeInImage } from '../files/FadeInImage';
 import { thumbnailAddress } from '../files/files-query';
 import { useImageFallback } from '../files/use-image-fallback';
 import { PhotoIcon } from '../icons';
@@ -91,7 +92,7 @@ function GalleryMedia({ attachmentId }: { attachmentId: number | null }) {
       }}
     >
       {showImage ? (
-        <img src={src} alt="" loading="lazy" decoding="async" onError={onError} />
+        <FadeInImage src={src} alt="" loading="lazy" decoding="async" onError={onError} />
       ) : (
         <Center width="100%" height="100%">
           <Icon icon={PhotoIcon} size="lg" color="tertiary" />

@@ -28,6 +28,7 @@ The database and the backup format change (archive version 2): an older server d
 - ⌘K, or Ctrl+K outside macOS, goes to the item search from any page with the top bar, unless you are typing or a dialog or menu is open.
 - While the item list, the gallery and the pages of items and locations load, an outline of the page shows in place of a spinner.
 - On phones, **Settings** and **Sign out** are in a menu in the top bar, so the app's name fits.
+- Photos in the gallery and the photo at the top of the pages of items and locations fade in once loaded, unless your system asks for reduced motion.
 - On the pages with a long form, **Save** and **Cancel** stay at the bottom of the window.
 - The pages of items and locations show their first photo at the top. Click it to see the original.
 - Most images in file lists load as small thumbnails instead of the full files. AVIF and animated images still load in full.

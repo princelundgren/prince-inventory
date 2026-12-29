@@ -6,6 +6,7 @@ import { Lightbox } from '@astryxdesign/core/Lightbox';
 import { useMemo, useState } from 'react';
 import type { Attachment } from '../api/generated/model';
 import { PhotoIcon } from '../icons';
+import { FadeInImage } from './FadeInImage';
 import { thumbnailAddress } from './files-query';
 import { heroLightboxState } from './lightbox-media';
 import { useImageFallback } from './use-image-fallback';
@@ -47,7 +48,7 @@ export function HeroPhoto({ primaryImageId, name, files }: HeroPhotoProps) {
           style={{ backgroundColor: 'var(--color-background-muted)' }}
         >
           {showImage ? (
-            <img
+            <FadeInImage
               src={src}
               alt=""
               fetchPriority="high"
