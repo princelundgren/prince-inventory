@@ -20,13 +20,17 @@ axum-extra.workspace = true
 clap.workspace = true
 cookie.workspace = true
 csv.workspace = true
+fast_image_resize.workspace = true
 flate2.workspace = true
 getrandom.workspace = true
 http-body.workspace = true
 http-body-util.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
+image.workspace = true
+image-webp.workspace = true
 mime_guess = { workspace = true, optional = true }
+moxcms.workspace = true
 password-auth.workspace = true
 percent-encoding.workspace = true
 prince-inventory-core = { workspace = true, features = ["openapi"] }
@@ -52,6 +56,7 @@ url.workspace = true
 utoipa.workspace = true
 utoipa-axum.workspace = true
 webauthn-rs.workspace = true
+webp-lossy.workspace = true
 
 [dev-dependencies]
 futures-util.workspace = true

@@ -28,7 +28,9 @@ use sqlx::{Error as SqlxError, Transaction};
 use thiserror::Error;
 
 use crate::blob::BlobStore;
+use crate::thumbnails::ThumbnailCache;
 
+pub use crate::thumbnails::Thumbnail;
 pub use admin::reset_password;
 pub(crate) use codes::{Outcome, Refusal, code_secret, new_secret, step_of};
 pub(crate) use details::{ItemDetails, LocationDetails};
@@ -121,6 +123,10 @@ pub enum ServiceError {
     InsufficientQuantity { available: i64, delta: i64 },
     #[error("cannot adjust quantity {available} by {delta}: the result is too large")]
     QuantityOverflow { available: i64, delta: i64 },
+    #[error("attachment is not a supported image")]
+    NotAnImage,
+    #[error("too many thumbnails are being generated; try again shortly")]
+    ThumbnailsBusy,
     #[error("the attachments directory {} is in use by another process", .0.display())]
     DirectoryInUse(PathBuf),
     #[error("cannot open the attachments directory {}: {source}", dir.display())]
@@ -151,6 +157,7 @@ pub type ServiceResult<T> = Result<T, ServiceError>;
 pub struct Service {
     pool: SqlitePool,
     blobs: BlobStore,
+    thumbnails: ThumbnailCache,
 }
 
 impl Service {
@@ -159,7 +166,11 @@ impl Service {
     pub fn open(pool: SqlitePool, attachments_dir: impl Into<PathBuf>) -> ServiceResult<Self> {
         let dir = attachments_dir.into();
         match BlobStore::open(dir.clone()) {
-            Ok(Some(blobs)) => Ok(Self { pool, blobs }),
+            Ok(Some(blobs)) => Ok(Self {
+                pool,
+                blobs,
+                thumbnails: ThumbnailCache::new(),
+            }),
             Ok(None) => Err(ServiceError::DirectoryInUse(dir)),
             Err(source) => Err(ServiceError::AttachmentsDirectory { dir, source }),
         }

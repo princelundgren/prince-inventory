@@ -11,9 +11,15 @@ use tokio::sync::{Mutex, OwnedMutexGuard};
 
 const LOCK_FILE: &str = ".lock";
 const TEMP_PREFIX: &str = ".upload-";
-const TEMP_SUFFIX: &str = ".tmp";
+pub(crate) const TEMP_SUFFIX: &str = ".tmp";
+const THUMBNAILS_DIR: &str = ".thumbnails";
+/// Part of the cache path and the `ETag`. Raise it when a change alters the thumbnails made, or
+/// which images get one, since `.orig` markers are kept as well.
+pub(crate) const THUMBNAILS_VERSION: &str = "v1";
+pub(crate) const THUMB_TEMP_PREFIX: &str = ".thumb-";
 
 /// Files named by their digest, flat under one directory that this store and its clones hold alone.
+/// Thumbnails made from them are cached in `.thumbnails` below it.
 #[derive(Debug, Clone)]
 pub(crate) struct BlobStore {
     root: PathBuf,
@@ -82,8 +88,14 @@ impl BlobStore {
     }
 
     pub(crate) async fn put(&self, digest: &Sha256Digest, bytes: Vec<u8>) -> io::Result<()> {
-        let (root, path) = (self.root.clone(), self.path(digest));
-        blocking(move || write_atomically(&root, &path, &bytes)).await
+        let (root, path, digest) = (self.root.clone(), self.path(digest), digest.clone());
+        blocking(move || {
+            write_atomically(&root, &path, &bytes)?;
+            // A re-upload may repair a damaged blob, so drop any cached thumbnails for it.
+            remove_thumbnails_sync(&root, &digest);
+            Ok(())
+        })
+        .await
     }
 
     /// Those of the digests that have no file here.
@@ -111,6 +123,7 @@ impl BlobStore {
         blocking(move || {
             for (digest, file) in files {
                 file.persist(store.path(&digest))?;
+                remove_thumbnails_sync(&store.root, &digest);
             }
             sync_directory(&store.root)
         })
@@ -121,9 +134,18 @@ impl BlobStore {
         tokio::fs::File::open(self.path(digest)).await
     }
 
-    /// Succeeds if the blob is already gone.
+    /// Succeeds if the blob is already gone. Also removes any cached thumbnails for the digest.
     pub(crate) async fn remove(&self, digest: &Sha256Digest) -> io::Result<()> {
-        self.remove_path(self.path(digest)).await
+        let (root, path, digest) = (self.root.clone(), self.path(digest), digest.clone());
+        blocking(move || {
+            match std::fs::remove_file(path) {
+                Err(err) if err.kind() != io::ErrorKind::NotFound => return Err(err),
+                _ => {}
+            }
+            remove_thumbnails_sync(&root, &digest);
+            Ok(())
+        })
+        .await
     }
 
     /// Succeeds if the file is already gone.
@@ -135,13 +157,13 @@ impl BlobStore {
         .await
     }
 
-    /// The blobs in the directory, and the temporary files an interrupted write left in it. Other
-    /// files are in neither.
+    /// The blobs in the directory, and the temporary files an interrupted write left in it or
+    /// under `.thumbnails`. Other files are in neither.
     pub(crate) async fn scan(&self) -> io::Result<(Vec<Sha256Digest>, Vec<PathBuf>)> {
         let root = self.root.clone();
         blocking(move || {
             let (mut blobs, mut leftovers) = (Vec::new(), Vec::new());
-            for entry in std::fs::read_dir(root)? {
+            for entry in std::fs::read_dir(&root)? {
                 let entry = entry?;
                 let Ok(name) = entry.file_name().into_string() else {
                     continue;
@@ -155,6 +177,7 @@ impl BlobStore {
                     leftovers.push(entry.path());
                 }
             }
+            leftovers.extend(thumbnail_leftovers(&root));
             Ok((blobs, leftovers))
         })
         .await
@@ -162,6 +185,62 @@ impl BlobStore {
 
     pub(crate) fn path(&self, digest: &Sha256Digest) -> PathBuf {
         self.root.join(digest.as_str())
+    }
+
+    pub(crate) fn thumbnail_dir(&self, digest: &Sha256Digest) -> PathBuf {
+        self.root
+            .join(THUMBNAILS_DIR)
+            .join(THUMBNAILS_VERSION)
+            .join(digest.as_str())
+    }
+}
+
+fn subdirectories(dir: &Path) -> impl Iterator<Item = PathBuf> {
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .map(|entry| entry.path())
+}
+
+fn thumbnail_leftovers(root: &Path) -> Vec<PathBuf> {
+    let mut leftovers = Vec::new();
+    for version in subdirectories(&root.join(THUMBNAILS_DIR)) {
+        for dir in subdirectories(&version) {
+            for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                let Ok(name) = entry.file_name().into_string() else {
+                    continue;
+                };
+                if entry.file_type().is_ok_and(|kind| kind.is_file())
+                    && name.starts_with(THUMB_TEMP_PREFIX)
+                    && name.ends_with(TEMP_SUFFIX)
+                {
+                    leftovers.push(entry.path());
+                }
+            }
+        }
+    }
+    leftovers
+}
+
+fn remove_thumbnails_sync(root: &Path, digest: &Sha256Digest) {
+    let thumbs_root = root.join(THUMBNAILS_DIR);
+    let versions = match std::fs::read_dir(&thumbs_root) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return,
+        Err(error) => {
+            tracing::warn!(%error, sha256 = digest.as_str(), "failed to read thumbnails directory");
+            return;
+        }
+    };
+    for version in versions.flatten() {
+        let dir = version.path().join(digest.as_str());
+        if let Err(error) = std::fs::remove_dir_all(&dir)
+            && error.kind() != io::ErrorKind::NotFound
+        {
+            tracing::warn!(%error, sha256 = digest.as_str(), "failed to remove cached thumbnails");
+        }
     }
 }
 

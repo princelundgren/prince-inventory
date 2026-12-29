@@ -166,6 +166,8 @@ impl From<ServiceError> for ApiError {
             E::IncompatibleValues { .. } => (StatusCode::CONFLICT, "incompatible_values"),
             E::InsufficientQuantity { .. } => (StatusCode::CONFLICT, "insufficient_quantity"),
             E::QuantityOverflow { .. } => (StatusCode::CONFLICT, "quantity_overflow"),
+            E::NotAnImage => (StatusCode::UNPROCESSABLE_ENTITY, "not_an_image"),
+            E::ThumbnailsBusy => (StatusCode::SERVICE_UNAVAILABLE, "busy"),
             E::Database(cause) => return Self::internal(cause),
             E::DirectoryInUse(_) | E::AttachmentsDirectory { .. } => {
                 return Self::internal(&error);
@@ -228,5 +230,21 @@ impl IntoResponse for ApiError {
                 .insert(header::WWW_AUTHENTICATE, scheme);
         }
         response
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_full_thumbnail_queue_asks_to_retry() {
+        let error = ApiError::from(ServiceError::ThumbnailsBusy);
+        assert_eq!(error.code, "busy");
+
+        let response = error.into_response();
+
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert!(response.headers().contains_key(header::RETRY_AFTER));
     }
 }
