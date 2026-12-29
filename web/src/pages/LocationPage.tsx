@@ -18,6 +18,7 @@ import { LocationTrail } from '../locations/LocationTrail';
 import { Description } from '../text/Description';
 import { LocationNotFound, NotLoaded } from './missing-data';
 import { RecordOverview, RecordPage } from './RecordPage';
+import { RecordSkeleton } from './RecordSkeleton';
 
 export function LocationPage() {
   const { id = '' } = useParams();
@@ -50,7 +51,11 @@ function StoredLocation({ id }: { id: number }) {
     );
   }
   return (
-    <NotLoaded title="Could not get the location" queries={[location, fields, files, comments]} />
+    <NotLoaded
+      title="Could not get the location"
+      queries={[location, fields, files, comments]}
+      skeleton={<RecordSkeleton />}
+    />
   );
 }
 

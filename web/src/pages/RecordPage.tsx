@@ -9,7 +9,7 @@ import { PageTitle } from './PageTitle';
 import { useFocusIfLost, useFocusIfRemoved } from './use-focus-if-lost';
 
 /** The most a page laid out in two columns takes. */
-const OVERVIEW_MAX_WIDTH = 1080;
+export const OVERVIEW_MAX_WIDTH = 1080;
 
 interface RecordPageProps {
   title: string;

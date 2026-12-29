@@ -21,6 +21,7 @@ import { LocationTrail } from '../locations/LocationTrail';
 import { Description } from '../text/Description';
 import { ItemNotFound, NotLoaded } from './missing-data';
 import { RecordOverview, RecordPage } from './RecordPage';
+import { RecordSkeleton } from './RecordSkeleton';
 
 export function ItemPage() {
   const { id = '' } = useParams();
@@ -56,7 +57,11 @@ function StoredItem({ id }: { id: number }) {
     );
   }
   return (
-    <NotLoaded title="Could not get the item" queries={[item, tags, fields, files, comments]} />
+    <NotLoaded
+      title="Could not get the item"
+      queries={[item, tags, fields, files, comments]}
+      skeleton={<RecordSkeleton />}
+    />
   );
 }
 
