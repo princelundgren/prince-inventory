@@ -3,49 +3,62 @@ import { Center } from '@astryxdesign/core/Center';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { HStack } from '@astryxdesign/core/HStack';
 import { useAnnounce } from '@astryxdesign/core/hooks';
+import { Icon } from '@astryxdesign/core/Icon';
 import { Link } from '@astryxdesign/core/Link';
 import { Pagination } from '@astryxdesign/core/Pagination';
+import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { pixel, proportional, Table, type TableColumn } from '@astryxdesign/core/Table';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { Token } from '@astryxdesign/core/Token';
 import { VStack } from '@astryxdesign/core/VStack';
-import { useQuery } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, type RefObject } from 'react';
+import { useQuery, type UseQueryResult } from '@tanstack/react-query';
+import { startTransition, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import type { PageItem, PageItemItemsItem } from '../api/generated/model';
 import { isRefused } from '../api/query-client';
+import { GridIcon, ListIcon } from '../icons';
 import { FilterError, listAddress, tryReadFilter, type ItemFilter } from '../items/item-filter';
 import { ItemFilterBar } from '../items/ItemFilterBar';
-import { itemsQuery, PAGE_SIZE } from '../items/items-query';
+import { ItemGallery, type ShownLocation } from '../items/ItemGallery';
+import { ItemThumbnail } from '../items/ItemThumbnail';
+import { itemsQuery } from '../items/items-query';
+import {
+  alignOffsetForPageSize,
+  isItemsView,
+  pageSizeForView,
+  readItemsView,
+  writeItemsView,
+  type ItemsView,
+} from '../items/items-view';
 import { labelsAddress } from '../items/label';
 import { QuantityControl } from '../items/QuantityControl';
 import { LocationLabel } from '../locations/LocationLabel';
-import { locationOptions, locationsQuery, type LocationOption } from '../locations/locations-query';
+import { locationOptions, locationsQuery } from '../locations/locations-query';
 import { useFocusIfLost } from './use-focus-if-lost';
-
-/** A location, or what to show in its place. */
-type ShownLocation = (id: number) => LocationOption | string;
 
 const columns = (shownLocation: ShownLocation): TableColumn<PageItemItemsItem>[] => [
   {
     key: 'name',
     header: 'Name',
     width: proportional(1.7),
-    renderCell: ({ id, name, description, archived }) => (
-      <VStack>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <Link href={`/items/${id}`} hasUnderline>
-            {name}
-          </Link>
-          {archived && <Token label="Archived" size="sm" />}
-        </HStack>
-        {description !== '' && (
-          <Text type="supporting" color="secondary" maxLines={1}>
-            {description}
-          </Text>
-        )}
-      </VStack>
+    renderCell: ({ id, name, description, archived, primary_image_id }) => (
+      <HStack gap={3} vAlign="center">
+        <ItemThumbnail attachmentId={primary_image_id} />
+        <VStack style={{ minWidth: 0 }}>
+          <HStack gap={2} vAlign="center" wrap="wrap">
+            <Link href={`/items/${id}`} hasUnderline>
+              {name}
+            </Link>
+            {archived && <Token label="Archived" size="sm" />}
+          </HStack>
+          {description !== '' && (
+            <Text type="supporting" color="secondary" maxLines={1}>
+              {description}
+            </Text>
+          )}
+        </VStack>
+      </HStack>
     ),
   },
   {
@@ -74,7 +87,9 @@ const columns = (shownLocation: ShownLocation): TableColumn<PageItemItemsItem>[]
 
 export function ItemsPage() {
   const [params] = useSearchParams();
+  const navigate = useNavigate();
   const filter = tryReadFilter(params);
+  const [view, setView] = useState<ItemsView>(() => readItemsView());
   const heading = useRef<HTMLHeadingElement>(null);
   const { data: tree, isPending } = useQuery(locationsQuery);
   const locations = useMemo(
@@ -85,6 +100,22 @@ export function ItemsPage() {
   const id = filter instanceof FilterError ? undefined : filter.location;
   const name = id === undefined ? undefined : locations.get(id)?.name;
   const location = name === undefined ? undefined : { id, name };
+
+  const handleViewChange = (next: string) => {
+    if (!isItemsView(next) || next === view) {
+      return;
+    }
+    writeItemsView(next);
+    if (!(filter instanceof FilterError) && filter.offset !== undefined) {
+      // A transition, to render together with the navigation: otherwise the new view would first
+      // request the page at the old offset.
+      startTransition(() => setView(next));
+      void navigate(listAddress({ ...filter, offset: undefined }));
+    } else {
+      setView(next);
+    }
+  };
+
   return (
     <VStack padding={6} gap={4}>
       <HStack gap={3} vAlign="center" hAlign="between" wrap="wrap">
@@ -113,17 +144,69 @@ export function ItemsPage() {
       {filter instanceof FilterError ? (
         <FilterProblem message={filter.message} heading={heading} />
       ) : (
-        <>
-          <FilterControls filter={filter} />
-          <ItemList
-            key={listAddress(filter)}
-            filter={filter}
-            shownLocation={shownLocation}
-            heading={heading}
-          />
-        </>
+        <ItemsBody
+          filter={filter}
+          view={view}
+          onViewChange={handleViewChange}
+          shownLocation={shownLocation}
+          heading={heading}
+        />
       )}
     </VStack>
+  );
+}
+
+interface ItemsBodyProps {
+  filter: ItemFilter;
+  view: ItemsView;
+  onViewChange: (view: string) => void;
+  shownLocation: ShownLocation;
+  heading: RefObject<HTMLHeadingElement | null>;
+}
+
+function itemCount(total: number): string {
+  return total === 1 ? '1 item' : `${total} items`;
+}
+
+function ItemsBody({ filter, view, onViewChange, shownLocation, heading }: ItemsBodyProps) {
+  const pageSize = pageSizeForView(view);
+  const offset = alignOffsetForPageSize(filter.offset, pageSize);
+  const alignedFilter = offset === filter.offset ? filter : { ...filter, offset };
+  const items = useQuery(itemsQuery(alignedFilter, pageSize));
+  const isListRefused = items.error !== null && isRefused(items.error);
+  const total = items.data !== undefined && !isListRefused ? items.data.total : undefined;
+
+  return (
+    <>
+      <FilterControls filter={filter} />
+      <HStack gap={3} vAlign="center" hAlign="between" wrap="wrap">
+        <Text type="supporting" color="secondary">
+          {!total ? '' : itemCount(total)}
+        </Text>
+        <SegmentedControl label="Items view" size="sm" value={view} onChange={onViewChange}>
+          <SegmentedControlItem
+            value="list"
+            label="List"
+            icon={<Icon icon={ListIcon} size="sm" />}
+          />
+          <SegmentedControlItem
+            value="gallery"
+            label="Gallery"
+            icon={<Icon icon={GridIcon} size="sm" />}
+          />
+        </SegmentedControl>
+      </HStack>
+      <ItemList
+        key={listAddress(alignedFilter)}
+        filter={alignedFilter}
+        view={view}
+        pageSize={pageSize}
+        items={items}
+        isListRefused={isListRefused}
+        shownLocation={shownLocation}
+        heading={heading}
+      />
+    </>
   );
 }
 
@@ -138,19 +221,37 @@ function FilterControls({ filter }: { filter: ItemFilter }) {
 
 interface ItemListProps {
   filter: ItemFilter;
+  view: ItemsView;
+  pageSize: number;
+  items: UseQueryResult<PageItem>;
+  isListRefused: boolean;
   shownLocation: ShownLocation;
   heading: RefObject<HTMLHeadingElement | null>;
 }
 
-function ItemList({ filter, shownLocation, heading }: ItemListProps) {
-  const items = useQuery(itemsQuery(filter));
+function ItemList({
+  filter,
+  view,
+  pageSize,
+  items,
+  isListRefused,
+  shownLocation,
+  heading,
+}: ItemListProps) {
   useFocusIfLost(heading);
 
-  const isListRefused = items.error !== null && isRefused(items.error);
   if (items.data !== undefined && !isListRefused) {
-    return <ItemTable filter={filter} shownLocation={shownLocation} page={items.data} />;
+    return (
+      <ItemResults
+        filter={filter}
+        view={view}
+        pageSize={pageSize}
+        shownLocation={shownLocation}
+        page={items.data}
+      />
+    );
   }
-  if (items.isPending) {
+  if (items.isPending || items.error === null) {
     return <Loading heading={heading} />;
   }
   if (isListRefused && listAddress(filter) !== '/') {
@@ -176,17 +277,21 @@ export function Loading({ heading }: Pick<ItemListProps, 'heading'>) {
   );
 }
 
-interface ItemTableProps extends Omit<ItemListProps, 'heading'> {
+interface ItemResultsProps {
+  filter: ItemFilter;
+  view: ItemsView;
+  pageSize: number;
+  shownLocation: ShownLocation;
   page: PageItem;
 }
 
-function ItemTable({ filter, shownLocation, page }: ItemTableProps) {
+function ItemResults({ filter, view, pageSize, shownLocation, page }: ItemResultsProps) {
   const { offset: _, ...withoutOffset } = filter;
   const isFiltered = listAddress(withoutOffset) !== '/';
   const announce = useAnnounce();
   useEffect(() => {
     if (page.items.length > 0) {
-      announce(page.total === 1 ? '1 item' : `${page.total} items`);
+      announce(itemCount(page.total));
     }
   }, [announce, page.items.length, page.total]);
 
@@ -214,12 +319,16 @@ function ItemTable({ filter, shownLocation, page }: ItemTableProps) {
   }
   return (
     <VStack gap={4}>
-      <Table data={page.items} columns={columns(shownLocation)} idKey="id" aria-label="Items" />
+      {view === 'gallery' ? (
+        <ItemGallery items={page.items} shownLocation={shownLocation} />
+      ) : (
+        <Table data={page.items} columns={columns(shownLocation)} idKey="id" aria-label="Items" />
+      )}
       <Pagination
-        page={Math.floor(page.offset / PAGE_SIZE) + 1}
-        pageSize={PAGE_SIZE}
+        page={Math.floor(page.offset / pageSize) + 1}
+        pageSize={pageSize}
         totalItems={page.total}
-        getPageHref={(number) => listAddress({ ...filter, offset: (number - 1) * PAGE_SIZE })}
+        getPageHref={(number) => listAddress({ ...filter, offset: (number - 1) * pageSize })}
         onChange={() => {}}
       />
     </VStack>

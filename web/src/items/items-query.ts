@@ -1,13 +1,12 @@
 import { queryOptions } from '@tanstack/react-query';
-import { listItems, searchItems } from '../api/generated/client';
 import { allPages } from '../api/all-pages';
+import { listItems, searchItems } from '../api/generated/client';
 import type { ItemFilter } from './item-filter';
-
-export const PAGE_SIZE = 50;
+import { LIST_PAGE_SIZE } from './items-view';
 
 /** One page of the items that meet the filter. */
-export function itemsQuery({ q, ...filter }: ItemFilter) {
-  const params = { ...filter, limit: PAGE_SIZE };
+export function itemsQuery({ q, ...filter }: ItemFilter, pageSize = LIST_PAGE_SIZE) {
+  const params = { ...filter, limit: pageSize };
   return queryOptions({
     queryKey: ['items', { q, ...params }],
     queryFn: ({ signal }) =>
