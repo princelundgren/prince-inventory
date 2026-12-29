@@ -1,0 +1,6 @@
+[
+  { "id": "hammer", "name": "Hammer", "category": "Hand tools", "words": ["claw", "nail"] },
+  { "id": "pliers", "name": "Pliers", "category": "Hand tools", "words": ["grip", "wire"] },
+  { "id": "scraper", "name": "Scraper", "category": "Hand tools", "words": ["paint", "putty"] },
+  { "id": "screwdriver", "name": "Screwdriver", "category": "Hand tools", "words": ["screw"] }
+]
