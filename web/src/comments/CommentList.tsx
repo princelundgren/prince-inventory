@@ -23,7 +23,7 @@ import {
   commentExcerpt,
   commentTargetKey,
   isCommentEdited,
-  MAX_COMMENT_LEN,
+  shownCommentLimit,
 } from './comment-state';
 
 interface CommentListProps {
@@ -144,7 +144,7 @@ function CommentRow({
               value={draft}
               onChange={setDraft}
               rows={3}
-              maxLength={MAX_COMMENT_LEN}
+              maxLength={shownCommentLimit(draft)}
               isDisabled={save.isPending}
               hasAutoFocus
             />
@@ -277,27 +277,28 @@ function AddCommentForm({
   }
 
   return (
-    <VStack as="form" gap={2} onSubmit={handleSubmit}>
-      <TextArea
-        label="Add a comment"
-        isLabelHidden
-        placeholder="Add a comment…"
-        value={body}
-        onChange={setBody}
-        rows={2}
-        maxLength={MAX_COMMENT_LEN}
-        isDisabled={add.isPending}
-      />
-      <HStack>
-        <Button
-          label="Add comment"
-          type="submit"
-          size="sm"
-          variant="secondary"
-          isDisabled={!canSubmitComment(body)}
-          isLoading={add.isPending}
+    <HStack as="form" gap={2} vAlign="end" wrap="wrap" onSubmit={handleSubmit}>
+      <VStack width="100%" maxWidth={480}>
+        <TextArea
+          label="Add a comment"
+          isLabelHidden
+          placeholder="Add a comment…"
+          value={body}
+          onChange={setBody}
+          rows={body === '' ? 1 : 3}
+          width="100%"
+          // The counter takes a line of its own, so it shows only near the limit.
+          maxLength={shownCommentLimit(body)}
+          isDisabled={add.isPending}
         />
-      </HStack>
-    </VStack>
+      </VStack>
+      <Button
+        label="Add comment"
+        type="submit"
+        variant="secondary"
+        isDisabled={!canSubmitComment(body)}
+        isLoading={add.isPending}
+      />
+    </HStack>
   );
 }

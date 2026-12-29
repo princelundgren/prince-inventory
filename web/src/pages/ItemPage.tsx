@@ -20,7 +20,7 @@ import { QuantityControl } from '../items/QuantityControl';
 import { LocationTrail } from '../locations/LocationTrail';
 import { Description } from '../text/Description';
 import { ItemNotFound, NotLoaded } from './missing-data';
-import { RecordPage } from './RecordPage';
+import { RecordOverview, RecordPage } from './RecordPage';
 
 export function ItemPage() {
   const { id = '' } = useParams();
@@ -70,30 +70,36 @@ interface ItemDetailsProps {
 
 function ItemDetails({ item, tags, fields, files, comments }: ItemDetailsProps) {
   return (
-    <RecordPage title={item.name} badge={item.archived && <Token label="Archived" />}>
+    <RecordPage
+      hasOverview
+      title={item.name}
+      badge={item.archived && <Token label="Archived" />}
+      place={item.location_id !== null && <LocationTrail id={item.location_id} />}
+    >
       <ItemActions item={item} />
-      {item.primary_image_id !== null && (
-        <HeroPhoto primaryImageId={item.primary_image_id} name={item.name} files={files} />
-      )}
-      {item.description !== '' && <Description text={item.description} />}
-      <MetadataList>
-        <MetadataListItem label="Quantity">
-          <QuantityControl item={item} />
-        </MetadataListItem>
-        {item.location_id !== null && (
-          <MetadataListItem label="Location">
-            <LocationTrail id={item.location_id} />
-          </MetadataListItem>
-        )}
-        <MetadataListItem label="Tags">
-          <ItemTags itemId={item.id} tags={tags} />
-        </MetadataListItem>
-        {shownFields(item.extra, fields).map(({ key, name, value }) => (
-          <MetadataListItem key={key} label={name}>
-            <FieldValue value={value} />
-          </MetadataListItem>
-        ))}
-      </MetadataList>
+      <RecordOverview
+        photo={
+          item.primary_image_id !== null && (
+            <HeroPhoto primaryImageId={item.primary_image_id} name={item.name} files={files} />
+          )
+        }
+        description={item.description !== '' && <Description text={item.description} />}
+        details={
+          <MetadataList>
+            <MetadataListItem label="Quantity">
+              <QuantityControl item={item} />
+            </MetadataListItem>
+            <MetadataListItem label="Tags">
+              <ItemTags itemId={item.id} tags={tags} />
+            </MetadataListItem>
+            {shownFields(item.extra, fields).map(({ key, name, value }) => (
+              <MetadataListItem key={key} label={name}>
+                <FieldValue value={value} />
+              </MetadataListItem>
+            ))}
+          </MetadataList>
+        }
+      />
       <FileList entityType="item" id={item.id} files={files} />
       <CommentList entityType="item" id={item.id} comments={comments} />
     </RecordPage>

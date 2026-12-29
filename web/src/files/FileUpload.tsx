@@ -1,5 +1,6 @@
 import { FileInput } from '@astryxdesign/core/FileInput';
 import { useAnnounce } from '@astryxdesign/core/hooks';
+import { VStack } from '@astryxdesign/core/VStack';
 import { useCallback, useEffect, useRef } from 'react';
 import type { EntityType } from '../api/generated/model';
 import { useWrite } from '../api/use-write';
@@ -56,15 +57,20 @@ export function FileUpload({ entityType, id }: FileUploadProps) {
   }, [startUpload]);
 
   return (
-    <FileInput
-      label="Add files"
-      description="Drop files here or paste from the clipboard."
-      mode="dropzone"
-      isMultiple
-      width="100%"
-      value={upload.isPending ? upload.variables : []}
-      onChange={(files) => startUpload([files ?? []].flat())}
-      isLoading={upload.isPending}
-    />
+    <VStack width="100%" maxWidth={400}>
+      <FileInput
+        label="Add files"
+        isLabelHidden
+        placeholder="Drop, paste or choose files"
+        mode="dropzone"
+        isMultiple
+        width="100%"
+        // One row: the dropzone's own tall layout outweighs a record's content.
+        controlStyle={{ flexDirection: 'row', paddingBlock: 'var(--spacing-2)' }}
+        value={upload.isPending ? upload.variables : []}
+        onChange={(files) => startUpload([files ?? []].flat())}
+        isLoading={upload.isPending}
+      />
+    </VStack>
   );
 }

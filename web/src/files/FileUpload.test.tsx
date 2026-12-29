@@ -16,5 +16,5 @@ test('renders FileInput in dropzone mode with multiple selection and paste guida
   expect(html).toContain('type="file"');
   expect(html).toContain('multiple=""');
   expect(html).toContain('Add files');
-  expect(html).toContain('Drop files here or paste from the clipboard.');
+  expect(html).toContain('Drop, paste or choose files');
 });

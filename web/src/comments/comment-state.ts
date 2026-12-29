@@ -18,6 +18,11 @@ export function canSubmitComment(body: string): boolean {
   return trimmed.length > 0 && trimmed.length <= MAX_COMMENT_LEN;
 }
 
+/** The limit to show a counter for, or `undefined` while the text is far from it. */
+export function shownCommentLimit(body: string): number | undefined {
+  return body.length > MAX_COMMENT_LEN * 0.8 ? MAX_COMMENT_LEN : undefined;
+}
+
 /** Short single-line excerpt for accessible row button labels and delete confirmations. */
 export function commentExcerpt(body: string, maxChars = 40): string {
   const firstLine = body.split('\n', 1)[0] ?? '';
