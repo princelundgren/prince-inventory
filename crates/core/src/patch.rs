@@ -4,7 +4,7 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
-use crate::{Item, ItemDraft, Location, LocationDraft, LocationId, Quantity, TagId};
+use crate::{Item, ItemDraft, Location, LocationDraft, LocationId, PictureId, Quantity, TagId};
 
 /// A change to an item. In `extra`, a `null` removes that key and keys left out are kept.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -53,6 +53,13 @@ pub struct ItemPatch {
     )]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub archived: Option<bool>,
+    /// `null` removes the item's picture.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub picture: Option<Option<PictureId>>,
     /// Replaces the item's tags.
     #[serde(
         default,
@@ -75,6 +82,7 @@ impl ItemPatch {
                 location_id: None,
                 extra,
                 archived: None,
+                picture: None,
                 tag_ids: None,
             } if extra.as_ref().is_none_or(Map::is_empty)
         )
@@ -93,6 +101,7 @@ impl ItemPatch {
             location_id: self.location_id.unwrap_or(item.location_id),
             extra: merged(&item.extra, self.extra.as_ref()),
             archived: self.archived.unwrap_or(item.archived),
+            picture: self.picture.clone().unwrap_or_else(|| item.picture.clone()),
             tag_ids: self.tag_ids.clone().unwrap_or_default(),
         }
     }
@@ -198,6 +207,7 @@ mod tests {
             location_id: Some(LocationId(2)),
             extra: json!({"a": 1, "b": 2}).as_object().unwrap().clone(),
             archived: true,
+            picture: Some(PictureId::parse("saw").unwrap()),
             primary_image_id: None,
             created_at: String::new(),
             updated_at: String::new(),
@@ -234,6 +244,19 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_is_kept_set_or_cleared() {
+        let picture = |change| patch(change).unwrap().apply(&stored()).picture;
+
+        assert_eq!(picture(json!({})), stored().picture);
+        assert_eq!(
+            picture(json!({"picture": "awl"})),
+            Some(PictureId::parse("awl").unwrap())
+        );
+        assert_eq!(picture(json!({"picture": null})), None);
+        assert!(patch(json!({"picture": "An awl"})).is_err());
+    }
+
+    #[test]
     fn null_elsewhere_and_unknown_members_are_refused() {
         for member in [
             "name",
@@ -258,6 +281,7 @@ mod tests {
             json!({"extra": {"a": null}}),
             json!({"tag_ids": []}),
             json!({"tag_ids": [1]}),
+            json!({"picture": null}),
         ] {
             assert!(!patch(change).unwrap().is_empty());
         }

@@ -1,5 +1,10 @@
 ---
-status: draft
+status: building
+verified: 2026-12-29
+governs:
+  - pictures/**
+  - crates/core/src/picture.rs
+  - crates/server/migrations/0008_item_pictures.sql
 ---
 
 # Picture library — Design

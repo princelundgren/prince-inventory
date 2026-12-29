@@ -53,6 +53,7 @@ const MAX_CHOICES = 100;
 const MAX_LOCATION_DEPTH = 32;
 const MAX_LIMIT = 200;
 const DEFAULT_LIMIT = 50;
+const PICTURE_ID_PATTERN = /^[a-z0-9-]{1,64}$/;
 const FIELD_KEY_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
 const BIDI_CONTROL_PATTERN = /[\u202A-\u202E\u2066-\u2069]/;
 const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -307,6 +308,7 @@ export class DemoStore {
       extra,
       archived: draft.archived ?? false,
       primary_image_id: null,
+      picture: validatePicture(draft.picture ?? null),
       created_at: now,
       updated_at: now,
     };
@@ -325,6 +327,7 @@ export class DemoStore {
     const hasExtra = patch.extra !== undefined && Object.keys(patch.extra).length > 0;
     const hasLocation = 'location_id' in patch && patch.location_id !== undefined;
     const hasTags = 'tag_ids' in patch && patch.tag_ids !== undefined;
+    const hasPicture = patch.picture !== undefined;
     const isEmpty =
       patch.name === undefined &&
       patch.description === undefined &&
@@ -332,13 +335,17 @@ export class DemoStore {
       patch.archived === undefined &&
       !hasLocation &&
       !hasExtra &&
-      !hasTags;
+      !hasTags &&
+      !hasPicture;
     if (isEmpty) {
       return clone(existing);
     }
     const next: Item = clone(existing);
     if (patch.name !== undefined) {
       next.name = validateName(patch.name, 'name');
+    }
+    if (patch.picture !== undefined) {
+      next.picture = validatePicture(patch.picture);
     }
     if (patch.description !== undefined) {
       next.description = validateDescription(patch.description);
@@ -1439,6 +1446,13 @@ function validateCommentBody(raw: string): string {
     );
   }
   return trimmed;
+}
+
+function validatePicture(id: string | null): string | null {
+  if (id !== null && (typeof id !== 'string' || !PICTURE_ID_PATTERN.test(id))) {
+    throw new ApiError(422, 'validation', `'${id}' is not a picture id`);
+  }
+  return id;
 }
 
 function validateQuantity(value: number): number {

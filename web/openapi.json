@@ -4429,6 +4429,7 @@
           "location_id",
           "extra",
           "archived",
+          "picture",
           "primary_image_id",
           "created_at",
           "updated_at"
@@ -4465,6 +4466,17 @@
           },
           "name": {
             "type": "string"
+          },
+          "picture": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureId",
+                "description": "The picture library name whose drawing stands in for a photo, or `null`."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "primary_image_id": {
             "oneOf": [
@@ -4518,6 +4530,17 @@
           "name": {
             "type": "string"
           },
+          "picture": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureId",
+                "description": "The picture library name whose drawing stands in for a photo."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "quantity": {
             "$ref": "#/components/schemas/Quantity"
           },
@@ -4566,6 +4589,17 @@
           },
           "name": {
             "type": "string"
+          },
+          "picture": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureId",
+                "description": "`null` removes the item's picture."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "quantity": {
             "$ref": "#/components/schemas/Quantity"
@@ -4932,6 +4966,7 @@
                 "location_id",
                 "extra",
                 "archived",
+                "picture",
                 "primary_image_id",
                 "created_at",
                 "updated_at"
@@ -4968,6 +5003,17 @@
                 },
                 "name": {
                   "type": "string"
+                },
+                "picture": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/PictureId",
+                      "description": "The picture library name whose drawing stands in for a photo, or `null`."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "primary_image_id": {
                   "oneOf": [
@@ -5241,6 +5287,10 @@
             "description": "For `PublicKeyCredential.parseRequestOptionsFromJSON`."
           }
         }
+      },
+      "PictureId": {
+        "type": "string",
+        "description": "The id of a name in the picture library: 1 to 64 lower-case ASCII letters, digits and hyphens.\nIt need not be in this version's library."
       },
       "PresetRequest": {
         "type": "object",

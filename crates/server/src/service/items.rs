@@ -1,7 +1,7 @@
 use prince_inventory_core::{
     AttachmentId, AttachmentTarget, CommentTarget, EntityType, Item, ItemDraft, ItemFilter, ItemId,
-    ItemPatch, LocationId, Page, PageRequest, Quantity, check_extra_size, validate_description,
-    validate_name,
+    ItemPatch, LocationId, Page, PageRequest, PictureId, Quantity, check_extra_size,
+    validate_description, validate_name,
 };
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
@@ -17,7 +17,7 @@ use super::{Entity, Service, ServiceError, ServiceResult, require};
 macro_rules! select_items {
     ($($tail:tt)+) => {
         concat!(
-            "SELECT id, name, description, quantity, location_id, extra, archived, ",
+            "SELECT id, name, description, quantity, location_id, extra, archived, picture, ",
             crate::service::attachments::primary_image_id_sql!("item", "items.id"),
             ", created_at, updated_at FROM items ",
             $($tail)+
@@ -35,8 +35,8 @@ impl Service {
         let mut tx = self.begin_write().await?;
         let extra = extra_for_new_record(&mut tx, EntityType::Item, &draft.extra).await?;
         let id = sqlx::query(
-            "INSERT INTO items (name, description, quantity, location_id, extra, archived) \
-             VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO items (name, description, quantity, location_id, extra, archived, \
+             picture) VALUES (?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(name)
         .bind(&draft.description)
@@ -44,6 +44,7 @@ impl Service {
         .bind(draft.location_id.map(|id| id.0))
         .bind(Json(&extra))
         .bind(draft.archived)
+        .bind(draft.picture.as_ref().map(PictureId::as_str))
         .execute(&mut *tx)
         .await
         .map_err(|err| missing_location(err, draft.location_id))?
@@ -111,7 +112,7 @@ impl Service {
         }
         sqlx::query(
             "UPDATE items SET name = ?, description = ?, quantity = COALESCE(?, quantity), \
-             location_id = ?, extra = ?, archived = ?, \
+             location_id = ?, extra = ?, archived = ?, picture = ?, \
              updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
         )
         .bind(name)
@@ -120,6 +121,7 @@ impl Service {
         .bind(draft.location_id.map(|id| id.0))
         .bind(Json(&draft.extra))
         .bind(draft.archived)
+        .bind(draft.picture.as_ref().map(PictureId::as_str))
         .bind(id.0)
         .execute(&mut *tx)
         .await
@@ -216,6 +218,11 @@ pub(super) fn item_from_row(row: &SqliteRow) -> Result<Item, sqlx::Error> {
             .map(LocationId),
         extra: row.try_get::<Json<_>, _>("extra")?.0,
         archived: row.try_get("archived")?,
+        picture: row
+            .try_get::<Option<String>, _>("picture")?
+            .map(PictureId::try_from)
+            .transpose()
+            .map_err(|err| sqlx::Error::Decode(Box::new(err)))?,
         primary_image_id: row
             .try_get::<Option<i64>, _>("primary_image_id")?
             .map(AttachmentId),

@@ -76,6 +76,34 @@ async fn a_patch_tells_null_from_left_out() {
 }
 
 #[tokio::test]
+async fn a_picture_is_set_cleared_and_held_to_the_form_of_an_id() {
+    let (base, _service, _dir) = serve().await;
+    let item = create(&base, json!({"name": "saw", "picture": "saw"})).await;
+    let url = format!("{base}/items/{}", item.id.0);
+    let patch = |body: Value| common::http().patch(&url).json(&body).send();
+    let picture = |item: Item| item.picture.map(String::from);
+    assert_eq!(picture(item).as_deref(), Some("saw"));
+
+    // One this server's library does not have, as from a newer version.
+    let changed = patch(json!({"picture": "not-drawn-yet"})).await.unwrap();
+    let changed = picture(changed.json().await.unwrap());
+    assert_eq!(changed.as_deref(), Some("not-drawn-yet"));
+    let kept = patch(json!({"name": "bow saw"})).await.unwrap();
+    assert_eq!(picture(kept.json().await.unwrap()), changed);
+    let cleared = patch(json!({"picture": null})).await.unwrap();
+    assert_eq!(picture(cleared.json().await.unwrap()), None);
+
+    for id in ["", "Bow saw", &"a".repeat(65)] {
+        let refused = patch(json!({ "picture": id })).await.unwrap();
+        problem(refused, 422, "validation").await;
+        let draft = json!({"name": "awl", "picture": id});
+        let items = format!("{base}/items");
+        let refused = common::http().post(items).json(&draft).send().await;
+        problem(refused.unwrap(), 422, "validation").await;
+    }
+}
+
+#[tokio::test]
 async fn item_tags_can_be_set_on_create_and_patch_atomically() {
     let (base, service, _dir) = serve().await;
     let http = common::http();

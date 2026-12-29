@@ -138,11 +138,18 @@ async fn assert_nothing_restored(service: &Service, dir: &TempDir) {
 #[tokio::test]
 async fn a_restored_inventory_is_the_exported_one() {
     let (original, _original_dir) = inventory().await;
+    let change = serde_json::from_value(json!({"picture": "cordless-drill"})).unwrap();
+    original.patch_item(ItemId(1), &change).await.unwrap();
     let archive = exported(&original).await;
     let (service, dir) = service().await;
 
     restore(&service, &archive).await.unwrap();
 
+    let restored = service.get_item(ItemId(1)).await.unwrap();
+    assert_eq!(
+        restored.picture.map(String::from).as_deref(),
+        Some("cordless-drill")
+    );
     // Before the export, which clears the pending files when it ends.
     assert_eq!(pending(&dir).await, [""; 0]);
     assert_eq!(files(&dir), [sha256("manual")]);
@@ -513,7 +520,7 @@ async fn an_archive_that_is_not_as_exported_is_refused_whole() {
         (of_kind(EntryType::GNULongName), "not a plain file"),
         (of_kind(EntryType::GNULongLink), "not a plain file"),
         (of_kind(EntryType::GNUSparse), "not a plain file"),
-        (json(r#""version":2"#, r#""version":3"#), "version is 3"),
+        (json(r#""version":3"#, r#""version":4"#), "version is 4"),
         (json(r#""name":"drill""#, r#""name":"""#), "empty"),
         (
             json(r#""parent_id":null"#, r#""parent_id":1"#),

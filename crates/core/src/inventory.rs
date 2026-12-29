@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::{AttachmentId, ValidationError};
+use crate::{AttachmentId, PictureId, ValidationError};
 
 macro_rules! id_type {
     ($($(#[$doc:meta])* $name:ident),* $(,)?) => {$(
@@ -71,6 +71,10 @@ pub struct Item {
     pub location_id: Option<LocationId>,
     pub extra: Map<String, Value>,
     pub archived: bool,
+    /// The picture library name whose drawing stands in for a photo, or `null`.
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub picture: Option<PictureId>,
     /// The oldest attachment that is an inline image, or `null`. Derived, so it cannot be set.
     #[serde(default)]
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -96,6 +100,10 @@ pub struct ItemDraft {
     pub extra: Map<String, Value>,
     #[serde(default)]
     pub archived: bool,
+    /// The picture library name whose drawing stands in for a photo.
+    // Left out when there is none, which a server older than pictures would refuse.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<PictureId>,
     /// Tags to put on the item.
     #[serde(default)]
     pub tag_ids: Vec<TagId>,
@@ -115,6 +123,7 @@ impl ItemDraft {
             location_id: None,
             extra: Map::new(),
             archived: false,
+            picture: None,
             tag_ids: Vec::new(),
         }
     }

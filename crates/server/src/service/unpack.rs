@@ -413,8 +413,8 @@ mod tests {
         let item = |description: String| {
             let item = json!({
                 "id": 1, "name": "saw", "description": description, "quantity": 1,
-                "location_id": null, "extra": {}, "archived": false, "primary_image_id": null,
-                "created_at": TIME, "updated_at": TIME, "tag_ids": TAGS.collect::<Vec<_>>(),
+                "location_id": null, "extra": {}, "archived": false, "picture": null,
+                "primary_image_id": null, "created_at": TIME, "updated_at": TIME, "tag_ids": TAGS.collect::<Vec<_>>(),
             });
             item.to_string()
         };

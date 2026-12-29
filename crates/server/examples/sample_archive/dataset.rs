@@ -9,7 +9,7 @@ use flate2::write::GzEncoder;
 use prince_inventory_core::{
     ARCHIVE_FORMAT, ARCHIVE_VERSION, ArchiveChecker, ArchivedItem, Attachment, AttachmentId,
     AttachmentTarget, Comment, CommentId, CommentTarget, FieldDefinition, Filename, Item, ItemId,
-    LastIds, Location, LocationId, MimeType, Quantity, Sha256Digest, Tag, TagId,
+    LastIds, Location, LocationId, MimeType, PictureId, Quantity, Sha256Digest, Tag, TagId,
 };
 use prince_inventory_server::db;
 use prince_inventory_server::service::Service;
@@ -70,6 +70,8 @@ struct RawLocation {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawBaseItem {
+    #[serde(default)]
+    picture: Option<PictureId>,
     id: i64,
     name: String,
     description: String,
@@ -87,6 +89,8 @@ struct RawBaseItem {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawCatalogItem {
+    #[serde(default)]
+    picture: Option<PictureId>,
     name: String,
     desc: String,
     at: String,
@@ -174,7 +178,7 @@ pub fn default_demo_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/src/demo")
 }
 
-/// Builds a canonical, reproducible archive v2 `.tar.gz` for the sample dataset by assembling the
+/// Builds a canonical, reproducible archive v3 `.tar.gz` for the sample dataset by assembling the
 /// records from `demo_dir/seed-data.json` and `demo_dir/assets/`, restoring them into a fresh
 /// in-memory SQLite [`Service`], and exporting through [`Service::export_archive`].
 pub async fn build_sample_archive(
@@ -307,6 +311,7 @@ fn expand_seed(raw: RawSeedData) -> Result<InventoryDocument, Box<dyn Error>> {
                 location_id: base.location_id.map(LocationId),
                 extra: base.extra,
                 archived: base.archived,
+                picture: base.picture,
                 primary_image_id: None,
                 created_at: base.created_at,
                 updated_at,
@@ -413,6 +418,7 @@ fn expand_catalog_item(
             location_id: entry.loc.map(LocationId),
             extra,
             archived: entry.arch,
+            picture: entry.picture,
             primary_image_id: None,
             created_at: entry.at,
             updated_at,

@@ -490,6 +490,21 @@ describe('demo handler and store', () => {
     expect(restored.name).toBe('18V Brushless Cordless Drill');
   });
 
+  test('keeps an item picture until null clears it', async () => {
+    const created = await handleDemoRequest<Item>(
+      '/api/v1/items',
+      jsonInit('POST', { name: 'Mallet', picture: 'hammer' }),
+      store,
+    );
+    const patch = (body: unknown) =>
+      handleDemoRequest<Item>(`/api/v1/items/${created.id}`, jsonInit('PATCH', body), store);
+
+    expect((await patch({ name: 'Rubber mallet' })).picture).toBe('hammer');
+    expect((await patch({ picture: 'saw' })).picture).toBe('saw');
+    expect((await patch({ picture: null })).picture).toBeNull();
+    await expect(patch({ picture: 'No Such' })).rejects.toMatchObject({ status: 422 });
+  });
+
   test('lists, creates, and revokes demo API keys', async () => {
     const initial = await handleDemoRequest<ApiKey[]>('/api/v1/api-keys', { method: 'GET' }, store);
     expect(initial).toHaveLength(2);

@@ -272,8 +272,8 @@ mod tests {
 
     use prince_inventory_core::{
         Attachment, AttachmentId, AttachmentTarget, Filename, Item, ItemId, LocationId,
-        LocationNode, MAX_DESCRIPTION_LEN, MAX_EXTRA_BYTES, MAX_NAME_LEN, MAX_PAGE_LIMIT, MimeType,
-        Quantity,
+        LocationNode, MAX_DESCRIPTION_LEN, MAX_EXTRA_BYTES, MAX_NAME_LEN, MAX_PAGE_LIMIT,
+        MAX_PICTURE_ID_LEN, MimeType, PictureId, Quantity,
     };
 
     use super::*;
@@ -475,6 +475,7 @@ mod tests {
             location_id: Some(LocationId(i64::MAX)),
             extra: serde_json::Map::new(),
             archived: false,
+            picture: Some(PictureId::parse(&"a".repeat(MAX_PICTURE_ID_LEN)).unwrap()),
             primary_image_id: None,
             created_at: "2026-01-01T00:00:00.000Z".to_owned(),
             updated_at: "2026-01-01T00:00:00.000Z".to_owned(),

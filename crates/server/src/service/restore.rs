@@ -2,7 +2,7 @@ use std::io::{self, BufReader};
 
 use prince_inventory_core::{
     ArchiveError, ArchiveRecord, ArchivedItem, Attachment, Comment, LastIds, Location,
-    MAX_ARCHIVE_JSON_BYTES, Sha256Digest, Tag, read_inventory, tag_name_key,
+    MAX_ARCHIVE_JSON_BYTES, PictureId, Sha256Digest, Tag, read_inventory, tag_name_key,
 };
 use sqlx::sqlite::SqliteConnection;
 use sqlx::types::Json;
@@ -329,7 +329,7 @@ async fn insert_item(
         .await?;
     sqlx::query(
         "INSERT INTO items (id, name, description, quantity, location_id, extra, archived, \
-         created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+         picture, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(item.id.0)
     .bind(&item.name)
@@ -338,6 +338,7 @@ async fn insert_item(
     .bind(item.location_id.map(|id| id.0))
     .bind(Json(&item.extra))
     .bind(item.archived)
+    .bind(item.picture.as_ref().map(PictureId::as_str))
     .bind(&item.created_at)
     .bind(&item.updated_at)
     .execute(conn)
