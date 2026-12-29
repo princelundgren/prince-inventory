@@ -2,7 +2,7 @@
 
 use prince_inventory_core::{
     ArchivedFilter, EntityType, FieldDefinition, Item, ItemId, LocationId, LocationNode,
-    MAX_FILTER_VALUES, MAX_SEARCH_QUERY_LEN, Page, PageRequest, Quantity, Tag,
+    MAX_FILTER_VALUES, MAX_SEARCH_QUERY_LEN, Page, PageRequest, Quantity, Tag, TagMode,
 };
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::{tool, tool_router};
@@ -68,7 +68,8 @@ struct SearchArguments {
     #[serde(default)]
     #[schemars(length(max = MAX_FILTER_VALUES))]
     tag_ids: Vec<i64>,
-    /// Only items whose custom fields match every one of these, each as key=value
+    /// Only items whose custom fields match these, each as key=value; values for the same key
+    /// combine with OR, different keys with AND
     #[serde(default)]
     #[schemars(length(max = MAX_FILTER_VALUES))]
     fields: Vec<String>,
@@ -115,6 +116,7 @@ impl Mcp {
             arguments.location_id,
             arguments.nested,
             &arguments.tag_ids,
+            TagMode::All,
             &arguments.fields,
         )?;
         let found = if arguments.query.trim().is_empty() {

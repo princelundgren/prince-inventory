@@ -18,7 +18,6 @@ impl Service {
         filter: &ItemFilter,
         page: PageRequest,
     ) -> ServiceResult<Page<Item>> {
-        // Ranking cost grows with the square of a repeated word's count.
         check_query_len(query)?;
         // One snapshot for every read, so the total agrees with the rows.
         let mut tx = self.pool.begin().await?;
@@ -28,7 +27,7 @@ impl Service {
         };
         let count = concat!(
             "SELECT COUNT(*) FROM item_search JOIN items ON items.id = item_search.rowid \
-             WHERE item_search MATCH ?6 AND ",
+             WHERE item_search MATCH ?7 AND ",
             meets_filter!()
         );
         let total = conditions
@@ -38,10 +37,10 @@ impl Service {
             .await?
             .try_get(0)?;
         let select = select_items!(
-            "JOIN (SELECT rowid AS match_id, rank FROM item_search WHERE item_search MATCH ?6) \
+            "JOIN (SELECT rowid AS match_id, rank FROM item_search WHERE item_search MATCH ?7) \
              ON match_id = items.id WHERE ",
             meets_filter!(),
-            " ORDER BY rank, items.id LIMIT ?7 OFFSET ?8"
+            " ORDER BY rank, items.id LIMIT ?8 OFFSET ?9"
         );
         let rows = conditions
             .bind(sqlx::query(select))
@@ -56,6 +55,7 @@ impl Service {
 }
 
 /// Refuses a search query longer than [`MAX_SEARCH_QUERY_LEN`] characters.
+/// Ranking cost grows with the square of a repeated word's count.
 pub(super) fn check_query_len(query: &str) -> Result<(), ValidationError> {
     let actual = query.chars().count();
     if actual > MAX_SEARCH_QUERY_LEN {

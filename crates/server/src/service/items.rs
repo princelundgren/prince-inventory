@@ -76,7 +76,7 @@ impl Service {
         let select = select_items!(
             "WHERE ",
             meets_filter!(),
-            " ORDER BY items.id DESC LIMIT ?6 OFFSET ?7"
+            " ORDER BY items.id DESC LIMIT ?7 OFFSET ?8"
         );
         let rows = conditions
             .bind(sqlx::query(select))

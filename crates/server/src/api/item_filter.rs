@@ -1,13 +1,15 @@
 use prince_inventory_core::{
-    ArchivedFilter, FieldFilter, ItemFilter, LocationFilter, LocationId, TagId, ValidationError,
+    ArchivedFilter, FieldFilter, ItemFilter, LocationFilter, LocationId, TagId, TagMode,
+    ValidationError,
 };
 
-/// The filter that the query parameters of an item list or search ask for.
+/// The filter that the query parameters of an item list, search, field values or tag counts ask for.
 pub(super) fn item_filter(
     archived: ArchivedFilter,
     location: Option<i64>,
     nested: Option<bool>,
     tags: &[i64],
+    tag_mode: TagMode,
     fields: &[String],
 ) -> Result<ItemFilter, ValidationError> {
     let location = match (location, nested) {
@@ -22,6 +24,7 @@ pub(super) fn item_filter(
         archived,
         location,
         tags: tags.iter().copied().map(TagId).collect(),
+        tag_mode,
         fields: fields
             .iter()
             .map(|raw| FieldFilter::parse(raw))

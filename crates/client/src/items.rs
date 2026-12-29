@@ -1,6 +1,6 @@
 use prince_inventory_core::{
     Item, ItemDraft, ItemFilter, ItemId, ItemPatch, Page, PageRequest, QuantityAdjustment, Tag,
-    TagDraft, TagId,
+    TagCount, TagDraft, TagId, TagMode,
 };
 use serde_json::{Value, json};
 
@@ -62,6 +62,22 @@ impl InventoryClient {
         self.json(self.page("tags", page)).await
     }
 
+    /// Tags used by matching items with their item counts, most used first.
+    pub async fn list_tag_counts(
+        &self,
+        filter: Option<&ItemFilter>,
+        query: Option<&str>,
+    ) -> Result<Vec<TagCount>, ClientError> {
+        let mut request = self.http.get(self.url("tags/counts"));
+        if let Some(filter) = filter {
+            request = request.query(&filter_query(filter));
+        }
+        if let Some(query) = query {
+            request = request.query(&[("q", query)]);
+        }
+        self.json(request).await
+    }
+
     pub async fn create_tag(&self, draft: &TagDraft) -> Result<Tag, ClientError> {
         let request = self.http.post(self.url("tags")).json(draft);
         self.json(request).await
@@ -108,6 +124,9 @@ pub(crate) fn filter_query(filter: &ItemFilter) -> Vec<(&'static str, Value)> {
         query.push(("nested", json!(location.nested)));
     }
     query.extend(filter.tags.iter().map(|tag| ("tag", json!(tag))));
+    if filter.tag_mode != TagMode::All {
+        query.push(("tag_mode", json!(filter.tag_mode)));
+    }
     query.extend(filter.fields.iter().map(|field| {
         let text = format!("{}={}", field.key.as_str(), field.value);
         ("field", json!(text))

@@ -10,6 +10,7 @@ import type {
   ItemDraft,
   ItemPatch,
   ListItemsArchived,
+  ListItemsTagMode,
   LocationDraft,
   LocationPatch,
   Passkey,
@@ -210,6 +211,9 @@ export async function handleDemoRequest<T>(
       return store.createTag(readJson<TagDraft>(init)) as T;
     }
   }
+  if (path === '/api/v1/tags/counts' && method === 'GET') {
+    return store.listTagCounts(readFieldValuesQuery(params)) as T;
+  }
   const tagMatch = /^\/api\/v1\/tags\/([^/]+)$/.exec(path);
   if (tagMatch) {
     const id = readId(tagMatch[1]!);
@@ -364,7 +368,7 @@ function readPaging(params: URLSearchParams): { limit: number; offset: number } 
 }
 
 function readFieldValuesQuery(params: URLSearchParams): FieldValueQueryOptions | undefined {
-  const allowed = new Set(['q', 'archived', 'location', 'nested', 'tag', 'field']);
+  const allowed = new Set(['q', 'archived', 'location', 'nested', 'tag', 'tag_mode', 'field']);
   for (const name of params.keys()) {
     if (!allowed.has(name)) {
       throw new ApiError(400, 'invalid_request', `unknown query parameter '${name}'`);
@@ -396,6 +400,10 @@ function readFieldValuesQuery(params: URLSearchParams): FieldValueQueryOptions |
               throw new ApiError(400, 'invalid_request', `invalid nested value '${nestedRaw}'`);
             })();
   const tags = params.getAll('tag').map(readId);
+  const tagModeRaw = readSingle('tag_mode');
+  if (tagModeRaw !== undefined && tagModeRaw !== 'all' && tagModeRaw !== 'any') {
+    throw new ApiError(400, 'invalid_request', `invalid tag_mode value '${tagModeRaw}'`);
+  }
   const fields = params.getAll('field');
   const archivedRaw = readSingle('archived');
   if (
@@ -411,6 +419,7 @@ function readFieldValuesQuery(params: URLSearchParams): FieldValueQueryOptions |
     location,
     nested,
     tags,
+    tagMode: tagModeRaw as ListItemsTagMode | undefined,
     fields,
     archived: (archivedRaw ?? 'exclude') as ListItemsArchived,
   };
@@ -432,6 +441,14 @@ function readItemQuery(params: URLSearchParams, includeQuery: boolean) {
               throw new ApiError(422, 'validation', `invalid nested value '${nestedRaw}'`);
             })();
   const tags = params.getAll('tag').map(readId);
+  const tagModeValues = params.getAll('tag_mode');
+  if (tagModeValues.length > 1) {
+    throw new ApiError(400, 'invalid_request', `duplicate query parameter 'tag_mode'`);
+  }
+  const tagModeRaw = tagModeValues[0];
+  if (tagModeRaw !== undefined && tagModeRaw !== 'all' && tagModeRaw !== 'any') {
+    throw new ApiError(400, 'invalid_request', `invalid tag_mode value '${tagModeRaw}'`);
+  }
   const fields = params.getAll('field');
   const archivedRaw = params.get('archived') ?? 'exclude';
   if (archivedRaw !== 'exclude' && archivedRaw !== 'include' && archivedRaw !== 'only') {
@@ -442,6 +459,7 @@ function readItemQuery(params: URLSearchParams, includeQuery: boolean) {
     location,
     nested,
     tags,
+    tagMode: tagModeRaw as ListItemsTagMode | undefined,
     fields,
     archived: archivedRaw as ListItemsArchived,
     limit,

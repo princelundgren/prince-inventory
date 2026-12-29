@@ -1423,7 +1423,7 @@
           {
             "name": "tag",
             "in": "query",
-            "description": "Only items with this tag; given more than once, with every one of them (item fields only)",
+            "description": "Only items with this tag; combined according to `tag_mode` (item fields only)",
             "required": false,
             "schema": {
               "type": "array",
@@ -1434,9 +1434,23 @@
             }
           },
           {
+            "name": "tag_mode",
+            "in": "query",
+            "description": "How repeated `tag` parameters combine: `all` (default) or `any` (item fields only)",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "How multiple tag filters combine.",
+              "enum": [
+                "all",
+                "any"
+              ]
+            }
+          },
+          {
             "name": "field",
             "in": "query",
-            "description": "Only items whose custom field has this value, or has it among its choices, as `key=value`;\ngiven more than once, all must match (item fields only)",
+            "description": "Only items whose custom field has this value, or has it among its choices, as `key=value`;\nrepeated values for the same key combine with OR, different keys with AND (item fields only)",
             "required": false,
             "schema": {
               "type": "array",
@@ -1677,7 +1691,7 @@
           {
             "name": "tag",
             "in": "query",
-            "description": "Only items with this tag; given more than once, with every one of them",
+            "description": "Only items with this tag; combined according to `tag_mode`",
             "required": false,
             "schema": {
               "type": "array",
@@ -1688,9 +1702,23 @@
             }
           },
           {
+            "name": "tag_mode",
+            "in": "query",
+            "description": "How repeated `tag` parameters combine: `all` (default) or `any`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "How multiple tag filters combine.",
+              "enum": [
+                "all",
+                "any"
+              ]
+            }
+          },
+          {
             "name": "field",
             "in": "query",
-            "description": "Only items whose custom field has this value, or has it among its choices, as `key=value`;\ngiven more than once, all must match",
+            "description": "Only items whose custom field has this value, or has it among its choices, as `key=value`;\nrepeated values for the same key combine with OR, different keys with AND",
             "required": false,
             "schema": {
               "type": "array",
@@ -2846,7 +2874,7 @@
           {
             "name": "tag",
             "in": "query",
-            "description": "Only items with this tag; given more than once, with every one of them",
+            "description": "Only items with this tag; combined according to `tag_mode`",
             "required": false,
             "schema": {
               "type": "array",
@@ -2857,9 +2885,23 @@
             }
           },
           {
+            "name": "tag_mode",
+            "in": "query",
+            "description": "How repeated `tag` parameters combine: `all` (default) or `any`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "How multiple tag filters combine.",
+              "enum": [
+                "all",
+                "any"
+              ]
+            }
+          },
+          {
             "name": "field",
             "in": "query",
-            "description": "Only items whose custom field has this value, or has it among its choices, as `key=value`;\ngiven more than once, all must match",
+            "description": "Only items whose custom field has this value, or has it among its choices, as `key=value`;\nrepeated values for the same key combine with OR, different keys with AND",
             "required": false,
             "schema": {
               "type": "array",
@@ -3012,6 +3054,131 @@
           {
             "api_key": [
               "write"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/v1/tags/counts": {
+      "get": {
+        "summary": "List tags used by matching items with their item counts",
+        "operationId": "list_tag_counts",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Words an item must all have; the last also matches as a prefix",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "archived",
+            "in": "query",
+            "description": "Whether archived items count",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Whether a list or a search looks at archived items.",
+              "enum": [
+                "exclude",
+                "include",
+                "only"
+              ]
+            }
+          },
+          {
+            "name": "location",
+            "in": "query",
+            "description": "Only items in this location",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "nested",
+            "in": "query",
+            "description": "With `location`: whether items in the locations inside it count too",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "description": "Only items with this tag; combined according to `tag_mode`",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          },
+          {
+            "name": "tag_mode",
+            "in": "query",
+            "description": "How repeated `tag` parameters combine: `all` (default) or `any`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "How multiple tag filters combine.",
+              "enum": [
+                "all",
+                "any"
+              ]
+            }
+          },
+          {
+            "name": "field",
+            "in": "query",
+            "description": "Only items whose custom field has this value, or has it among its choices, as `key=value`;\nrepeated values for the same key combine with OR, different keys with AND",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Tags with matching item counts, most used first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TagCount"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "read"
             ]
           }
         ]
@@ -4511,6 +4678,27 @@
           "name"
         ],
         "properties": {
+          "id": {
+            "$ref": "#/components/schemas/TagId"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "TagCount": {
+        "type": "object",
+        "description": "A tag with how many matching items hold it.",
+        "required": [
+          "id",
+          "name",
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64"
+          },
           "id": {
             "$ref": "#/components/schemas/TagId"
           },

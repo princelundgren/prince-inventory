@@ -27,9 +27,17 @@ async fn fill(service: &Service) {
         ("volts", FieldType::Integer),
         ("weight", FieldType::Float),
         ("works", FieldType::Boolean),
+        ("bought", FieldType::Date),
     ] {
         define(service, EntityType::Item, key, field_type).await;
     }
+    let mut grade = FieldDraft::new("grade", FieldType::Choice);
+    grade.choices = ["home", "pro"].map(str::to_owned).to_vec();
+    let grade_key = FieldKey::parse("grade").unwrap();
+    service
+        .create_field(EntityType::Item, &grade_key, &grade)
+        .await
+        .unwrap();
     let mut uses = FieldDraft::new("uses", FieldType::Choice);
     uses.choices = ["home", "work"].map(str::to_owned).to_vec();
     uses.multi_choice = true;
@@ -44,14 +52,14 @@ async fn fill(service: &Service) {
             "part a",
             Some(room),
             &[small][..],
-            json!({"note": "a=b", "volts": 12, "works": true}),
+            json!({"note": "a=b", "volts": 12, "works": true, "bought": "2026-01-10", "grade": "pro"}),
             false,
         ),
         (
             "part b",
             Some(shelf),
             &[small, blue],
-            json!({"note": "A=B", "volts": 5, "weight": 2, "uses": ["work", "home"]}),
+            json!({"note": "A=B", "volts": 5, "weight": 2, "bought": "2026-02-20", "grade": "home", "uses": ["work", "home"]}),
             false,
         ),
         (
@@ -97,21 +105,31 @@ async fn the_list_and_the_search_take_the_same_filters() {
         ("location=4&archived=include", "d"),
         ("tag=1", "abe"),
         ("tag=1&tag=2", "b"),
+        ("tag=1&tag=2&tag_mode=all", "b"),
+        ("tag=1&tag=2&tag_mode=any", "abce"),
         ("tag=1&tag=1", "abe"),
+        ("tag_mode=any", "abce"),
         ("field=note%3Da%3Db", "a"),
         ("field=note%3D12", "c"),
         ("field=note%3Da", ""),
+        ("field=note%3Da%3Db&field=note%3D12", "ac"),
         ("field=volts%3D12", "a"),
+        ("field=volts%3D12&field=volts%3D5", "ab"),
         ("field=volts%3D12&archived=include", "ad"),
         ("field=weight%3D2", "b"),
         ("field=weight%3D2.0", "b"),
         ("field=weight%3D2.5", "c"),
+        ("field=weight%3D2&field=weight%3D2.5", "bc"),
         ("field=weight%3D9007199254740993", "e"),
         ("field=works%3Dtrue", "a"),
         ("field=works%3Dfalse", "c"),
+        ("field=works%3Dtrue&field=works%3Dfalse", "ac"),
+        ("field=bought%3D2026-01-10&field=bought%3D2026-02-20", "ab"),
+        ("field=grade%3Dpro&field=grade%3Dhome", "ab"),
         ("field=uses%3Dhome", "bc"),
-        ("field=uses%3Dhome&field=uses%3Dwork", "b"),
+        ("field=uses%3Dhome&field=uses%3Dwork", "bc"),
         ("field=volts%3D5&field=weight%3D2", "b"),
+        ("field=volts%3D12&field=volts%3D5&field=grade%3Dhome", "b"),
         ("location=1&nested=true&tag=2&field=uses%3Dhome", "bc"),
         ("location=3&tag=1", ""),
     ] {
@@ -168,6 +186,9 @@ async fn a_filter_that_cannot_be_met_as_asked_is_refused() {
         ("limit=1&limit=2", 400, "invalid_request"),
         ("offset=", 400, "invalid_request"),
         ("archived=", 400, "invalid_request"),
+        ("tag_mode=", 400, "invalid_request"),
+        ("tag_mode=some", 400, "invalid_request"),
+        ("tag_mode=all&tag_mode=any", 400, "invalid_request"),
     ] {
         // A search without words finds nothing, but a bad filter is still an error.
         for path in ["items?", "search?q=part&", "search?q=&"] {
@@ -183,7 +204,12 @@ async fn a_filter_that_cannot_be_met_as_asked_is_refused() {
 async fn the_api_document_lists_the_filters_as_repeatable() {
     let document = serde_json::to_value(prince_inventory_server::openapi_document()).unwrap();
 
-    for path in ["/api/v1/items", "/api/v1/search"] {
+    for path in [
+        "/api/v1/items",
+        "/api/v1/search",
+        "/api/v1/fields/{entity_type}/{key}/values",
+        "/api/v1/tags/counts",
+    ] {
         let parameters = document["paths"][path]["get"]["parameters"]
             .as_array()
             .unwrap();
@@ -195,7 +221,7 @@ async fn the_api_document_lists_the_filters_as_repeatable() {
         for name in ["tag", "field"] {
             assert_eq!(schema_type(name), "array", "{path} {name}");
         }
-        for name in ["location", "nested"] {
+        for name in ["location", "nested", "tag_mode"] {
             schema_type(name);
         }
     }

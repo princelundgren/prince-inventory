@@ -1,9 +1,13 @@
 use std::collections::HashSet;
 
-use prince_inventory_core::{ItemId, Page, PageRequest, Tag, TagId, tag_name_key, validate_name};
+use prince_inventory_core::{
+    ItemFilter, ItemId, Page, PageRequest, Tag, TagCount, TagId, tag_name_key, validate_name,
+};
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
 
+use super::item_filter::{Conditions, meets_filter};
+use super::search::{check_query_len, match_expression};
 use super::{Entity, Service, ServiceError, ServiceResult, require};
 
 impl Service {
@@ -124,6 +128,69 @@ impl Service {
         let mut tx = self.pool.begin().await?;
         require(&mut tx, Entity::Item, item.0).await?;
         fetch_item_tags(&mut tx, item).await
+    }
+
+    /// Tags used by items matching `filter` and optional `query`, with their item counts, sorted
+    /// by `count DESC`, then by name ignoring case. Only tags with at least one matching item are
+    /// returned.
+    pub async fn list_tag_counts(
+        &self,
+        filter: &ItemFilter,
+        query: Option<&str>,
+    ) -> ServiceResult<Vec<TagCount>> {
+        if let Some(raw) = query {
+            check_query_len(raw)?;
+        }
+        let mut tx = self.pool.begin().await?;
+        let conditions = Conditions::look_up(&mut tx, filter).await?;
+        macro_rules! tag_counts_sql {
+            ($from:literal, $matches:literal) => {
+                concat!(
+                    "SELECT tags.id, tags.name, COUNT(DISTINCT items.id) AS count ",
+                    $from,
+                    " JOIN item_tags ON item_tags.item_id = items.id \
+                     JOIN tags ON tags.id = item_tags.tag_id WHERE ",
+                    $matches,
+                    meets_filter!(),
+                    " GROUP BY tags.id, tags.name \
+                     ORDER BY count DESC, tags.name_key ASC, tags.name ASC"
+                )
+            };
+        }
+        let rows = match query {
+            Some(raw) => {
+                let Some(expression) = match_expression(raw) else {
+                    return Ok(Vec::new());
+                };
+                let sql = tag_counts_sql!(
+                    "FROM item_search JOIN items ON items.id = item_search.rowid",
+                    "item_search MATCH ?7 AND "
+                );
+                conditions
+                    .bind(sqlx::query(sql))
+                    .bind(&expression)
+                    .fetch_all(&mut *tx)
+                    .await?
+            }
+            None => {
+                let sql = tag_counts_sql!("FROM items", "");
+                conditions
+                    .bind(sqlx::query(sql))
+                    .fetch_all(&mut *tx)
+                    .await?
+            }
+        };
+        let counts = rows
+            .iter()
+            .map(|row| {
+                Ok(TagCount {
+                    id: TagId(row.try_get("id")?),
+                    name: row.try_get("name")?,
+                    count: row.try_get("count")?,
+                })
+            })
+            .collect::<Result<Vec<_>, sqlx::Error>>()?;
+        Ok(counts)
     }
 }
 

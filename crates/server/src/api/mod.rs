@@ -94,6 +94,7 @@ fn documented_routes() -> OpenApiRouter<Service> {
         .routes(routes!(fields::list_field_values))
         .routes(routes!(search::search_items))
         .routes(routes!(tags::list_tags))
+        .routes(routes!(tags::list_tag_counts))
         .routes(routes!(tags::get_tag))
         .routes(routes!(tags::list_item_tags))
         .routes(routes!(export::export));

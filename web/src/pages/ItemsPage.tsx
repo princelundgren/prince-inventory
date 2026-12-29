@@ -6,14 +6,12 @@ import { useAnnounce } from '@astryxdesign/core/hooks';
 import { Link } from '@astryxdesign/core/Link';
 import { Pagination } from '@astryxdesign/core/Pagination';
 import { Spinner } from '@astryxdesign/core/Spinner';
-import { StackItem } from '@astryxdesign/core/Stack';
 import { pixel, proportional, Table, type TableColumn } from '@astryxdesign/core/Table';
 import { Heading, Text } from '@astryxdesign/core/Text';
-import { TextInput } from '@astryxdesign/core/TextInput';
 import { Token } from '@astryxdesign/core/Token';
 import { VStack } from '@astryxdesign/core/VStack';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import type { PageItem, PageItemItemsItem } from '../api/generated/model';
 import { isRefused } from '../api/query-client';
@@ -135,61 +133,7 @@ function FilterControls({ filter }: { filter: ItemFilter }) {
     const address = listAddress(changed);
     void navigate(address, { replace: address === listAddress(filter) });
   };
-  return (
-    <VStack gap={2}>
-      <SearchForm filter={filter} onChange={show} />
-      <ItemFilterBar filter={filter} onChange={show} />
-    </VStack>
-  );
-}
-
-interface SearchFormProps {
-  filter: ItemFilter;
-  onChange: (filter: ItemFilter) => void;
-}
-
-function SearchForm({ filter, onChange }: SearchFormProps) {
-  const searched = filter.q ?? '';
-  const [text, setText] = useState(searched);
-  const [lastSearched, setLastSearched] = useState(searched);
-  if (searched !== lastSearched) {
-    setLastSearched(searched);
-    setText(searched);
-  }
-  const search = (q: string) => onChange({ ...filter, q, offset: undefined });
-
-  return (
-    <form
-      role="search"
-      onSubmit={(event) => {
-        event.preventDefault();
-        search(text);
-      }}
-    >
-      <HStack gap={2}>
-        <StackItem size="fill">
-          <TextInput
-            type="search"
-            label="Search items"
-            isLabelHidden
-            placeholder="Name, description, tag or field"
-            startIcon="search"
-            enterKeyHint="search"
-            width="100%"
-            hasClear
-            value={text}
-            onChange={(value) => {
-              setText(value);
-              if (value === '' && searched !== '') {
-                search('');
-              }
-            }}
-          />
-        </StackItem>
-        <Button label="Search" type="submit" />
-      </HStack>
-    </form>
-  );
+  return <ItemFilterBar filter={filter} onChange={show} />;
 }
 
 interface ItemListProps {
