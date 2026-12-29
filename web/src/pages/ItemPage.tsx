@@ -9,6 +9,7 @@ import { FieldValue } from '../fields/FieldValue';
 import { itemFieldsQuery } from '../fields/fields-query';
 import { FileList } from '../files/FileList';
 import { filesQuery } from '../files/files-query';
+import { HeroPhoto } from '../files/HeroPhoto';
 import { ItemActions } from '../items/ItemActions';
 import { readWholeNumber } from '../items/item-filter';
 import { itemQuery, itemTagsQuery } from '../items/item-query';
@@ -58,6 +59,9 @@ function ItemDetails({ item, tags, fields, files }: ItemDetailsProps) {
   return (
     <RecordPage title={item.name} badge={item.archived && <Token label="Archived" />}>
       <ItemActions item={item} />
+      {item.primary_image_id !== null && (
+        <HeroPhoto primaryImageId={item.primary_image_id} name={item.name} files={files} />
+      )}
       {item.description !== '' && <Description text={item.description} />}
       <MetadataList>
         <MetadataListItem label="Quantity">
