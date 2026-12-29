@@ -38,7 +38,7 @@ export function HeroPhoto({ primaryImageId, name, files }: HeroPhotoProps) {
         aria-haspopup="dialog"
         padding={0}
         width="100%"
-        maxWidth={480}
+        maxWidth={640}
         onClick={() => setShownId(lightbox.media[lightbox.initialIndex]?.id)}
       >
         <AspectRatio

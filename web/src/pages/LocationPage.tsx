@@ -17,7 +17,7 @@ import { locationQuery } from '../locations/locations-query';
 import { LocationTrail } from '../locations/LocationTrail';
 import { Description } from '../text/Description';
 import { LocationNotFound, NotLoaded } from './missing-data';
-import { RecordPage } from './RecordPage';
+import { RecordOverview, RecordPage } from './RecordPage';
 
 export function LocationPage() {
   const { id = '' } = useParams();
@@ -65,30 +65,37 @@ function LocationDetails({ location, fields, files, comments }: LocationDetailsP
   const shown = shownFields(location.extra, fields);
 
   return (
-    <RecordPage title={location.name}>
+    <RecordPage
+      hasOverview
+      title={location.name}
+      place={location.parent_id !== null && <LocationTrail id={location.parent_id} />}
+    >
       <LocationActions location={location} />
-      {location.primary_image_id !== null && (
-        <HeroPhoto
-          primaryImageId={location.primary_image_id}
-          name={location.name}
-          files={files}
-        />
-      )}
-      {location.description !== '' && <Description text={location.description} />}
-      {(location.parent_id !== null || shown.length > 0) && (
-        <MetadataList>
-          {location.parent_id !== null && (
-            <MetadataListItem label="Inside">
-              <LocationTrail id={location.parent_id} />
-            </MetadataListItem>
-          )}
-          {shown.map(({ key, name, value }) => (
-            <MetadataListItem key={key} label={name}>
-              <FieldValue value={value} />
-            </MetadataListItem>
-          ))}
-        </MetadataList>
-      )}
+      <RecordOverview
+        photo={
+          location.primary_image_id !== null && (
+            <HeroPhoto
+              primaryImageId={location.primary_image_id}
+              name={location.name}
+              files={files}
+            />
+          )
+        }
+        description={
+          location.description !== '' && <Description text={location.description} />
+        }
+        details={
+          shown.length > 0 && (
+            <MetadataList>
+              {shown.map(({ key, name, value }) => (
+                <MetadataListItem key={key} label={name}>
+                  <FieldValue value={value} />
+                </MetadataListItem>
+              ))}
+            </MetadataList>
+          )
+        }
+      />
       <FileList entityType="location" id={location.id} files={files} />
       <CommentList entityType="location" id={location.id} comments={comments} />
     </RecordPage>
