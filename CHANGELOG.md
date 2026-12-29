@@ -25,6 +25,7 @@ The database and the backup format change (archive version 2): an older server d
 - Delete on those pages looks destructive and stands apart from the other buttons.
 - The location path of an item or location is underlined, so that it reads as links.
 - With no items yet, the item list and the label page explain what to add and have a **New item** button.
+- On the pages with a long form, **Save** and **Cancel** stay at the bottom of the window.
 - The pages of items and locations show their first photo at the top. Click it to see the original.
 - Most images in file lists load as small thumbnails instead of the full files. AVIF and animated images still load in full.
 - Items and locations now include `primary_image_id` (their first inline image attachment), and `GET /api/v1/attachments/{id}/thumbnail?size=sm|md|lg` serves cached, EXIF-oriented WebP thumbnails with `ETag` revalidation. Images it cannot convert, such as AVIF and animated ones, are sent as the original file.
