@@ -18,6 +18,7 @@ import { itemQuery, itemTagsQuery } from '../items/item-query';
 import { keepTagsWhileErasing } from '../items/ItemTags';
 import { locationPath, locationsQuery } from '../locations/locations-query';
 import { LocationSelector } from '../locations/LocationSelector';
+import { PictureField } from '../pictures/PictureField';
 import { resolveTags } from '../tags/save-tags';
 import { tagOption, tagSource, type TagOption } from '../tags/tag-options';
 import { tagsQuery } from '../tags/tags-query';
@@ -184,6 +185,7 @@ function ItemFields({ item, opened: firstOpened, fields, tree, tags }: ItemField
         name: 'Name',
         description: 'Description',
         quantity: 'Quantity',
+        picture: 'Picture',
         tags: 'Tags',
         ...Object.fromEntries(fields.map((field) => [`extra.${field.key}`, fieldLabel(field)])),
       }}
@@ -198,6 +200,12 @@ function ItemFields({ item, opened: firstOpened, fields, tree, tags }: ItemField
             value={form.name}
             onChange={(name) => change({ name })}
             status={errorStatus(problemOf('name'))}
+          />
+          <PictureField
+            itemName={form.name}
+            picture={form.picture}
+            onPictureChange={(picture) => change({ picture })}
+            storedPhotoId={item?.primary_image_id ?? null}
           />
           <TextArea
             label="Description"

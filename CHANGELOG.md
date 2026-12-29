@@ -14,6 +14,7 @@ The database and the backup format change (archive version 3): an older server d
 ### New
 
 - Items can have a **picture** from a built-in library, set as `picture` through the API or removed with `null`. It is part of archive exports and restores, and the CSV export has a `picture` column. `GET /api/v1/pictures` lists the library's names, `pinv pictures [words]` finds them, and `pinv item add` and `edit` take `--picture <id>` (`edit` also `--no-picture`).
+- In the web app, an item form has **Picture**: choose a drawing by search or category, with names like the item's first. The list, the gallery and the item's page show the photo, else the drawing.
 - **Timestamped comments** can be added, edited and deleted on items and locations in the web app (with auto-linked URLs), through the API (`/api/v1/items/{id}/comments`, `/api/v1/locations/{id}/comments`, `/api/v1/comments/{id}`), via `pinv comment`, and via MCP (`list_comments`, `add_comment`, `edit_comment`). Item comments are found by the search, and all comments are part of archive exports and restores.
 - **Search results** list items with a match in their name first, then those with a match in a tag or custom field, then the rest.
 - The web app can show items as a **List** or a **Gallery** of photos, and remembers the choice in each browser. List rows have a small photo too.

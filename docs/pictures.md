@@ -8,6 +8,11 @@ governs:
   - crates/server/tests/pictures.rs
   - crates/cli/src/pictures.rs
   - crates/server/migrations/0008_item_pictures.sql
+  - web/src/pictures/**
+  - web/src/items/ItemThumbnail.tsx
+  - web/src/items/ItemGallery.tsx
+  - web/src/pages/ItemPage.tsx
+  - web/src/pages/ItemFormPage.tsx
 ---
 
 # Picture library — Design

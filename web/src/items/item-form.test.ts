@@ -136,3 +136,16 @@ test('counts a custom field that cannot be read as a change', () => {
   expect(changes.fieldProblems).toEqual(new Map([['voltage', 'Type a whole number.']]));
   expect(hasChanges(changes)).toBe(true);
 });
+
+test('sends a chosen picture, null to clear it, and nothing for a new item without one', () => {
+  const withSaw = { ...opened, picture: 'saw' };
+
+  expect(itemChanges(opened, withSaw, [voltage]).patch).toEqual({ picture: 'saw' });
+  expect(itemChanges(withSaw, { ...withSaw, picture: '' }, [voltage]).patch).toEqual({
+    picture: null,
+  });
+  expect(itemChanges(EMPTY_ITEM, { ...EMPTY_ITEM, name: 'Saw' }, [voltage]).patch).toEqual({
+    name: 'Saw',
+  });
+  expect(itemForm({ ...drill, picture: 'saw' }, [voltage]).picture).toBe('saw');
+});
