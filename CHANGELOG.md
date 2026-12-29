@@ -18,6 +18,7 @@ The database and the backup format change (archive version 2): an older server d
 - The web app can show items as a **List** or a **Gallery** of photos, and remembers the choice in each browser. List rows have a small photo too.
 - In narrow windows, as on phones, the List view shows compact rows in place of a table, without the descriptions.
 - Each page of the web app has its own browser tab title, such as the item's name.
+- On the page of an item or a location, the location tree in the web app opens to that place, marks it and scrolls it into view.
 - The location path of an item or location is underlined, so that it reads as links.
 - With no items yet, the item list and the label page explain what to add and have a **New item** button.
 - The pages of items and locations show their first photo at the top. Click it to see the original.

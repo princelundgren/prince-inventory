@@ -43,6 +43,11 @@ export function holdsLocation(node: LocationNode, id: number | undefined): boole
   return node.id === id || node.children.some((child) => holdsLocation(child, id));
 }
 
+/** Whether the location is inside this one, at any depth: what has to open to show it. */
+export function containsLocation(node: LocationNode, id: number): boolean {
+  return node.children.some((child) => holdsLocation(child, id));
+}
+
 /** The location after the ones that contain it, outermost first; empty if it is not in the tree. */
 export function locationPath(tree: LocationNode[], id: number): LocationNode[] {
   for (const node of tree) {
