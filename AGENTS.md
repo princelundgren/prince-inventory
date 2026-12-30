@@ -50,7 +50,8 @@ cargo test --workspace --features prince-inventory-server/embed-web
 - Every route is registered under an access level in `crates/server/src/api/mod.rs`. One outside them is open to anyone.
 - All `@astryxdesign/*` packages have the same exact version, without `^`.
 - `web/src/astryx-themes.ts` is changed only by `astryx theme add|use|remove`.
-- `.github/workflows/release.yml` is written by `dist generate`. Change `dist-workspace.toml` instead.
+- `.github/workflows/release.yml` is written by `dist generate`. Change `dist-workspace.toml` or `.github/build-setup.yml` instead.
+- No job runs on a GitHub-hosted Mac: macOS builds use the self-hosted `prince-inventory-macos` runner.
 - No Tailwind, and no `@stylexjs/unplugin` unless the app gets StyleX overrides of its own.
 
 ## Merging
