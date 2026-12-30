@@ -96,20 +96,38 @@ export function disjunctiveFilterParams(
     params.nested = filter.nested;
   }
   if (exclude.kind === 'field') {
+    const prefix = `${exclude.key}=`;
+    const others = (entries: string[] | undefined) => {
+      const kept = (entries ?? []).filter((raw) => !raw.startsWith(prefix));
+      return kept.length > 0 ? kept : undefined;
+    };
     if (filter.tag && filter.tag.length > 0) {
       params.tag = filter.tag;
       if (filter.tag_mode !== undefined) {
         params.tag_mode = filter.tag_mode;
       }
     }
-    const prefix = `${exclude.key}=`;
-    const otherFields = (filter.field ?? []).filter((raw) => !raw.startsWith(prefix));
-    if (otherFields.length > 0) {
-      params.field = otherFields;
+    const fields = others(filter.field);
+    if (fields) {
+      params.field = fields;
+    }
+    const minimums = others(filter.field_min);
+    if (minimums) {
+      params.field_min = minimums;
+    }
+    const maximums = others(filter.field_max);
+    if (maximums) {
+      params.field_max = maximums;
     }
   } else {
     if (filter.field && filter.field.length > 0) {
       params.field = filter.field;
+    }
+    if (filter.field_min && filter.field_min.length > 0) {
+      params.field_min = filter.field_min;
+    }
+    if (filter.field_max && filter.field_max.length > 0) {
+      params.field_max = filter.field_max;
     }
   }
   return params;
