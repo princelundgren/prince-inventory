@@ -347,7 +347,7 @@ export class DemoStore {
       !hasTags &&
       !hasPicture;
     if (isEmpty) {
-      return clone(existing);
+      return this.materializeItem(existing);
     }
     if (order !== undefined) {
       this.validatePictureOrder(id, order);

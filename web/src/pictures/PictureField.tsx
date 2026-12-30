@@ -6,15 +6,15 @@ import { HStack } from '@astryxdesign/core/HStack';
 import { Icon } from '@astryxdesign/core/Icon';
 import { Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { Item } from '../api/generated/model';
 import { IMAGE_TYPES } from '../files/file-kind';
-import { thumbnailAddress } from '../files/files-query';
 import { useImageFallback } from '../files/use-image-fallback';
 import { PhotoIcon } from '../icons';
 import { DRAWING_TILE } from './drawing-tile';
-import { picturePreview } from './picture-choice';
 import { PictureDialog } from './PictureDialog';
+import { PictureList } from './PictureList';
+import { withFiles, type Picture } from './picture-order';
 import { useDrawing } from './use-drawing';
 
 interface PictureFieldProps {
@@ -24,91 +24,82 @@ interface PictureFieldProps {
   /** The id of the chosen built-in picture, or empty for none. */
   picture: string;
   onPictureChange: (picture: string) => void;
-  /** The file to upload once the item is saved. */
-  upload: File | null;
-  onUploadChange: (upload: File | null) => void;
+  /** The item's pictures and the files to upload once it is saved, in their order. */
+  pictures: Picture[];
+  onPicturesChange: (pictures: Picture[]) => void;
 }
 
 /**
- * The picture of the item being made or changed: an upload or a built-in one. Choosing a built-in
- * picture drops the upload; the form is to leave `picture` unsent while there is an upload.
+ * The pictures of the item being made or changed: uploads in an order, and a built-in one that
+ * shows only while there are none.
  */
 export function PictureField(props: PictureFieldProps) {
-  const { item, itemName, picture, onPictureChange, upload, onUploadChange } = props;
+  const { item, itemName, picture, onPictureChange, pictures, onPicturesChange } = props;
   const [isOpen, setIsOpen] = useState(false);
   const chooseButton = useRef<HTMLButtonElement>(null);
   const id = useId();
-  const preview = picturePreview({
-    upload,
-    picture,
-    shownUploadId: item?.primary_image_id ?? null,
-  });
+  const hasPhotos = pictures.length > 0;
   const builtIn = useDrawing(
-    preview.kind === 'built-in' ? preview.id : null,
-    preview.kind === 'suggested' ? itemName : undefined,
+    picture || null,
+    !hasPhotos && picture === '' ? itemName : undefined,
   );
-  const [uploadUrl, setUploadUrl] = useState<string>();
-
-  useEffect(() => {
-    if (upload === null) {
-      return;
-    }
-    const url = URL.createObjectURL(upload);
-    setUploadUrl(url);
-    return () => {
-      URL.revokeObjectURL(url);
-      setUploadUrl(undefined);
-    };
-  }, [upload]);
-
-  const isBuiltIn = preview.kind === 'built-in' || preview.kind === 'suggested';
-  const source =
-    preview.kind === 'new-upload'
-      ? uploadUrl
-      : preview.kind === 'uploaded'
-        ? thumbnailAddress(preview.attachmentId, 'sm')
-        : builtIn.url;
-  const { showImage, onError } = useImageFallback(source ?? '');
-  const caption = {
-    'new-upload': 'Your upload',
-    uploaded: 'Uploaded picture',
-    'built-in': builtIn.name ?? (builtIn.isPending ? '' : picture),
-    suggested: builtIn.name === undefined ? 'No picture' : `Suggested: ${builtIn.name}`,
-  }[preview.kind];
+  const { showImage, onError } = useImageFallback(builtIn.url ?? '');
+  const caption =
+    picture !== ''
+      ? (builtIn.name ?? (builtIn.isPending ? '' : picture))
+      : builtIn.name === undefined
+        ? 'No picture'
+        : `Suggested: ${builtIn.name}`;
+  const hasSaved = pictures.some(({ file }) => file === undefined);
+  const note = [
+    picture !== '' && 'The built-in picture shows only while there are no photos.',
+    hasSaved && 'Uploaded pictures are removed under Files on the item’s page.',
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   return (
     <Field label="Picture" inputID={`${id}-group`} labelID={`${id}-label`} isGroupLabel>
       <VStack gap={2} role="group" aria-labelledby={`${id}-label`} id={`${id}-group`}>
+        {hasPhotos && (
+          <PictureList
+            itemId={item?.id}
+            pictures={pictures}
+            onChange={onPicturesChange}
+            onRemoved={() => chooseButton.current?.focus()}
+          />
+        )}
         <HStack gap={3} vAlign="center">
-          <Center
-            width={72}
-            height={72}
-            style={{
-              borderRadius: 'var(--radius-element)',
-              overflow: 'hidden',
-              backgroundColor: 'var(--color-background-muted)',
-              border: 'var(--border-width) solid var(--color-border)',
-              flexShrink: 0,
-            }}
-          >
-            {!showImage ? (
-              <Icon icon={PhotoIcon} size="md" color="tertiary" />
-            ) : (
-              <img
-                src={source}
-                alt=""
-                onError={onError}
-                style={{
-                  width: '100%',
-                  height: '100%',
-                  objectFit: 'cover',
-                  ...(isBuiltIn && DRAWING_TILE),
-                }}
-              />
-            )}
-          </Center>
+          {!hasPhotos && (
+            <Center
+              width={72}
+              height={72}
+              style={{
+                borderRadius: 'var(--radius-element)',
+                overflow: 'hidden',
+                backgroundColor: 'var(--color-background-muted)',
+                border: 'var(--border-width) solid var(--color-border)',
+                flexShrink: 0,
+              }}
+            >
+              {!showImage ? (
+                <Icon icon={PhotoIcon} size="md" color="tertiary" />
+              ) : (
+                <img
+                  src={builtIn.url}
+                  alt=""
+                  onError={onError}
+                  style={{ width: '100%', height: '100%', objectFit: 'cover', ...DRAWING_TILE }}
+                />
+              )}
+            </Center>
+          )}
           <VStack gap={2}>
-            <Text style={{ overflowWrap: 'anywhere' }}>{caption}</Text>
+            {(!hasPhotos || picture !== '') && (
+              <Text style={{ overflowWrap: 'anywhere' }}>
+                {hasPhotos ? `Built-in: ${caption}` : caption}
+              </Text>
+            )}
             <HStack gap={2} wrap="wrap">
               <Button
                 ref={chooseButton}
@@ -116,7 +107,7 @@ export function PictureField(props: PictureFieldProps) {
                 aria-haspopup="dialog"
                 onClick={() => setIsOpen(true)}
               />
-              {upload === null && picture !== '' && (
+              {picture !== '' && (
                 <Button
                   label="Remove built-in picture"
                   variant="ghost"
@@ -132,16 +123,16 @@ export function PictureField(props: PictureFieldProps) {
         <FileInput
           mode="dropzone"
           label="Upload your own"
-          placeholder="Drop an image here, or click to choose"
+          placeholder="Drop images here, or click to choose"
           accept={IMAGE_TYPES.join(',')}
+          isMultiple
           width="100%"
-          value={upload}
-          onChange={(files) => onUploadChange([files ?? []].flat()[0] ?? null)}
+          value={[]}
+          onChange={(files) => onPicturesChange(withFiles(pictures, [files ?? []].flat()))}
         />
-        {preview.kind === 'uploaded' && (
+        {hasPhotos && note !== '' && (
           <Text type="supporting" color="secondary">
-            {picture !== '' && 'The built-in picture shows only while there are no photos. '}
-            Uploaded pictures are removed under Files on the item’s page.
+            {note}
           </Text>
         )}
       </VStack>
@@ -150,10 +141,7 @@ export function PictureField(props: PictureFieldProps) {
         onClose={() => setIsOpen(false)}
         itemName={itemName}
         chosen={picture}
-        onChoose={(chosen) => {
-          onUploadChange(null);
-          onPictureChange(chosen);
-        }}
+        onChoose={onPictureChange}
       />
     </Field>
   );

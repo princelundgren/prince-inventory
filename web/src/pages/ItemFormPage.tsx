@@ -15,12 +15,12 @@ import { itemFieldsQuery } from '../fields/fields-query';
 import { inLocation, listAddress, readWholeNumber } from '../items/item-filter';
 import { EMPTY_ITEM, hasChanges, itemChanges, itemForm, type ItemForm } from '../items/item-form';
 import { itemQuery, itemTagsQuery } from '../items/item-query';
-import { addPicture } from '../items/item-picture';
+import { savePictures } from '../items/item-picture';
 import { keepTagsWhileErasing } from '../items/ItemTags';
 import { locationPath, locationsQuery } from '../locations/locations-query';
 import { LocationSelector } from '../locations/LocationSelector';
-import { patchToSend } from '../pictures/picture-choice';
 import { PictureField } from '../pictures/PictureField';
+import { picturesChanged, savedPictures } from '../pictures/picture-order';
 import { resolveTags } from '../tags/save-tags';
 import { tagOption, tagSource, type TagOption } from '../tags/tag-options';
 import { tagsQuery } from '../tags/tags-query';
@@ -121,7 +121,9 @@ function ItemFields({ item, opened: firstOpened, fields, tree, tags }: ItemField
   const [opened] = useState(firstOpened);
   const [form, setForm] = useState(opened);
   const [knownTags, setKnownTags] = useState(tags);
-  const [upload, setUpload] = useState<File | null>(null);
+  const [openedIds] = useState(() => item?.image_ids ?? []);
+  const [pictures, setPictures] = useState(() => savedPictures(openedIds));
+  const hasPictureChanges = picturesChanged(pictures, openedIds);
   const { hasRefusedDate, onRefusedDate } = useRefusedDates();
   const { hasPendingText, onPendingText } = usePendingTexts();
   const [isChecked, setIsChecked] = useState(false);
@@ -162,7 +164,7 @@ function ItemFields({ item, opened: firstOpened, fields, tree, tags }: ItemField
       title={item === undefined ? 'New item' : `Edit ${item.name}`}
       hasChanges={
         hasChanges(itemChanges(opened, form, fields)) ||
-        upload !== null ||
+        hasPictureChanges ||
         hasRefusedDate ||
         hasPendingText
       }
@@ -171,7 +173,7 @@ function ItemFields({ item, opened: firstOpened, fields, tree, tags }: ItemField
         return quantityProblem === undefined && fieldProblems.size === 0 && !hasRefusedDate;
       }}
       save={async () => {
-        let nextPatch: ItemPatch = patchToSend(patch, upload);
+        let nextPatch: ItemPatch = patch;
         let savedTags: Tag[] | undefined;
         if (changes.tagsChanged) {
           savedTags = await resolveTags(form.tags, onTagCreated);
@@ -186,9 +188,10 @@ function ItemFields({ item, opened: firstOpened, fields, tree, tags }: ItemField
         } else if (item === undefined) {
           queryClient.setQueryData(itemTagsQuery(saved.id).queryKey, []);
         }
-        return upload === null
+        // Untouched pictures are left alone, or a change made elsewhere would be undone.
+        return !hasPictureChanges
           ? `/items/${saved.id}`
-          : addPicture(saved, upload, (updated) =>
+          : savePictures(saved, pictures, (updated) =>
               queryClient.setQueryData(itemQuery(updated.id).queryKey, updated),
             );
       }}
@@ -218,8 +221,8 @@ function ItemFields({ item, opened: firstOpened, fields, tree, tags }: ItemField
             itemName={form.name}
             picture={form.picture}
             onPictureChange={(picture) => change({ picture })}
-            upload={upload}
-            onUploadChange={setUpload}
+            pictures={pictures}
+            onPicturesChange={setPictures}
           />
           <TextArea
             label="Description"
