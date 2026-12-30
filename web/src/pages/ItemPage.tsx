@@ -103,7 +103,12 @@ function ItemDetails({ item, tags, fields, files, comments }: ItemDetailsProps) 
       <RecordOverview
         photo={
           item.primary_image_id !== null ? (
-            <HeroPhoto primaryImageId={item.primary_image_id} name={item.name} files={files} />
+            <HeroPhoto
+              primaryImageId={item.primary_image_id}
+              imageIds={item.image_ids}
+              name={item.name}
+              files={files}
+            />
           ) : (
             (drawing.isPending || drawing.url !== undefined) && <ItemDrawing url={drawing.url} />
           )

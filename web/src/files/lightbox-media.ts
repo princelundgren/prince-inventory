@@ -43,15 +43,30 @@ export function heroLightboxState(
       initialIndex: matchIndex,
     };
   }
-  return {
-    media: [
-      {
-        id: primaryImageId,
-        src: contentAddress(primaryImageId),
-        alt: recordName,
-        caption: recordName,
-      },
-    ],
-    initialIndex: 0,
-  };
+  return { media: [namedSlide(primaryImageId, recordName)], initialIndex: 0 };
+}
+
+/**
+ * Slides of an item's pictures in the order of `imageIds`. A picture that `files` does not hold is
+ * named after the record.
+ */
+export function pictureSlides(
+  imageIds: readonly number[],
+  recordName: string,
+  files: readonly Attachment[],
+): LightboxImage[] {
+  const images = new Map(lightboxImages(files).map((image) => [image.id, image]));
+  return imageIds.map((id) => images.get(id) ?? namedSlide(id, recordName));
+}
+
+/** Where the picture `id` is among the slides, or the first slide when it is gone. */
+export function slideIndex(media: readonly LightboxImage[], id: number): number {
+  return Math.max(
+    media.findIndex((image) => image.id === id),
+    0,
+  );
+}
+
+function namedSlide(id: number, name: string): LightboxImage {
+  return { id, src: contentAddress(id), alt: name, caption: name };
 }

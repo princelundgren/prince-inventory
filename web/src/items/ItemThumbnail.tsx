@@ -12,13 +12,20 @@ interface ItemThumbnailProps {
   picture: string | null;
   /** The item's name, which a drawing is suggested from when there is no picture id. */
   name: string;
+  /** The square's side, as a CSS length. */
+  size?: string;
 }
 
 /**
- * Compact square thumbnail for an item row in List view: the photo, else the drawing, else a
+ * Compact square thumbnail, as for an item row in List view: the photo, else the drawing, else a
  * placeholder frame, which also stands in for an image that fails to load.
  */
-export function ItemThumbnail({ attachmentId, picture, name }: ItemThumbnailProps) {
+export function ItemThumbnail({
+  attachmentId,
+  picture,
+  name,
+  size = 'var(--size-element-lg)',
+}: ItemThumbnailProps) {
   const drawing = useDrawing(
     attachmentId === null ? picture : null,
     attachmentId === null ? name : undefined,
@@ -29,8 +36,8 @@ export function ItemThumbnail({ attachmentId, picture, name }: ItemThumbnailProp
 
   return (
     <Center
-      width="var(--size-element-lg)"
-      height="var(--size-element-lg)"
+      width={size}
+      height={size}
       style={{
         borderRadius: 'var(--radius-element)',
         overflow: 'hidden',

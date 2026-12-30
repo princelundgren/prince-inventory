@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import type { Attachment } from '../api/generated/model';
 import { registerAttachmentUrlResolver } from './files-query';
-import { heroLightboxState } from './lightbox-media';
+import { heroLightboxState, pictureSlides, slideIndex } from './lightbox-media';
 
 function attachment(overrides: Partial<Attachment> & Pick<Attachment, 'id' | 'filename' | 'mime_type'>): Attachment {
   return {
@@ -43,6 +43,26 @@ test('falls back to the primary image ID when files do not include it', () => {
     ],
     initialIndex: 0,
   });
+});
+
+test('puts an item’s slides in picture order and names one that files lack after the item', () => {
+  const files = [
+    attachment({ id: 2, filename: 'front.png', mime_type: 'image/png' }),
+    attachment({ id: 3, filename: 'side.webp', mime_type: 'image/webp' }),
+  ];
+
+  expect(pictureSlides([3, 9, 2], 'Drill', files).map(({ id, alt }) => [id, alt])).toEqual([
+    [3, 'side.webp'],
+    [9, 'Drill'],
+    [2, 'front.png'],
+  ]);
+});
+
+test('shows the picked picture, and the first once it is gone', () => {
+  const slides = pictureSlides([3, 9, 2], 'Drill', []);
+
+  expect(slideIndex(slides, 2)).toBe(2);
+  expect(slideIndex(slides, 7)).toBe(0);
 });
 
 test('uses in-memory attachment URLs in demo mode', () => {
