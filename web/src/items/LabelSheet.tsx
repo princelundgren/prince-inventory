@@ -7,8 +7,8 @@ import { labelUrl, qrPath } from './label';
 const STYLES = `
 @page { size: A4; margin: 10mm; }
 .labels {
-  /* Firefox rounds lengths, so three labels of 63mm need a little more than 189mm. */
-  width: 190mm;
+  /* Six labels of 30mm to a row. Firefox rounds lengths, so they need a little more than 180mm. */
+  width: 181mm;
   max-width: calc(100% - 2 * var(--spacing-6));
   margin: 0 var(--spacing-6) var(--spacing-6);
   padding: 0;
@@ -21,24 +21,14 @@ const STYLES = `
 .label {
   display: inline-block;
   box-sizing: border-box;
-  width: 63mm;
+  width: 30mm;
   height: 30mm;
   vertical-align: top;
   break-inside: avoid;
   border: 0.2mm dashed #000;
   background: #fff;
-  color: #000;
-  line-height: 1.25;
 }
-.label-content { display: flex; align-items: center; gap: 1mm; height: 100%; padding: 0 2mm; }
-.label-content svg { flex: none; width: 24mm; height: 24mm; }
-.label-text { min-width: 0; font-size: 10pt; overflow-wrap: anywhere; }
-.label-name {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-}
+.label svg { display: block; width: 24mm; height: 24mm; margin: 2.8mm; }
 @media print {
   .labels-screen { display: none !important; }
   .labels { max-width: none; margin: 0; }
@@ -62,18 +52,15 @@ export function LabelSheet({ items }: { items: Item[] }) {
 const Label = memo(function Label({ item }: { item: Item }) {
   const { size, path } = qrPath(labelUrl(window.location.origin, item.id));
   return (
-    <li className="label">
-      <div className="label-content">
-        <svg viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
-          <path d={path} fill="#000" />
-        </svg>
-        <div className="label-text">
-          <div className="label-name" dir="auto">
-            {item.name}
-          </div>
-          <div>#{item.id}</div>
-        </div>
-      </div>
+    // Only the code prints, so the item it belongs to is said on hover and to screen readers.
+    <li className="label" title={`${item.name} #${item.id}`}>
+      <svg
+        viewBox={`0 0 ${size} ${size}`}
+        role="img"
+        aria-label={`QR code for ${item.name} #${item.id}`}
+      >
+        <path d={path} fill="#000" />
+      </svg>
     </li>
   );
 });
