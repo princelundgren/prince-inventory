@@ -18,7 +18,13 @@ const uploaded = [{ id: 31 } as Attachment];
 test('uploads the file, makes it the picture and opens the item’s page', async () => {
   vi.mocked(uploadFiles).mockResolvedValue(uploaded);
 
-  await expect(addPicture(item, file)).resolves.toEqual({ address: '/items/7' });
+  const updated = { ...item, primary_image_id: 31 };
+  vi.mocked(patchItem).mockResolvedValue(updated);
+  const onUpdated = vi.fn();
+
+  await expect(addPicture(item, file, onUpdated)).resolves.toEqual({ address: '/items/7' });
+
+  expect(onUpdated).toHaveBeenCalledWith(updated);
 
   expect(uploadFiles).toHaveBeenCalledWith('item', 7, [file]);
   expect(patchItem).toHaveBeenCalledWith(7, { picture_attachment_id: 31 });
@@ -36,7 +42,11 @@ test.each([
 ])('keeps the item when %s fails, and tells its page why', async (_step, fail) => {
   fail();
 
-  const saved = await addPicture(item, file);
+  const onUpdated = vi.fn();
+
+  const saved = await addPicture(item, file, onUpdated);
+
+  expect(onUpdated).not.toHaveBeenCalled();
 
   expect(saved.address).toBe('/items/7');
   expect(pictureFailure(saved.state)).toEqual({ reason: 'too large', shown: shownPicture(item) });

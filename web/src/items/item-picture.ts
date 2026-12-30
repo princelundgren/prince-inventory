@@ -29,10 +29,14 @@ export async function setUploadedPicture(itemId: number, file: File): Promise<It
 }
 
 /** As `setUploadedPicture`, for a saved form: the item is kept when it fails, and its page says so. */
-export async function addPicture(item: Item, file: File): Promise<Saved> {
+export async function addPicture(
+  item: Item,
+  file: File,
+  onUpdated: (updated: Item) => void,
+): Promise<Saved> {
   const address = `/items/${item.id}`;
   try {
-    await setUploadedPicture(item.id, file);
+    onUpdated(await setUploadedPicture(item.id, file));
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     return {
