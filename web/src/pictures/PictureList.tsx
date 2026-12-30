@@ -1,0 +1,83 @@
+import { Button } from '@astryxdesign/core/Button';
+import { useAnnounce } from '@astryxdesign/core/hooks';
+import { HStack } from '@astryxdesign/core/HStack';
+import { List, ListItem } from '@astryxdesign/core/List';
+import { Text } from '@astryxdesign/core/Text';
+import { Thumbnail } from '@astryxdesign/core/Thumbnail';
+import { VStack } from '@astryxdesign/core/VStack';
+import { useQuery } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { filesQuery, thumbnailAddress } from '../files/files-query';
+import type { Picture } from './picture-order';
+
+interface PictureListProps {
+  /** The item being changed, or nothing for a new one. */
+  itemId?: number;
+  pictures: Picture[];
+  onChange: (pictures: Picture[]) => void;
+  /** Called after a picture's row is removed, with the focus that was on it gone. */
+  onRemoved: () => void;
+}
+
+/** The pictures in their order. Only new files can be removed. */
+export function PictureList({ itemId, pictures, onChange, onRemoved }: PictureListProps) {
+  const announce = useAnnounce();
+  const files = useQuery({ ...filesQuery('item', itemId ?? 0), enabled: itemId !== undefined });
+  const nameOf = ({ key, file }: Picture) =>
+    file?.name ?? files.data?.find(({ id }) => id === key)?.filename ?? `Picture ${key}`;
+
+  return (
+    <List hasDividers>
+      {pictures.map((picture, index) => {
+        const name = nameOf(picture);
+        return (
+          <ListItem
+            key={picture.key}
+            startContent={<PictureThumbnail picture={picture} />}
+            label={<Text style={{ overflowWrap: 'anywhere' }}>{name}</Text>}
+            description={
+              <VStack gap={1}>
+                <Text type="supporting" color="secondary">
+                  {[index === 0 && 'Shown first', picture.file && 'Not saved yet']
+                    .filter(Boolean)
+                    .join(' · ')}
+                </Text>
+                <HStack gap={1} wrap="wrap">
+                  {picture.file && (
+                    <Button
+                      label="Remove"
+                      aria-label={`Remove ${name}`}
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        onChange(pictures.filter((other) => other !== picture));
+                        announce(`Removed ${name}`);
+                        onRemoved();
+                      }}
+                    />
+                  )}
+                </HStack>
+              </VStack>
+            }
+          />
+        );
+      })}
+    </List>
+  );
+}
+
+function PictureThumbnail({ picture }: { picture: Picture }) {
+  const { key, file } = picture;
+  const [fileUrl, setFileUrl] = useState<string>();
+  useEffect(() => {
+    if (file === undefined) {
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    setFileUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+  return (
+    <Thumbnail src={file === undefined ? thumbnailAddress(Number(key), 'sm') : fileUrl} alt="" />
+  );
+}

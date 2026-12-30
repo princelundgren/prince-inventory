@@ -28,12 +28,11 @@ uploads a picture of one's own or chooses a built-in one.
 
 - **One word**: the app calls both kinds a picture. "Drawing" is the library's own term, in this
   document and in the code.
-- **On the item form**: **Picture** previews what will be shown, takes an upload by click or drag
+- **On the item form**: **Picture** lists the item's photos, takes more by click or drag
   and drop, and offers the built-in pictures in a search with categories. Those that match the
-  item's name are shown first; none is chosen for you. The last choice wins in the form. An earlier
-  upload stays among the item's files, which is where uploads are removed.
-- **An upload** is sent once the item is saved, and then put first among its pictures. If either step fails,
-  the item is kept, and its page says so and takes the image again.
+  item's name are shown first; none is chosen for you. Uploads are removed under the item's files.
+- **Uploads** are sent once the item is saved, and go after the others. If one fails, the item and the
+  earlier ones are kept, and its page says so and takes the failed images again.
 - **What is shown**, in the list, the gallery and on the item's page: the first of the item's
   photos in its [order](design.md), else the drawing chosen for it, else one suggested by its name,
   else a placeholder in the list and gallery, and no picture on the item's page. A drawing does not

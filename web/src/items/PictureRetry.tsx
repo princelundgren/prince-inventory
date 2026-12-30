@@ -4,41 +4,43 @@ import { useAnnounce } from '@astryxdesign/core/hooks';
 import type { Item } from '../api/generated/model';
 import { useWrite } from '../api/use-write';
 import { IMAGE_TYPES } from '../files/file-kind';
-import { setUploadedPicture } from './item-picture';
+import { uploadFiles } from '../files/upload-files';
+import type { PictureFailure } from './item-picture';
 
 interface PictureRetryProps {
   item: Item;
-  /** Why the upload failed. */
-  reason: string;
+  failure: PictureFailure;
 }
 
 /**
- * Says that the item was saved without its new picture, and takes the image again. The page is to
- * drop it once the item shows another picture.
+ * Says that the item was saved without all of its pictures, and takes the images again. The page is
+ * to drop it once the item's pictures change.
  */
-export function PictureRetry({ item, reason }: PictureRetryProps) {
+export function PictureRetry({ item, failure }: PictureRetryProps) {
+  const { reason } = failure;
   const announce = useAnnounce();
   const upload = useWrite(
-    (file: File) => setUploadedPicture(item, file),
-    () => announce('Set the picture'),
+    (files: File[]) => uploadFiles('item', item.id, files),
+    () => announce('Added the pictures'),
   );
   return (
     <Banner
       status="error"
-      title="The item was saved, but its picture was not set"
+      title="The item was saved, but not all its pictures were added"
       description={reason}
       collapsible={false}
     >
       <FileInput
         mode="dropzone"
-        label="Upload the picture again"
-        placeholder="Drop an image here, or click to choose"
+        label="Upload them again"
+        placeholder="Drop images here, or click to choose"
         accept={IMAGE_TYPES.join(',')}
-        value={upload.isPending ? upload.variables : null}
-        onChange={(files) => {
-          const [file] = [files ?? []].flat();
-          if (file !== undefined && !upload.isPending) {
-            upload.mutate(file);
+        isMultiple
+        value={upload.isPending ? upload.variables : []}
+        onChange={(chosen) => {
+          const files = [chosen ?? []].flat();
+          if (files.length > 0 && !upload.isPending) {
+            upload.mutate(files);
           }
         }}
         isLoading={upload.isPending}
