@@ -53,6 +53,7 @@ const MAX_FIELDS_PER_ENTITY = 100;
 const MAX_CHOICES = 100;
 const MAX_LOCATION_DEPTH = 32;
 const MAX_LIMIT = 200;
+const MAX_ORDERED_PICTURES = 1000;
 const DEFAULT_LIMIT = 50;
 const PICTURE_ID_PATTERN = /^[a-z0-9-]{1,64}$/;
 const FIELD_KEY_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
@@ -183,6 +184,8 @@ export class DemoStore {
   private itemTags = new Map<number, Set<number>>();
   private attachments = new Map<number, Attachment>();
   private attachmentBlobs = new Map<number, Blob>();
+  /** The place of each image that was put in order, by attachment id. */
+  private picturePositions = new Map<number, number>();
   private comments = new Map<number, Comment>();
   private apiKeys = new Map<number, ApiKey>();
 
@@ -214,6 +217,7 @@ export class DemoStore {
     );
     this.attachments = new Map(seed.attachments.map((att) => [att.id, clone(att)]));
     this.attachmentBlobs = new Map();
+    this.picturePositions = new Map();
     this.comments = new Map(seed.comments.map((comment) => [comment.id, clone(comment)]));
     this.apiKeys = new Map(seed.apiKeys.map((key) => [key.id, clone(key)]));
 
@@ -277,12 +281,6 @@ export class DemoStore {
   }
 
   createItem(draft: ItemDraft): Item {
-    const upload = draft.picture_attachment_id ?? null;
-    if (upload !== null) {
-      // A new item has no attachments yet.
-      rejectTwoPictures(draft.picture, upload);
-      throw notAnItemImage(upload);
-    }
     const name = validateName(draft.name, 'name');
     const description = validateDescription(draft.description ?? '');
     const quantity = validateQuantity(draft.quantity ?? 1);
@@ -316,9 +314,9 @@ export class DemoStore {
       location_id: locationId,
       extra,
       archived: draft.archived ?? false,
+      image_ids: [],
       primary_image_id: null,
       picture: validatePicture(draft.picture ?? null),
-      picture_attachment_id: null,
       created_at: now,
       updated_at: now,
     };
@@ -337,7 +335,8 @@ export class DemoStore {
     const hasExtra = patch.extra !== undefined && Object.keys(patch.extra).length > 0;
     const hasLocation = 'location_id' in patch && patch.location_id !== undefined;
     const hasTags = 'tag_ids' in patch && patch.tag_ids !== undefined;
-    const hasPicture = patch.picture !== undefined || patch.picture_attachment_id !== undefined;
+    const order = patch.picture_attachment_ids;
+    const hasPicture = patch.picture !== undefined || order !== undefined;
     const isEmpty =
       patch.name === undefined &&
       patch.description === undefined &&
@@ -350,23 +349,15 @@ export class DemoStore {
     if (isEmpty) {
       return clone(existing);
     }
-    rejectTwoPictures(patch.picture, patch.picture_attachment_id);
+    if (order !== undefined) {
+      this.validatePictureOrder(id, order);
+    }
     const next: Item = clone(existing);
     if (patch.name !== undefined) {
       next.name = validateName(patch.name, 'name');
     }
     if (patch.picture !== undefined) {
       next.picture = validatePicture(patch.picture);
-      if (next.picture !== null) {
-        next.picture_attachment_id = null;
-      }
-    }
-    if (patch.picture_attachment_id !== undefined) {
-      next.picture_attachment_id = patch.picture_attachment_id;
-      if (patch.picture_attachment_id !== null) {
-        this.assertItemImage(id, patch.picture_attachment_id);
-        next.picture = null;
-      }
     }
     if (patch.description !== undefined) {
       next.description = validateDescription(patch.description);
@@ -397,6 +388,9 @@ export class DemoStore {
     }
     const nextTagIds = hasTags ? this.resolveTagIds(patch.tag_ids) : undefined;
     next.updated_at = new Date().toISOString();
+    if (order !== undefined) {
+      this.orderPictures(id, order);
+    }
     this.items.set(id, next);
     if (nextTagIds !== undefined) {
       if (nextTagIds.size === 0) {
@@ -1071,12 +1065,8 @@ export class DemoStore {
     }
     this.attachments.delete(id);
     this.attachmentBlobs.delete(id);
+    this.picturePositions.delete(id);
     deleteDemoAttachmentUrl(id);
-    for (const item of this.items.values()) {
-      if (item.picture_attachment_id === id) {
-        item.picture_attachment_id = null;
-      }
-    }
   }
 
   listComments(
@@ -1368,19 +1358,46 @@ export class DemoStore {
     return firstId;
   }
 
-  private assertItemImage(itemId: number, attachmentId: number): void {
-    const att = this.attachments.get(attachmentId);
-    if (att?.entity_type !== 'item' || att.entity_id !== itemId || !isInlineImageMime(att.mime_type)) {
-      throw notAnItemImage(attachmentId);
+  private validatePictureOrder(itemId: number, order: number[]): void {
+    if (order.length > MAX_ORDERED_PICTURES) {
+      throw new ApiError(422, 'validation', `at most ${MAX_ORDERED_PICTURES} pictures can be put in order`);
     }
+    if (new Set(order).size !== order.length) {
+      throw new ApiError(422, 'validation', 'an attachment is in the picture order twice');
+    }
+    for (const attachmentId of order) {
+      const att = this.attachments.get(attachmentId);
+      if (att?.entity_type !== 'item' || att.entity_id !== itemId || !isInlineImageMime(att.mime_type)) {
+        throw notAnItemImage(attachmentId);
+      }
+    }
+  }
+
+  private orderPictures(itemId: number, order: number[]): void {
+    for (const att of this.attachments.values()) {
+      if (att.entity_type === 'item' && att.entity_id === itemId) {
+        this.picturePositions.delete(att.id);
+      }
+    }
+    order.forEach((attachmentId, position) => this.picturePositions.set(attachmentId, position));
+  }
+
+  private imageIdsFor(itemId: number): number[] {
+    const position = (id: number) => this.picturePositions.get(id) ?? Number.MAX_SAFE_INTEGER;
+    return [...this.attachments.values()]
+      .filter(
+        (att) =>
+          att.entity_type === 'item' && att.entity_id === itemId && isInlineImageMime(att.mime_type),
+      )
+      .map((att) => att.id)
+      .sort((a, b) => position(a) - position(b) || a - b)
+      .slice(0, MAX_ORDERED_PICTURES);
   }
 
   private materializeItem(item: Item): Item {
     const copy = clone(item);
-    copy.primary_image_id =
-      item.picture === null
-        ? (item.picture_attachment_id ?? this.primaryImageIdFor('item', item.id))
-        : null;
+    copy.image_ids = this.imageIdsFor(item.id);
+    copy.primary_image_id = copy.image_ids[0] ?? null;
     return copy;
   }
 
@@ -1503,12 +1520,6 @@ function validateCommentBody(raw: string): string {
     );
   }
   return trimmed;
-}
-
-function rejectTwoPictures(picture: string | null | undefined, upload: number | null | undefined): void {
-  if (picture != null && upload != null) {
-    throw new ApiError(422, 'validation', 'an item takes picture or picture_attachment_id, not both');
-  }
 }
 
 function notAnItemImage(attachmentId: number): ApiError {

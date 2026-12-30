@@ -7,9 +7,10 @@ use std::path::{Path, PathBuf};
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use prince_inventory_core::{
-    ARCHIVE_FORMAT, ARCHIVE_VERSION, ArchiveChecker, ArchivedItem, Attachment, AttachmentId,
-    AttachmentTarget, Comment, CommentId, CommentTarget, FieldDefinition, Filename, Item, ItemId,
-    LastIds, Location, LocationId, MimeType, PictureId, Quantity, Sha256Digest, Tag, TagId,
+    ARCHIVE_FORMAT, ARCHIVE_VERSION, ArchiveChecker, ArchivedAttachment, ArchivedItem, Attachment,
+    AttachmentId, AttachmentTarget, Comment, CommentId, CommentTarget, FieldDefinition, Filename,
+    Item, ItemId, LastIds, Location, LocationId, MimeType, PictureId, Quantity, Sha256Digest, Tag,
+    TagId,
 };
 use prince_inventory_server::db;
 use prince_inventory_server::service::Service;
@@ -146,7 +147,7 @@ struct InventoryDocument {
     locations: Vec<Location>,
     tags: Vec<Tag>,
     items: Vec<ArchivedItem>,
-    attachments: Vec<Attachment>,
+    attachments: Vec<ArchivedAttachment>,
     comments: Vec<Comment>,
 }
 
@@ -265,14 +266,17 @@ fn expand_seed(raw: RawSeedData) -> Result<InventoryDocument, Box<dyn Error>> {
             .ok_or_else(|| format!("unknown sample asset '{asset_name}'"))?;
         let id = AttachmentId(next_attachment_id);
         next_attachment_id += 1;
-        attachments.push(Attachment {
-            id,
-            target,
-            filename: Filename::parse(asset_name)?,
-            mime_type: MimeType::parse(&meta.mime_type)?,
-            sha256: Sha256Digest::parse(&meta.sha256)?,
-            size_bytes: meta.size_bytes,
-            created_at: created_at.to_owned(),
+        attachments.push(ArchivedAttachment {
+            position: None,
+            attachment: Attachment {
+                id,
+                target,
+                filename: Filename::parse(asset_name)?,
+                mime_type: MimeType::parse(&meta.mime_type)?,
+                sha256: Sha256Digest::parse(&meta.sha256)?,
+                size_bytes: meta.size_bytes,
+                created_at: created_at.to_owned(),
+            },
         });
         Ok(())
     };
@@ -307,7 +311,7 @@ fn expand_seed(raw: RawSeedData) -> Result<InventoryDocument, Box<dyn Error>> {
                 extra: base.extra,
                 archived: base.archived,
                 picture: base.picture,
-                picture_attachment_id: None,
+                image_ids: Vec::new(),
                 primary_image_id: None,
                 created_at: base.created_at,
                 updated_at,
@@ -346,7 +350,11 @@ fn expand_seed(raw: RawSeedData) -> Result<InventoryDocument, Box<dyn Error>> {
         item: items.iter().map(|i| i.item.id.0).max().unwrap_or(0),
         location: locations.iter().map(|l| l.id.0).max().unwrap_or(0),
         tag: tags.iter().map(|t| t.id.0).max().unwrap_or(0),
-        attachment: attachments.iter().map(|a| a.id.0).max().unwrap_or(0),
+        attachment: attachments
+            .iter()
+            .map(|a| a.attachment.id.0)
+            .max()
+            .unwrap_or(0),
         comment: comments.iter().map(|c| c.id.0).max().unwrap_or(0),
     };
 
@@ -412,7 +420,7 @@ fn expand_catalog_item(
             extra,
             archived: entry.arch,
             picture: entry.picture,
-            picture_attachment_id: None,
+            image_ids: Vec::new(),
             primary_image_id: None,
             created_at: entry.at,
             updated_at,
@@ -446,11 +454,11 @@ fn check_records(doc: &InventoryDocument) -> Result<(), Box<dyn Error>> {
 }
 
 fn files_by_digest<'a>(
-    attachments: &[Attachment],
+    attachments: &[ArchivedAttachment],
     assets: &'a HashMap<String, Vec<u8>>,
 ) -> Result<BTreeMap<String, &'a [u8]>, Box<dyn Error>> {
     let mut files = BTreeMap::new();
-    for attachment in attachments {
+    for ArchivedAttachment { attachment, .. } in attachments {
         let filename = attachment.filename.as_str();
         let bytes = assets
             .get(filename)

@@ -1,7 +1,7 @@
 use prince_inventory_core::{
     AttachmentId, AttachmentTarget, CommentTarget, EntityType, Item, ItemDraft, ItemFilter, ItemId,
-    ItemPatch, LocationId, Page, PageRequest, PictureId, Quantity, ValidationError,
-    check_extra_size, inline_image_mime, validate_description, validate_name,
+    ItemPatch, LocationId, MAX_ORDERED_PICTURES, Page, PageRequest, PictureId, Quantity,
+    ValidationError, check_extra_size, inline_image_mime, validate_description, validate_name,
 };
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
@@ -18,10 +18,9 @@ macro_rules! select_items {
     ($($tail:tt)+) => {
         concat!(
             "SELECT id, name, description, quantity, location_id, extra, archived, picture, ",
-            "picture_attachment_id, CASE WHEN picture IS NULL ",
-            "THEN COALESCE(picture_attachment_id, ",
-            crate::service::attachments::first_image_id_sql!("item", "items.id"),
-            ") END AS primary_image_id, created_at, updated_at FROM items ",
+            "(SELECT json_group_array(a.id ORDER BY a.position IS NULL, a.position, a.id) ",
+            crate::service::attachments::inline_images_sql!("item", "items.id"),
+            ") AS image_ids, created_at, updated_at FROM items ",
             $($tail)+
         )
     };
@@ -34,14 +33,6 @@ impl Service {
     pub async fn create_item(&self, draft: &ItemDraft) -> ServiceResult<Item> {
         let name = validate_name(&draft.name)?;
         validate_description(&draft.description)?;
-        if let Some(attachment) = draft.picture_attachment_id {
-            return Err(match draft.picture {
-                Some(_) => ValidationError::TwoPictures,
-                // A new item has no attachments yet.
-                None => ValidationError::NotAnItemImage(attachment.0),
-            }
-            .into());
-        }
         let mut tx = self.begin_write().await?;
         let extra = extra_for_new_record(&mut tx, EntityType::Item, &draft.extra).await?;
         let id = sqlx::query(
@@ -111,8 +102,8 @@ impl Service {
         }
         let mut tx = self.begin_write().await?;
         let draft = patch.apply(&fetch_item(&mut tx, id).await?)?;
-        if let Some(Some(attachment)) = patch.picture_attachment_id {
-            require_item_image(&mut tx, id, attachment).await?;
+        if let Some(order) = &patch.picture_attachment_ids {
+            order_pictures(&mut tx, id, order).await?;
         }
         let name = validate_name(&draft.name)?;
         validate_description(&draft.description)?;
@@ -125,7 +116,7 @@ impl Service {
         }
         sqlx::query(
             "UPDATE items SET name = ?, description = ?, quantity = COALESCE(?, quantity), \
-             location_id = ?, extra = ?, archived = ?, picture = ?, picture_attachment_id = ?, \
+             location_id = ?, extra = ?, archived = ?, picture = ?, \
              updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
         )
         .bind(name)
@@ -135,7 +126,6 @@ impl Service {
         .bind(Json(&draft.extra))
         .bind(draft.archived)
         .bind(draft.picture.as_ref().map(PictureId::as_str))
-        .bind(draft.picture_attachment_id.map(|id| id.0))
         .bind(id.0)
         .execute(&mut *tx)
         .await
@@ -210,6 +200,31 @@ pub(super) async fn fetch_item(conn: &mut SqliteConnection, id: ItemId) -> Servi
     Ok(item_from_row(&row)?)
 }
 
+/// Gives `order` the first positions, in its order, and takes the item's other images out of it.
+async fn order_pictures(
+    conn: &mut SqliteConnection,
+    item: ItemId,
+    order: &[AttachmentId],
+) -> ServiceResult<()> {
+    for attachment in order {
+        require_item_image(conn, item, *attachment).await?;
+    }
+    sqlx::query(
+        "UPDATE attachments SET position = NULL WHERE entity_type = 'item' AND entity_id = ?",
+    )
+    .bind(item.0)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query(
+        "UPDATE attachments SET position = listed.key FROM json_each(?) AS listed \
+         WHERE attachments.id = listed.value",
+    )
+    .bind(Json(order))
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 async fn require_item_image(
     conn: &mut SqliteConnection,
     item: ItemId,
@@ -239,6 +254,8 @@ fn missing_location(err: sqlx::Error, location: Option<LocationId>) -> ServiceEr
 }
 
 pub(super) fn item_from_row(row: &SqliteRow) -> Result<Item, sqlx::Error> {
+    let mut image_ids = row.try_get::<Json<Vec<AttachmentId>>, _>("image_ids")?.0;
+    image_ids.truncate(MAX_ORDERED_PICTURES);
     Ok(Item {
         id: ItemId(row.try_get("id")?),
         name: row.try_get("name")?,
@@ -255,12 +272,8 @@ pub(super) fn item_from_row(row: &SqliteRow) -> Result<Item, sqlx::Error> {
             .map(PictureId::try_from)
             .transpose()
             .map_err(|err| sqlx::Error::Decode(Box::new(err)))?,
-        picture_attachment_id: row
-            .try_get::<Option<i64>, _>("picture_attachment_id")?
-            .map(AttachmentId),
-        primary_image_id: row
-            .try_get::<Option<i64>, _>("primary_image_id")?
-            .map(AttachmentId),
+        primary_image_id: image_ids.first().copied(),
+        image_ids,
         created_at: row.try_get("created_at")?,
         updated_at: row.try_get("updated_at")?,
     })

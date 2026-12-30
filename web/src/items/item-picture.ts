@@ -3,6 +3,9 @@ import type { Item } from '../api/generated/model';
 import { uploadFiles } from '../files/upload-files';
 import type { Saved } from '../pages/FormPage';
 
+/** The most pictures the API puts in order. */
+const MAX_ORDERED_PICTURES = 1000;
+
 /** The history state of an item's page whose uploaded picture was not set. */
 interface PictureFailed {
   pictureFailure: PictureFailure;
@@ -20,12 +23,13 @@ export function shownPicture({ picture, primary_image_id }: Item): string {
 }
 
 /**
- * Uploads an image to an item and makes it the item's picture. The upload stays among the item's
- * files when only the second step fails.
+ * Uploads an image to an item and puts it first among its pictures. The upload stays among the
+ * item's files, after the others, when only the second step fails.
  */
-export async function setUploadedPicture(itemId: number, file: File): Promise<Item> {
-  const [attachment] = await uploadFiles('item', itemId, [file]);
-  return patchItem(itemId, { picture_attachment_id: attachment.id });
+export async function setUploadedPicture(item: Item, file: File): Promise<Item> {
+  const [attachment] = await uploadFiles('item', item.id, [file]);
+  const order = [attachment.id, ...item.image_ids].slice(0, MAX_ORDERED_PICTURES);
+  return patchItem(item.id, { picture_attachment_ids: order });
 }
 
 /** As `setUploadedPicture`, for a saved form: the item is kept when it fails, and its page says so. */
@@ -36,7 +40,7 @@ export async function addPicture(
 ): Promise<Saved> {
   const address = `/items/${item.id}`;
   try {
-    onUpdated(await setUploadedPicture(item.id, file));
+    onUpdated(await setUploadedPicture(item, file));
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     return {

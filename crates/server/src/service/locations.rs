@@ -18,8 +18,9 @@ macro_rules! select_locations {
     ($tail:literal) => {
         concat!(
             "SELECT id, name, parent_id, description, extra, ",
-            crate::service::attachments::first_image_id_sql!("location", "locations.id"),
-            " AS primary_image_id",
+            "(SELECT a.id ",
+            crate::service::attachments::inline_images_sql!("location", "locations.id"),
+            "ORDER BY a.id LIMIT 1) AS primary_image_id",
             ", created_at, updated_at ",
             "FROM locations ",
             $tail

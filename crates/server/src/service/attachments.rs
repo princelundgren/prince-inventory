@@ -24,11 +24,11 @@ macro_rules! select_attachments {
     };
 }
 
-/// The ID of the oldest inline image of one item or location.
-macro_rules! first_image_id_sql {
+/// The `FROM` and `WHERE` of the inline images of one item or location, as `a`.
+macro_rules! inline_images_sql {
     ($entity_type:literal, $owner_id:literal) => {
         concat!(
-            "(SELECT a.id FROM attachments a ",
+            "FROM attachments a ",
             "WHERE a.entity_type = '",
             $entity_type,
             "' AND a.entity_id = ",
@@ -36,13 +36,11 @@ macro_rules! first_image_id_sql {
             " AND lower(trim(CASE WHEN instr(a.mime_type, ';') > 0 ",
             "THEN substr(a.mime_type, 1, instr(a.mime_type, ';') - 1) ",
             "ELSE a.mime_type END)) ",
-            "IN ('image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif') ",
-            "ORDER BY a.id ASC LIMIT 1)"
+            "IN ('image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif') "
         )
     };
 }
-pub(super) use first_image_id_sql;
-pub(super) use select_attachments;
+pub(super) use inline_images_sql;
 
 impl Service {
     /// Stores the file, once per distinct content, and links it to the target.

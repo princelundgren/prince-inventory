@@ -201,9 +201,9 @@ export function createDemoSeed(): DemoSeed {
       location_id: base.location_id,
       extra: structuredClone(base.extra),
       archived: base.archived ?? false,
+      image_ids: [],
       primary_image_id: null,
       picture: base.picture ?? null,
-      picture_attachment_id: null,
       created_at: base.created_at,
       updated_at: base.updated_at ?? base.created_at,
     });
@@ -248,9 +248,9 @@ export function createDemoSeed(): DemoSeed {
       location_id: entry.loc ?? null,
       extra,
       archived: entry.arch ?? false,
+      image_ids: [],
       primary_image_id: null,
       picture: entry.picture ?? null,
-      picture_attachment_id: null,
       created_at: entry.at,
       updated_at: entry.upd ?? entry.at,
     });

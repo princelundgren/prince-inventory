@@ -104,7 +104,7 @@ async fn a_picture_is_set_cleared_and_held_to_the_form_of_an_id() {
 }
 
 #[tokio::test]
-async fn a_picture_attachment_that_cannot_be_taken_is_a_validation_error() {
+async fn a_picture_order_that_cannot_be_taken_is_refused() {
     let (base, service, _dir) = serve().await;
     let item = create(&base, json!({"name": "saw"})).await;
     let target = AttachmentTarget::Item(item.id);
@@ -112,22 +112,25 @@ async fn a_picture_attachment_that_cannot_be_taken_is_a_validation_error() {
     let photo = photo.await.unwrap().id;
     let items = format!("{base}/items");
     let url = format!("{items}/{}", item.id.0);
-    let both = json!({"picture": "saw", "picture_attachment_id": photo.0});
 
-    for draft in [
-        json!({"name": "awl", "picture_attachment_id": photo.0}),
-        json!({"name": "awl", "picture": "saw", "picture_attachment_id": photo.0}),
+    let created = json!({"name": "awl", "picture_attachment_ids": [photo.0]});
+    let refused = common::http().post(&items).json(&created).send().await;
+    problem(refused.unwrap(), 422, "validation").await;
+    for ids in [
+        json!([photo.0, photo.0]),
+        json!([99]),
+        json!((1..=1001).collect::<Vec<_>>()),
+        json!(null),
     ] {
-        let refused = common::http().post(&items).json(&draft).send().await;
+        let change = json!({ "picture_attachment_ids": ids });
+        let refused = common::http().patch(&url).json(&change).send().await;
         problem(refused.unwrap(), 422, "validation").await;
     }
-    let refused = common::http().patch(&url).json(&both).send().await;
-    problem(refused.unwrap(), 422, "validation").await;
 
-    let change = json!({"picture_attachment_id": photo.0});
-    let chosen = common::http().patch(&url).json(&change).send().await;
-    let chosen: Item = chosen.unwrap().json().await.unwrap();
-    assert_eq!(chosen.picture_attachment_id, Some(photo));
+    let change = json!({"picture_attachment_ids": [photo.0]});
+    let ordered = common::http().patch(&url).json(&change).send().await;
+    let ordered: Item = ordered.unwrap().json().await.unwrap();
+    assert_eq!(ordered.image_ids, [photo]);
 }
 
 #[tokio::test]

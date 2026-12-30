@@ -1,12 +1,13 @@
 import { Banner } from '@astryxdesign/core/Banner';
 import { FileInput } from '@astryxdesign/core/FileInput';
 import { useAnnounce } from '@astryxdesign/core/hooks';
+import type { Item } from '../api/generated/model';
 import { useWrite } from '../api/use-write';
 import { IMAGE_TYPES } from '../files/file-kind';
 import { setUploadedPicture } from './item-picture';
 
 interface PictureRetryProps {
-  itemId: number;
+  item: Item;
   /** Why the upload failed. */
   reason: string;
 }
@@ -15,10 +16,10 @@ interface PictureRetryProps {
  * Says that the item was saved without its new picture, and takes the image again. The page is to
  * drop it once the item shows another picture.
  */
-export function PictureRetry({ itemId, reason }: PictureRetryProps) {
+export function PictureRetry({ item, reason }: PictureRetryProps) {
   const announce = useAnnounce();
   const upload = useWrite(
-    (file: File) => setUploadedPicture(itemId, file),
+    (file: File) => setUploadedPicture(item, file),
     () => announce('Set the picture'),
   );
   return (

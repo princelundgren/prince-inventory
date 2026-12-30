@@ -6,8 +6,9 @@ use std::task::{Context, Poll};
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use prince_inventory_core::{
-    ARCHIVE_FORMAT, ARCHIVE_VERSION, ArchiveChecker, ArchiveError, ArchivedItem, AttachmentId,
-    LastIds, MAX_ARCHIVE_JSON_BYTES, MAX_ARCHIVE_RECORD_BYTES, Sha256Digest,
+    ARCHIVE_FORMAT, ARCHIVE_VERSION, ArchiveChecker, ArchiveError, ArchivedAttachment,
+    ArchivedItem, AttachmentId, LastIds, MAX_ARCHIVE_JSON_BYTES, MAX_ARCHIVE_RECORD_BYTES,
+    Sha256Digest,
 };
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -18,7 +19,7 @@ use tempfile::{NamedTempFile, TempPath};
 use tokio::io::{AsyncRead, AsyncWriteExt, ReadBuf};
 use tokio_util::sync::CancellationToken;
 
-use super::attachments::{attachment_from_row, run_to_completion, select_attachments};
+use super::attachments::{attachment_from_row, run_to_completion};
 use super::comments::{comment_from_row, select_comments};
 use super::fields::{field_from_row, select_fields};
 use super::items::item_from_row;
@@ -32,16 +33,20 @@ pub(super) const PAGE_ROWS: i64 = 500;
 /// How much of an export is gathered before it is written.
 const BUFFER_BYTES: usize = 64 * 1024;
 
-/// `primary_image_id` is derived from `attachments`; archive exports always write `null` and
-/// restores ignore it.
+/// `image_ids` and `primary_image_id` are derived from `attachments`; archive exports always
+/// write `[]` and `null` and restores ignore them.
 const SELECT_ARCHIVED_LOCATIONS: &str = "SELECT id, name, parent_id, description, extra, \
     NULL AS primary_image_id, created_at, updated_at \
     FROM locations WHERE id > ? ORDER BY id LIMIT ?";
 
 const SELECT_ARCHIVED_ITEMS: &str = "SELECT id, name, description, quantity, location_id, extra, \
-    archived, picture, picture_attachment_id, NULL AS primary_image_id, created_at, updated_at, \
+    archived, picture, '[]' AS image_ids, created_at, updated_at, \
     (SELECT json_group_array(tag_id ORDER BY tag_id) FROM item_tags WHERE item_id = items.id) \
     AS tag_ids FROM items WHERE id > ? ORDER BY id LIMIT ?";
+
+const SELECT_ARCHIVED_ATTACHMENTS: &str = "SELECT id, entity_type, entity_id, filename, \
+    mime_type, sha256, size_bytes, created_at, position FROM attachments \
+    WHERE id > ? ORDER BY id LIMIT ?";
 
 /// A finished export, read from a temporary file that goes when this is dropped.
 #[derive(Debug)]
@@ -251,15 +256,16 @@ impl Service {
                 &mut tx,
                 stop,
                 "attachment",
-                select_attachments!("WHERE id > ? ORDER BY id LIMIT ?"),
-                attachment_from_row,
-                |attachment| {
+                SELECT_ARCHIVED_ATTACHMENTS,
+                archived_attachment_from_row,
+                |archived| {
+                    let attachment = &archived.attachment;
                     files.push(StoredFile {
                         attachment: attachment.id,
                         digest: attachment.sha256.clone(),
                         size_bytes: attachment.size_bytes,
                     });
-                    checker.attachment(attachment)
+                    checker.attachment(archived)
                 },
             )
             .await?;
@@ -560,6 +566,13 @@ async fn last_ids(conn: &mut SqliteConnection) -> ServiceResult<LastIds> {
         tag: last("tag")?,
         attachment: last("attachment")?,
         comment: last("comment")?,
+    })
+}
+
+fn archived_attachment_from_row(row: &SqliteRow) -> Result<ArchivedAttachment, sqlx::Error> {
+    Ok(ArchivedAttachment {
+        attachment: attachment_from_row(row)?,
+        position: row.try_get("position")?,
     })
 }
 

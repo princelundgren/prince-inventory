@@ -509,7 +509,7 @@ describe('demo handler and store', () => {
     await expect(patch({ picture: 'No Such' })).rejects.toMatchObject({ status: 422 });
   });
 
-  test('shows the chosen upload until a drawing replaces it or the file is deleted', async () => {
+  test('lists images in the chosen order, ahead of a drawing', async () => {
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:demo-picture');
     const send = <T,>(path: string, method: string, body?: unknown) =>
@@ -528,22 +528,18 @@ describe('demo handler and store', () => {
     const patch = (body: unknown) => send<Item>(`/api/v1/items/${id}`, 'PATCH', body);
     const shown = () => send<Item>(`/api/v1/items/${id}`, 'GET');
 
-    expect((await patch({ picture_attachment_id: second })).primary_image_id).toBe(second);
+    const third = await attach(id, 'image/png');
+    expect((await patch({ picture_attachment_ids: [third, second] })).image_ids).toEqual([third, second, first]);
     const drawn = await patch({ picture: 'hammer' });
-    expect([drawn.picture_attachment_id, drawn.primary_image_id]).toEqual([null, null]);
-    const chosen = await patch({ picture_attachment_id: second });
-    expect([chosen.picture, chosen.primary_image_id]).toEqual([null, second]);
-    await send(`/api/v1/attachments/${second}`, 'DELETE');
-    const after = await shown();
-    expect([after.picture_attachment_id, after.primary_image_id]).toEqual([null, first]);
+    expect([drawn.picture, drawn.primary_image_id]).toEqual(['hammer', third]);
+    await send(`/api/v1/attachments/${third}`, 'DELETE');
+    expect((await shown()).image_ids).toEqual([second, first]);
+    expect((await patch({ picture_attachment_ids: [] })).image_ids).toEqual([first, second]);
 
     for (const refused of [await attach(id, 'text/plain'), await attach(20, 'image/png'), 999]) {
-      await expect(patch({ picture_attachment_id: refused })).rejects.toMatchObject({ status: 422 });
+      await expect(patch({ picture_attachment_ids: [refused] })).rejects.toMatchObject({ status: 422 });
     }
-    await expect(patch({ picture: 'saw', picture_attachment_id: first })).rejects.toMatchObject({ status: 422 });
-    await expect(
-      send('/api/v1/items', 'POST', { name: 'Awl', picture_attachment_id: first }),
-    ).rejects.toMatchObject({ status: 422 });
+    await expect(patch({ picture_attachment_ids: [first, first] })).rejects.toMatchObject({ status: 422 });
   });
 
   test('lists, creates, and revokes demo API keys', async () => {

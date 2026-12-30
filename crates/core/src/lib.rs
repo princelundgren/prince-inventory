@@ -42,6 +42,8 @@ pub const MAX_COMMENT_LEN: usize = MAX_DESCRIPTION_LEN;
 /// How many locations deep a location can be, a top-level one counting as the first.
 pub const MAX_LOCATION_DEPTH: usize = 32;
 pub const MAX_SEARCH_QUERY_LEN: usize = 100;
+/// The most pictures of one item that can be put in order, and that a read of it lists.
+pub const MAX_ORDERED_PICTURES: usize = 1000;
 /// The most bytes a record's `extra` can take as JSON.
 pub const MAX_EXTRA_BYTES: usize = 64 * 1024;
 /// The fewest characters a password can have.
@@ -118,8 +120,10 @@ pub enum ValidationError {
         max = MAX_PICTURE_ID_LEN
     )]
     InvalidPictureId,
-    #[error("an item takes picture or picture_attachment_id, not both")]
-    TwoPictures,
+    #[error("at most {max} pictures can be put in order (got {0})", max = MAX_ORDERED_PICTURES)]
+    TooManyPictures(usize),
+    #[error("attachment {0} is in the picture order twice")]
+    DuplicatePicture(i64),
     #[error("attachment {0} is not an image attached to this item")]
     NotAnItemImage(i64),
     #[error("unknown field type")]
