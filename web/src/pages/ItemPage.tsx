@@ -1,7 +1,8 @@
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { Token } from '@astryxdesign/core/Token';
 import { useQuery } from '@tanstack/react-query';
-import { useParams } from 'react-router';
+import { useState } from 'react';
+import { useLocation, useParams } from 'react-router';
 import type { Attachment, Comment, FieldDefinition, Item, Tag } from '../api/generated/model';
 import { hasCode } from '../api/request';
 import { CommentList } from '../comments/CommentList';
@@ -14,10 +15,14 @@ import { filesQuery } from '../files/files-query';
 import { HeroPhoto } from '../files/HeroPhoto';
 import { ItemActions } from '../items/ItemActions';
 import { readWholeNumber } from '../items/item-filter';
+import { photoFailure } from '../items/item-photo';
 import { itemQuery, itemTagsQuery } from '../items/item-query';
 import { ItemTags } from '../items/ItemTags';
+import { PhotoRetry } from '../items/PhotoRetry';
 import { QuantityControl } from '../items/QuantityControl';
 import { LocationTrail } from '../locations/LocationTrail';
+import { ItemDrawing } from '../pictures/ItemDrawing';
+import { useDrawing } from '../pictures/use-drawing';
 import { Description } from '../text/Description';
 import { ItemNotFound, NotLoaded } from './missing-data';
 import { RecordOverview, RecordPage } from './RecordPage';
@@ -74,6 +79,13 @@ interface ItemDetailsProps {
 }
 
 function ItemDetails({ item, tags, fields, files, comments }: ItemDetailsProps) {
+  const drawing = useDrawing(item.primary_image_id === null ? item.picture : null);
+  const failedPhoto = photoFailure(useLocation().state);
+  // The history state outlives the failure.
+  const [hasHadPhoto, setHasHadPhoto] = useState(false);
+  if (!hasHadPhoto && item.primary_image_id !== null) {
+    setHasHadPhoto(true);
+  }
   return (
     <RecordPage
       hasOverview
@@ -81,11 +93,16 @@ function ItemDetails({ item, tags, fields, files, comments }: ItemDetailsProps) 
       badge={item.archived && <Token label="Archived" />}
       place={item.location_id !== null && <LocationTrail id={item.location_id} />}
     >
+      {failedPhoto !== undefined && !hasHadPhoto && (
+        <PhotoRetry itemId={item.id} reason={failedPhoto} />
+      )}
       <ItemActions item={item} />
       <RecordOverview
         photo={
-          item.primary_image_id !== null && (
+          item.primary_image_id !== null ? (
             <HeroPhoto primaryImageId={item.primary_image_id} name={item.name} files={files} />
+          ) : (
+            (drawing.isPending || drawing.url !== undefined) && <ItemDrawing url={drawing.url} />
           )
         }
         description={item.description !== '' && <Description text={item.description} />}

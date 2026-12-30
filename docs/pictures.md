@@ -8,6 +8,13 @@ governs:
   - crates/server/tests/pictures.rs
   - crates/cli/src/pictures.rs
   - crates/server/migrations/0008_item_pictures.sql
+  - web/src/pictures/**
+  - web/src/items/item-photo.ts
+  - web/src/items/PhotoRetry.tsx
+  - web/src/items/ItemThumbnail.tsx
+  - web/src/items/ItemGallery.tsx
+  - web/src/pages/ItemPage.tsx
+  - web/src/pages/ItemFormPage.tsx
 ---
 
 # Picture library — Design
@@ -21,7 +28,8 @@ picks a built-in drawing or adds a photo of one's own.
 
 - **On the item form**: **Picture** offers a search over the library, browsing by category, and
   **Add photo**. Each choice is a name with its drawing. Those that match the item's name are shown
-  first; none is chosen for you.
+  first; none is chosen for you. An item that already has a photo is offered no **Add photo**
+  there, since a further photo would not be the one shown: photos are managed on its page.
 - **A new item's photo** is chosen on the form and uploaded once the item is saved. If the upload
   fails, the item is kept, and its page says so and offers to add the photo again.
 - **What is shown**, in the list, the gallery and on the item's page: the item's photo if it has

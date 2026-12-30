@@ -22,7 +22,9 @@ export function ItemRows({ items, shownLocation }: ItemRowsProps) {
           <ListItem
             key={item.id}
             href={`/items/${item.id}`}
-            startContent={<ItemThumbnail attachmentId={item.primary_image_id} />}
+            startContent={
+              <ItemThumbnail attachmentId={item.primary_image_id} picture={item.picture} />
+            }
             label={
               <HStack gap={2} vAlign="center" wrap="wrap">
                 <Text weight="semibold" style={{ overflowWrap: 'anywhere' }}>

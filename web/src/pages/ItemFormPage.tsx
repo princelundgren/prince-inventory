@@ -15,9 +15,11 @@ import { itemFieldsQuery } from '../fields/fields-query';
 import { inLocation, listAddress, readWholeNumber } from '../items/item-filter';
 import { EMPTY_ITEM, hasChanges, itemChanges, itemForm, type ItemForm } from '../items/item-form';
 import { itemQuery, itemTagsQuery } from '../items/item-query';
+import { addPhoto } from '../items/item-photo';
 import { keepTagsWhileErasing } from '../items/ItemTags';
 import { locationPath, locationsQuery } from '../locations/locations-query';
 import { LocationSelector } from '../locations/LocationSelector';
+import { PictureField } from '../pictures/PictureField';
 import { resolveTags } from '../tags/save-tags';
 import { tagOption, tagSource, type TagOption } from '../tags/tag-options';
 import { tagsQuery } from '../tags/tags-query';
@@ -118,6 +120,7 @@ function ItemFields({ item, opened: firstOpened, fields, tree, tags }: ItemField
   const [opened] = useState(firstOpened);
   const [form, setForm] = useState(opened);
   const [knownTags, setKnownTags] = useState(tags);
+  const [photo, setPhoto] = useState<File | null>(null);
   const { hasRefusedDate, onRefusedDate } = useRefusedDates();
   const { hasPendingText, onPendingText } = usePendingTexts();
   const [isChecked, setIsChecked] = useState(false);
@@ -156,7 +159,12 @@ function ItemFields({ item, opened: firstOpened, fields, tree, tags }: ItemField
   return (
     <FormPage
       title={item === undefined ? 'New item' : `Edit ${item.name}`}
-      hasChanges={hasChanges(itemChanges(opened, form, fields)) || hasRefusedDate || hasPendingText}
+      hasChanges={
+        hasChanges(itemChanges(opened, form, fields)) ||
+        photo !== null ||
+        hasRefusedDate ||
+        hasPendingText
+      }
       check={() => {
         setIsChecked(true);
         return quantityProblem === undefined && fieldProblems.size === 0 && !hasRefusedDate;
@@ -177,13 +185,14 @@ function ItemFields({ item, opened: firstOpened, fields, tree, tags }: ItemField
         } else if (item === undefined) {
           queryClient.setQueryData(itemTagsQuery(saved.id).queryKey, []);
         }
-        return `/items/${saved.id}`;
+        return photo === null ? `/items/${saved.id}` : addPhoto(saved, photo);
       }}
       cancelHref={item === undefined ? listOf(opened.location) : `/items/${item.id}`}
       labels={{
         name: 'Name',
         description: 'Description',
         quantity: 'Quantity',
+        picture: 'Picture',
         tags: 'Tags',
         ...Object.fromEntries(fields.map((field) => [`extra.${field.key}`, fieldLabel(field)])),
       }}
@@ -198,6 +207,14 @@ function ItemFields({ item, opened: firstOpened, fields, tree, tags }: ItemField
             value={form.name}
             onChange={(name) => change({ name })}
             status={errorStatus(problemOf('name'))}
+          />
+          <PictureField
+            itemName={form.name}
+            picture={form.picture}
+            onPictureChange={(picture) => change({ picture })}
+            photo={photo}
+            onPhotoChange={setPhoto}
+            storedPhotoId={item?.primary_image_id ?? null}
           />
           <TextArea
             label="Description"

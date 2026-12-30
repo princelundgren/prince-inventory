@@ -14,6 +14,8 @@ import { useImageFallback } from '../files/use-image-fallback';
 import { PhotoIcon } from '../icons';
 import { LocationLabel } from '../locations/LocationLabel';
 import type { LocationOption } from '../locations/locations-query';
+import { DRAWING_TILE } from '../pictures/drawing-tile';
+import { useDrawing } from '../pictures/use-drawing';
 import { QuantityControl } from './QuantityControl';
 
 /** A location option, or fallback text while the location tree is loading or missing. */
@@ -46,7 +48,7 @@ function ItemCard({ item, shownLocation }: ItemCardProps) {
   return (
     <ClickableCard role="listitem" label={item.name} href={`/items/${item.id}`} padding={0}>
       <VStack height="100%">
-        <GalleryMedia attachmentId={item.primary_image_id} />
+        <GalleryMedia attachmentId={item.primary_image_id} picture={item.picture} />
         <VStack padding={3} gap={2} vAlign="between" style={{ flex: 1 }}>
           <VStack gap={1}>
             <HStack gap={2} vAlign="center" wrap="wrap">
@@ -78,21 +80,47 @@ function ItemCard({ item, shownLocation }: ItemCardProps) {
   );
 }
 
-function GalleryMedia({ attachmentId }: { attachmentId: number | null }) {
-  const src = attachmentId === null ? '' : thumbnailAddress(attachmentId, 'md');
+function GalleryMedia({
+  attachmentId,
+  picture,
+}: {
+  attachmentId: number | null;
+  picture: string | null;
+}) {
+  const drawing = useDrawing(attachmentId === null ? picture : null);
+  const src =
+    attachmentId === null ? (drawing.url ?? '') : thumbnailAddress(attachmentId, 'md');
   const { showImage, onError } = useImageFallback(src);
 
   return (
     <AspectRatio
       ratio={4 / 3}
-      fit={showImage ? 'cover' : undefined}
+      fit={showImage ? (attachmentId === null ? 'contain' : 'cover') : undefined}
       style={{
         backgroundColor: 'var(--color-background-muted)',
         borderBottom: 'var(--border-width) solid var(--color-border)',
       }}
     >
       {showImage ? (
-        <FadeInImage src={src} alt="" loading="lazy" decoding="async" onError={onError} />
+        <FadeInImage
+          src={src}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          onError={onError}
+          // A drawing keeps a square tile of its own, with room around it.
+          style={
+            attachmentId === null
+              ? {
+                  ...DRAWING_TILE,
+                  width: 'auto',
+                  height: 'calc(100% - 2 * var(--spacing-3))',
+                  aspectRatio: 1,
+                  margin: 'var(--spacing-3) auto',
+                }
+              : undefined
+          }
+        />
       ) : (
         <Center width="100%" height="100%">
           <Icon icon={PhotoIcon} size="lg" color="tertiary" />

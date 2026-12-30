@@ -15,6 +15,8 @@ export interface ItemForm {
   quantity: string;
   /** The id of the location, or empty for none. */
   location: string;
+  /** The id of a name in the picture library, or empty for none. */
+  picture: string;
   tags: TagOption[];
   fields: FieldTexts;
 }
@@ -33,6 +35,7 @@ export const EMPTY_ITEM: ItemForm = {
   description: '',
   quantity: '',
   location: '',
+  picture: '',
   tags: [],
   fields: {},
 };
@@ -47,6 +50,7 @@ export function itemForm(
     description: item.description,
     quantity: String(item.quantity),
     location: String(item.location_id ?? ''),
+    picture: item.picture ?? '',
     tags: tags.map(tagOption),
     fields: fieldTexts(item.extra, definitions),
   };
@@ -67,6 +71,9 @@ export function itemChanges(
   }
   if (after.location !== before.location) {
     patch.location_id = after.location === '' ? null : Number(after.location);
+  }
+  if (after.picture !== before.picture) {
+    patch.picture = after.picture === '' ? null : after.picture;
   }
   let quantityProblem: string | undefined;
   if (after.quantity !== before.quantity || after.quantity === '') {

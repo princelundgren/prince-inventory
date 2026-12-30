@@ -27,10 +27,11 @@ use service::Service;
 pub const DEFAULT_MAX_UPLOAD_BYTES: u64 = 100 * 1024 * 1024;
 /// The default of `max_import_bytes`, 10 GiB.
 pub const DEFAULT_MAX_IMPORT_BYTES: u64 = 10 * 1024 * 1024 * 1024;
-/// Astryx adds `<style>` elements at runtime and takes no nonce.
+/// Astryx adds `<style>` elements at runtime and takes no nonce, and the item form previews a
+/// chosen photo from a `blob:` address.
 const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; \
                                        object-src 'none'; base-uri 'none'; frame-ancestors 'none'; \
-                                       form-action 'self'";
+                                       form-action 'self'; img-src 'self' blob:";
 
 /// How [`build_router`] serves a [`Service`].
 pub struct ServerOptions {

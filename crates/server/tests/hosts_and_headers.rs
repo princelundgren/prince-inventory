@@ -16,7 +16,7 @@ use tokio::net::TcpStream;
 const PUBLIC_URL: &str = "https://inventory.example.com";
 const POLICY: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; \
                       base-uri 'none'; frame-ancestors 'none'; \
-                      form-action 'self'";
+                      form-action 'self'; img-src 'self' blob:";
 
 /// A server known by [`PUBLIC_URL`], and its address.
 async fn serve() -> (String, Service, TempDir) {
