@@ -83,7 +83,6 @@ struct RawBaseItem {
     created_at: String,
     updated_at: Option<String>,
     tag_ids: Vec<i64>,
-    img: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -107,7 +106,6 @@ struct RawCatalogItem {
     ins: Option<bool>,
     url: Option<String>,
     tags: Vec<i64>,
-    img: Option<String>,
     #[serde(default)]
     arch: bool,
 }
@@ -279,7 +277,7 @@ fn expand_seed(raw: RawSeedData) -> Result<InventoryDocument, Box<dyn Error>> {
         Ok(())
     };
 
-    // Preserve well-known attachment IDs 1, 2, 3 matching web/src/demo/seed.ts.
+    // Preserve well-known attachment IDs 1 and 2 matching web/src/demo/seed.ts.
     for item_att in &raw.item_attachments {
         push_attachment(
             AttachmentTarget::Item(ItemId(item_att.item)),
@@ -299,9 +297,6 @@ fn expand_seed(raw: RawSeedData) -> Result<InventoryDocument, Box<dyn Error>> {
     for base in raw.base_items {
         let updated_at = base.updated_at.unwrap_or_else(|| base.created_at.clone());
         let item_id = ItemId(base.id);
-        if let Some(img) = &base.img {
-            push_attachment(AttachmentTarget::Item(item_id), img, &base.created_at)?;
-        }
         items.push(ArchivedItem {
             item: Item {
                 id: item_id,
@@ -323,9 +318,6 @@ fn expand_seed(raw: RawSeedData) -> Result<InventoryDocument, Box<dyn Error>> {
 
     for (index, entry) in raw.catalog.into_iter().enumerate() {
         let item_id = ItemId(base_count + index as i64 + 1);
-        if let Some(img) = &entry.img {
-            push_attachment(AttachmentTarget::Item(item_id), img, &entry.at)?;
-        }
         items.push(expand_catalog_item(item_id, entry)?);
     }
 

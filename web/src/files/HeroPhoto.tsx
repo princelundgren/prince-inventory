@@ -35,7 +35,7 @@ export function HeroPhoto({ primaryImageId, name, files }: HeroPhotoProps) {
   return (
     <>
       <ClickableCard
-        label={`View full-size photo of ${name}`}
+        label={`View full-size picture of ${name}`}
         aria-haspopup="dialog"
         padding={0}
         width="100%"

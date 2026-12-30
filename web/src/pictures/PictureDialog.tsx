@@ -107,7 +107,7 @@ function Library({
         <LayoutHeader>
           <VStack gap={3}>
             <DialogHeader
-              title="Choose a drawing"
+              title="Choose a built-in picture"
               onOpenChange={(open) => {
                 if (!open) {
                   onClose();
@@ -115,9 +115,9 @@ function Library({
               }}
             />
             <TextInput
-              label="Search drawings"
+              label="Search pictures"
               isLabelHidden
-              placeholder="Search drawings"
+              placeholder="Search pictures"
               type="search"
               startIcon="search"
               width="100%"
@@ -156,12 +156,12 @@ function Library({
           {library.data === undefined ? (
             library.isError ? (
               <EmptyState
-                title="Could not get the drawings"
+                title="Could not get the pictures"
                 description={library.error.message}
                 actions={<Button label="Try again" onClick={() => void library.refetch()} />}
               />
             ) : (
-              <Spinner label="Getting the drawings" />
+              <Spinner label="Getting the pictures" />
             )
           ) : (
             <VStack gap={3}>
@@ -172,8 +172,8 @@ function Library({
               </VStack>
               {total === 0 && (
                 <EmptyState
-                  title="No drawing matches"
-                  description="Try another word or category, or add a photo instead."
+                  title="No picture matches"
+                  description="Try another word or category, or upload your own instead."
                 />
               )}
               {suggested.length > 0 && (
@@ -185,7 +185,7 @@ function Library({
               {rest.length > 0 && (
                 <VStack gap={2}>
                   {suggested.length > 0 && <Heading level={3}>Others</Heading>}
-                  {choices(rest.slice(0, limit), 'Drawings', addedAt.current)}
+                  {choices(rest.slice(0, limit), 'Pictures', addedAt.current)}
                 </VStack>
               )}
               {rest.length > limit && (

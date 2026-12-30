@@ -8,18 +8,13 @@ import type {
   Tag,
 } from '../api/generated/model';
 import audioGearUrl from './assets/audio-gear.png?no-inline';
-import cablesChargerUrl from './assets/cables-charger.png?no-inline';
 import campingTentUrl from './assets/camping-tent.png?no-inline';
-import drillPhotoUrl from './assets/cordless-drill.png?no-inline';
 import drillManualUrl from './assets/drill-manual.pdf?no-inline';
 import electronicsSbcUrl from './assets/electronics-sbc.png?no-inline';
 import gardenBikeUrl from './assets/garden-bike.png?no-inline';
 import handToolsUrl from './assets/hand-tools.png?no-inline';
 import kitchenCoffeeUrl from './assets/kitchen-coffee.png?no-inline';
 import kitchenCookwareUrl from './assets/kitchen-cookware.png?no-inline';
-import lightingLampUrl from './assets/lighting-lamp.png?no-inline';
-import powerSawUrl from './assets/power-saw.png?no-inline';
-import safetyHomeUrl from './assets/safety-home.png?no-inline';
 import storageTotesUrl from './assets/storage-totes.png?no-inline';
 import workbenchPhotoUrl from './assets/workbench-shelf.png?no-inline';
 import rawSeed from './seed-data.json';
@@ -63,7 +58,6 @@ interface RawBaseItem {
   created_at: string;
   updated_at?: string;
   tag_ids: number[];
-  img?: string;
 }
 
 interface RawCatalogItem {
@@ -83,7 +77,6 @@ interface RawCatalogItem {
   ins?: boolean;
   url?: string;
   tags: number[];
-  img?: string;
   arch?: boolean;
   picture?: string;
 }
@@ -123,18 +116,13 @@ interface RawSeedData {
 
 const ASSET_URLS: Record<string, string> = {
   'audio-gear.png': audioGearUrl,
-  'cables-charger.png': cablesChargerUrl,
   'camping-tent.png': campingTentUrl,
-  'cordless-drill.png': drillPhotoUrl,
   'drill-manual.pdf': drillManualUrl,
   'electronics-sbc.png': electronicsSbcUrl,
   'garden-bike.png': gardenBikeUrl,
   'hand-tools.png': handToolsUrl,
   'kitchen-coffee.png': kitchenCoffeeUrl,
   'kitchen-cookware.png': kitchenCookwareUrl,
-  'lighting-lamp.png': lightingLampUrl,
-  'power-saw.png': powerSawUrl,
-  'safety-home.png': safetyHomeUrl,
   'storage-totes.png': storageTotesUrl,
   'workbench-shelf.png': workbenchPhotoUrl,
 };
@@ -196,7 +184,7 @@ export function createDemoSeed(): DemoSeed {
     attachmentUrls[id] = url;
   };
 
-  // Preserve well-known attachment IDs 1, 2, 3 on item 20 and location 2.
+  // Preserve well-known attachment IDs 1 and 2 on item 20 and location 2.
   for (const itemAtt of data.item_attachments) {
     pushAttachment('item', itemAtt.item, itemAtt.asset, itemAtt.at);
   }
@@ -220,9 +208,6 @@ export function createDemoSeed(): DemoSeed {
       updated_at: base.updated_at ?? base.created_at,
     });
     itemTags[base.id] = [...base.tag_ids];
-    if (base.img) {
-      pushAttachment('item', base.id, base.img, base.created_at);
-    }
   }
 
   data.catalog.forEach((entry, index) => {
@@ -270,9 +255,6 @@ export function createDemoSeed(): DemoSeed {
       updated_at: entry.upd ?? entry.at,
     });
     itemTags[id] = [...entry.tags];
-    if (entry.img) {
-      pushAttachment('item', id, entry.img, entry.at);
-    }
   });
 
   const comments: Comment[] = data.comments.map((comment, index) => ({

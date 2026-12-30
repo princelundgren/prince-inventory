@@ -38,8 +38,8 @@ async fn sample_archive_is_reproducible_and_restores_into_fresh_service() {
     assert_eq!(stats.locations, 32);
     assert_eq!(stats.tags, 21);
     assert_eq!(stats.fields, 11);
-    assert_eq!(stats.attachments, 18);
-    assert_eq!(stats.unique_files, 15);
+    assert_eq!(stats.attachments, 12);
+    assert_eq!(stats.unique_files, 10);
     assert_eq!(stats.comments, 54);
     assert_eq!(stats.edited_comments, 19);
 
@@ -96,7 +96,7 @@ async fn sample_archive_is_reproducible_and_restores_into_fresh_service() {
             assert!(is_known, "{}: no picture {}", item.name, id.as_str());
         }
     }
-    assert_eq!(with_picture, 299);
+    assert_eq!(with_picture, 300);
 
     // Pin catalog expansion on item 21 so dataset.rs stays in lockstep with web/src/demo/seed.ts.
     let driver = page2
@@ -223,19 +223,13 @@ async fn sample_archive_is_reproducible_and_restores_into_fresh_service() {
         .list_attachments(AttachmentTarget::Item(ItemId(20)), PageRequest::default())
         .await
         .unwrap();
-    assert_eq!(drill_attachments.total, 2);
-    let stored_drill_png = service
+    assert_eq!(drill_attachments.total, 1);
+    let stored_manual = service
         .read_attachment(drill_attachments.items[0].id)
         .await
         .unwrap();
-    let disk_drill_png = fs::read(demo_dir.join("assets/cordless-drill.png")).unwrap();
-    assert_eq!(stored_drill_png, disk_drill_png);
-
-    let newest_attachments = service
-        .list_attachments(AttachmentTarget::Item(ItemId(300)), PageRequest::default())
-        .await
-        .unwrap();
-    assert_eq!(newest_attachments.total, 1);
+    let disk_manual = fs::read(demo_dir.join("assets/drill-manual.pdf")).unwrap();
+    assert_eq!(stored_manual, disk_manual);
 
     // Verify comments (including edited timestamps) and FTS5 search across comments and fields.
     let grinder_comments = service

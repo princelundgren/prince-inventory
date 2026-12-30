@@ -6,58 +6,85 @@ import { HStack } from '@astryxdesign/core/HStack';
 import { Icon } from '@astryxdesign/core/Icon';
 import { Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
+import { useQuery } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState } from 'react';
-import { IMAGE_TYPES } from '../files/file-kind';
-import { thumbnailAddress } from '../files/files-query';
+import type { Item } from '../api/generated/model';
+import { fileKind, IMAGE_TYPES } from '../files/file-kind';
+import { filesQuery, thumbnailAddress } from '../files/files-query';
 import { useImageFallback } from '../files/use-image-fallback';
 import { PhotoIcon } from '../icons';
 import { DRAWING_TILE } from './drawing-tile';
+import { picturePreview } from './picture-choice';
 import { PictureDialog } from './PictureDialog';
 import { useDrawing } from './use-drawing';
 
 interface PictureFieldProps {
+  /** The item being changed, or nothing for a new one. */
+  item?: Item;
   itemName: string;
-  /** The id of the chosen name, or empty for none. */
+  /** The id of the chosen built-in picture, or empty for none. */
   picture: string;
   onPictureChange: (picture: string) => void;
-  /** The photo to upload once the item is saved. */
-  photo: File | null;
-  onPhotoChange: (photo: File | null) => void;
-  /** The photo the item already has, which is shown instead of any drawing. */
-  storedPhotoId: number | null;
+  /** The file to upload once the item is saved. */
+  upload: File | null;
+  onUploadChange: (upload: File | null) => void;
 }
 
-/** The picture of the item being made or changed: a drawing from the library, or a new photo. */
+/**
+ * The picture of the item being made or changed: an upload or a built-in one. Choosing a built-in
+ * picture drops the upload; the form is to leave `picture` unsent while there is an upload.
+ */
 export function PictureField(props: PictureFieldProps) {
-  const { itemName, picture, onPictureChange, photo, onPhotoChange, storedPhotoId } = props;
+  const { item, itemName, picture, onPictureChange, upload, onUploadChange } = props;
   const [isOpen, setIsOpen] = useState(false);
   const chooseButton = useRef<HTMLButtonElement>(null);
   const id = useId();
-  const drawing = useDrawing(picture === '' ? null : picture);
-  const [photoUrl, setPhotoUrl] = useState<string>();
+  const openedPicture = item?.picture ?? '';
+  const files = useQuery({
+    ...filesQuery('item', item?.id ?? 0),
+    enabled: item !== undefined && openedPicture !== '' && picture === '',
+  });
+  const oldestImage = files.data?.find(({ mime_type }) => fileKind(mime_type) === 'image');
+  const preview = picturePreview({
+    upload,
+    picture,
+    openedPicture,
+    shownUploadId: item?.primary_image_id ?? null,
+    oldestUploadId: files.data === undefined ? undefined : (oldestImage?.id ?? null),
+  });
+  const builtIn = useDrawing(
+    preview.kind === 'built-in' ? preview.id : null,
+    preview.kind === 'suggested' ? itemName : undefined,
+  );
+  const [uploadUrl, setUploadUrl] = useState<string>();
 
   useEffect(() => {
-    if (photo === null) {
+    if (upload === null) {
       return;
     }
-    const url = URL.createObjectURL(photo);
-    setPhotoUrl(url);
+    const url = URL.createObjectURL(upload);
+    setUploadUrl(url);
     return () => {
       URL.revokeObjectURL(url);
-      setPhotoUrl(undefined);
+      setUploadUrl(undefined);
     };
-  }, [photo]);
+  }, [upload]);
 
-  const hasStoredPhoto = storedPhotoId !== null;
-  const preview =
-    photoUrl ?? (hasStoredPhoto ? thumbnailAddress(storedPhotoId, 'sm') : drawing.url);
-  const { showImage, onError } = useImageFallback(preview ?? '');
-  const shown =
-    photo !== null
-      ? 'The new photo'
-      : hasStoredPhoto
-        ? 'The item’s photo'
-        : (drawing.name ?? (drawing.isPending ? '' : picture || 'None'));
+  const isBuiltIn = preview.kind === 'built-in' || preview.kind === 'suggested';
+  const source =
+    preview.kind === 'new-upload'
+      ? uploadUrl
+      : preview.kind === 'uploaded'
+        ? thumbnailAddress(preview.attachmentId, 'sm')
+        : builtIn.url;
+  const { showImage, onError } = useImageFallback(source ?? '');
+  const caption = {
+    'new-upload': 'Your upload',
+    uploaded: 'Uploaded picture',
+    'built-in': builtIn.name ?? (builtIn.isPending ? '' : picture),
+    suggested: builtIn.name === undefined ? 'No picture' : `Suggested: ${builtIn.name}`,
+    pending: files.isError ? 'Could not load the item’s files' : '',
+  }[preview.kind];
 
   return (
     <Field label="Picture" inputID={`${id}-group`} labelID={`${id}-label`} isGroupLabel>
@@ -78,30 +105,30 @@ export function PictureField(props: PictureFieldProps) {
               <Icon icon={PhotoIcon} size="md" color="tertiary" />
             ) : (
               <img
-                src={preview}
+                src={source}
                 alt=""
                 onError={onError}
                 style={{
                   width: '100%',
                   height: '100%',
                   objectFit: 'cover',
-                  ...(photoUrl === undefined && !hasStoredPhoto && DRAWING_TILE),
+                  ...(isBuiltIn && DRAWING_TILE),
                 }}
               />
             )}
           </Center>
           <VStack gap={2}>
-            <Text style={{ overflowWrap: 'anywhere' }}>{shown}</Text>
+            <Text style={{ overflowWrap: 'anywhere' }}>{caption}</Text>
             <HStack gap={2} wrap="wrap">
               <Button
                 ref={chooseButton}
-                label={picture === '' ? 'Choose drawing' : 'Change drawing'}
+                label="Choose built-in picture"
                 aria-haspopup="dialog"
                 onClick={() => setIsOpen(true)}
               />
-              {picture !== '' && (
+              {preview.kind === 'built-in' && (
                 <Button
-                  label="Remove drawing"
+                  label="Remove built-in picture"
                   variant="ghost"
                   onClick={() => {
                     chooseButton.current?.focus();
@@ -112,19 +139,19 @@ export function PictureField(props: PictureFieldProps) {
             </HStack>
           </VStack>
         </HStack>
-        {hasStoredPhoto ? (
+        <FileInput
+          mode="dropzone"
+          label="Upload your own"
+          placeholder="Drop an image here, or click to choose"
+          accept={IMAGE_TYPES.join(',')}
+          width="100%"
+          value={upload}
+          onChange={(files) => onUploadChange([files ?? []].flat()[0] ?? null)}
+        />
+        {preview.kind === 'uploaded' && (
           <Text type="supporting" color="secondary">
-            A drawing shows only without a photo. Photos are added and removed on the item’s page.
+            Uploaded pictures are removed under Files on the item’s page.
           </Text>
-        ) : (
-          <FileInput
-            label="Add photo"
-            placeholder="Take or choose a photo"
-            accept={IMAGE_TYPES.join(',')}
-            width="100%"
-            value={photo}
-            onChange={(files) => onPhotoChange([files ?? []].flat()[0] ?? null)}
-          />
         )}
       </VStack>
       <PictureDialog
@@ -132,7 +159,10 @@ export function PictureField(props: PictureFieldProps) {
         onClose={() => setIsOpen(false)}
         itemName={itemName}
         chosen={picture}
-        onChoose={onPictureChange}
+        onChoose={(chosen) => {
+          onUploadChange(null);
+          onPictureChange(chosen);
+        }}
       />
     </Field>
   );

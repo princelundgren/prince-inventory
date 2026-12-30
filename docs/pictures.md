@@ -10,8 +10,8 @@ governs:
   - crates/server/migrations/0008_item_pictures.sql
   - crates/server/migrations/0009_item_picture_attachments.sql
   - web/src/pictures/**
-  - web/src/items/item-photo.ts
-  - web/src/items/PhotoRetry.tsx
+  - web/src/items/item-picture.ts
+  - web/src/items/PictureRetry.tsx
   - web/src/items/ItemThumbnail.tsx
   - web/src/items/ItemGallery.tsx
   - web/src/pages/ItemPage.tsx
@@ -23,16 +23,18 @@ governs:
 ## Goal
 
 An item without a photo can still be recognised at a glance. When adding or editing an item, one
-picks a built-in drawing or adds a photo of one's own.
+uploads a picture of one's own or chooses a built-in one.
 
 ## Behaviour
 
-- **On the item form**: **Picture** offers a search over the library, browsing by category, and
-  **Add photo**. Each choice is a name with its drawing. Those that match the item's name are shown
-  first; none is chosen for you. An item whose photo is shown is offered no **Add photo**
-  there, since a further photo would not be the one shown: photos are managed on its page.
-- **A new item's photo** is chosen on the form and uploaded once the item is saved. If the upload
-  fails, the item is kept, and its page says so and offers to add the photo again.
+- **One word**: the app calls both kinds a picture. "Drawing" is the library's own term, in this
+  document and in the code.
+- **On the item form**: **Picture** previews what will be shown, takes an upload by click or drag
+  and drop, and offers the built-in pictures in a search with categories. Those that match the
+  item's name are shown first; none is chosen for you. The last choice wins. An earlier upload stays
+  among the item's files, which is where uploads are removed.
+- **An upload** is sent once the item is saved, and then set as its picture. If either step fails,
+  the item is kept, and its page says so and takes the image again.
 - **What is shown**, in the list, the gallery and on the item's page: the drawing chosen for the
   item if it has one, else the photo chosen for it, else its oldest photo, else one suggested by
   its name, else what is there today: a placeholder in the list and gallery, and no picture on the
