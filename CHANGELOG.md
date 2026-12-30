@@ -2,7 +2,7 @@
 
 What changes for those who use PrinceInventory. Versions before 0.3.0 are on the [releases page](https://github.com/princelundgren/prince-inventory/releases).
 
-## Unreleased
+## v0.5.0
 
 The database and the backup format change (archive version 4): an older server does not start with the migrated database or read v4 backups, so export before you upgrade. Existing v1, v2 and v3 backups continue to restore.
 
@@ -20,6 +20,7 @@ The database and the backup format change (archive version 4): an older server d
 - Items can have a **picture** from a built-in library, set as `picture` through the API or removed with `null`. It is shown while the item has no photo. It is part of archive exports and restores, and the CSV export has a `picture` column. `GET /api/v1/pictures` lists the library's names, `pinv pictures [words]` finds them, and `pinv item add` and `edit` take `--picture <id>` (`edit` also `--no-picture`).
 - In the web app, an item form has **Picture**: upload your own, several at once, by click or drag and drop, or choose a built-in one by search or category, with names like the item's first. Drag the pictures or use **Make first** to order them; the first is the one shown. Uploads are sent when the item is saved. Uploaded pictures are removed under the item's files.
 - An item's images are its pictures, in an order set with `picture_attachment_ids` through the API: the images named come first, and `[]` clears the order. Reads list them as `image_ids`, and the first is shown. New uploads go last. The order is part of archive exports and restores.
+- On the page of an item with several pictures, thumbnails under the photo pick the one shown, and the full-size view steps through them.
 - An item with no chosen or uploaded picture shows a built-in one suggested by its name, if the library has a matching one. The suggestion is not saved.
 - **Timestamped comments** can be added, edited and deleted on items and locations in the web app (with auto-linked URLs), through the API (`/api/v1/items/{id}/comments`, `/api/v1/locations/{id}/comments`, `/api/v1/comments/{id}`), via `pinv comment`, and via MCP (`list_comments`, `add_comment`, `edit_comment`). Item comments are found by the search, and all comments are part of archive exports and restores.
 - **Search results** list items with a match in their name first, then those with a match in a tag or custom field, then the rest.
