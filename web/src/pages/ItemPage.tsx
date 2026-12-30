@@ -15,10 +15,10 @@ import { filesQuery } from '../files/files-query';
 import { HeroPhoto } from '../files/HeroPhoto';
 import { ItemActions } from '../items/ItemActions';
 import { readWholeNumber } from '../items/item-filter';
-import { photoFailure } from '../items/item-photo';
+import { pictureFailure, shownPicture } from '../items/item-picture';
 import { itemQuery, itemTagsQuery } from '../items/item-query';
 import { ItemTags } from '../items/ItemTags';
-import { PhotoRetry } from '../items/PhotoRetry';
+import { PictureRetry } from '../items/PictureRetry';
 import { QuantityControl } from '../items/QuantityControl';
 import { LocationTrail } from '../locations/LocationTrail';
 import { ItemDrawing } from '../pictures/ItemDrawing';
@@ -83,11 +83,11 @@ function ItemDetails({ item, tags, fields, files, comments }: ItemDetailsProps) 
     item.primary_image_id === null ? item.picture : null,
     item.primary_image_id === null ? item.name : undefined,
   );
-  const failedPhoto = photoFailure(useLocation().state);
+  const failure = pictureFailure(useLocation().state);
   // The history state outlives the failure.
-  const [hasHadPhoto, setHasHadPhoto] = useState(false);
-  if (!hasHadPhoto && item.primary_image_id !== null) {
-    setHasHadPhoto(true);
+  const [hasNewPicture, setHasNewPicture] = useState(false);
+  if (!hasNewPicture && failure !== undefined && shownPicture(item) !== failure.shown) {
+    setHasNewPicture(true);
   }
   return (
     <RecordPage
@@ -96,8 +96,8 @@ function ItemDetails({ item, tags, fields, files, comments }: ItemDetailsProps) 
       badge={item.archived && <Token label="Archived" />}
       place={item.location_id !== null && <LocationTrail id={item.location_id} />}
     >
-      {failedPhoto !== undefined && !hasHadPhoto && (
-        <PhotoRetry itemId={item.id} reason={failedPhoto} />
+      {failure !== undefined && !hasNewPicture && (
+        <PictureRetry itemId={item.id} reason={failure.reason} />
       )}
       <ItemActions item={item} />
       <RecordOverview

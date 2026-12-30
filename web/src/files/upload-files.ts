@@ -1,18 +1,23 @@
 import { uploadItemAttachment, uploadLocationAttachment } from '../api/generated/client';
-import type { EntityType } from '../api/generated/model';
+import type { Attachment, EntityType } from '../api/generated/model';
 import { ApiError } from '../api/request';
 
-/** Attaches the files one after the other. Stops at the first that fails, and says which it was. */
+/**
+ * Attaches the files one after the other, and gives the attachments in the same order. Stops at the
+ * first that fails, and says which it was.
+ */
 export async function uploadFiles(entityType: EntityType, id: number, files: File[]) {
   const send = entityType === 'item' ? uploadItemAttachment : uploadLocationAttachment;
+  const attachments: Attachment[] = [];
   for (const [index, file] of files.entries()) {
     const type = file.type === '' ? 'application/octet-stream' : file.type;
     try {
-      await send(id, file, { filename: file.name }, { headers: { 'Content-Type': type } });
+      attachments.push(await send(id, file, { filename: file.name }, { headers: { 'Content-Type': type } }));
     } catch (error) {
       throw failureOf(file, files.length - index - 1, error);
     }
   }
+  return attachments;
 }
 
 function failureOf(file: File, notSent: number, error: unknown): Error {

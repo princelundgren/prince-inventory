@@ -15,7 +15,7 @@ import { itemFieldsQuery } from '../fields/fields-query';
 import { inLocation, listAddress, readWholeNumber } from '../items/item-filter';
 import { EMPTY_ITEM, hasChanges, itemChanges, itemForm, type ItemForm } from '../items/item-form';
 import { itemQuery, itemTagsQuery } from '../items/item-query';
-import { addPhoto } from '../items/item-photo';
+import { addPicture } from '../items/item-picture';
 import { keepTagsWhileErasing } from '../items/ItemTags';
 import { locationPath, locationsQuery } from '../locations/locations-query';
 import { LocationSelector } from '../locations/LocationSelector';
@@ -185,7 +185,7 @@ function ItemFields({ item, opened: firstOpened, fields, tree, tags }: ItemField
         } else if (item === undefined) {
           queryClient.setQueryData(itemTagsQuery(saved.id).queryKey, []);
         }
-        return photo === null ? `/items/${saved.id}` : addPhoto(saved, photo);
+        return photo === null ? `/items/${saved.id}` : addPicture(saved, photo);
       }}
       cancelHref={item === undefined ? listOf(opened.location) : `/items/${item.id}`}
       labels={{
