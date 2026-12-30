@@ -1,16 +1,13 @@
-import { Button } from '@astryxdesign/core/Button';
-import { useMediaQuery } from '@astryxdesign/core/hooks';
-import { MoreMenu } from '@astryxdesign/core/MoreMenu';
+import { Icon } from '@astryxdesign/core/Icon';
+import { IconButton } from '@astryxdesign/core/IconButton';
 import { useToast } from '@astryxdesign/core/Toast';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
 import { logOut } from './api/generated/client';
 import { hasCode } from './api/request';
 import { renewSession } from './api/session';
+import { GearIcon, SignOutIcon } from './icons';
 
-const SETTINGS = '/settings/fields';
-
-function useSignOut() {
+function SignOutButton() {
   const queryClient = useQueryClient();
   const showToast = useToast();
   const signOut = useMutation({
@@ -22,60 +19,31 @@ function useSignOut() {
       }
     },
   });
-  return { label: 'Sign out', isPending: signOut.isPending, run: () => signOut.mutate() };
+  return (
+    <IconButton
+      label="Sign out"
+      tooltip="Sign out"
+      icon={<Icon icon={SignOutIcon} />}
+      variant="ghost"
+      isLoading={signOut.isPending}
+      onClick={() => signOut.mutate()}
+    />
+  );
 }
 
-function useResetDemo() {
-  const queryClient = useQueryClient();
-  const showToast = useToast();
-  const [isPending, setIsPending] = useState(false);
-
-  async function reset() {
-    setIsPending(true);
-    try {
-      const { resetDemoStore } = await import('./demo/store');
-      resetDemoStore();
-      queryClient.removeQueries({ type: 'inactive' });
-      await queryClient.resetQueries();
-      showToast({ body: 'Demo data reset' });
-    } finally {
-      setIsPending(false);
-    }
-  }
-
-  return { label: 'Reset demo', isPending, run: () => void reset() };
-}
-
-/** The demo has no session to sign out of. */
-const useSessionAction = import.meta.env.VITE_DEMO === '1' ? useResetDemo : useSignOut;
-
-/**
- * The end of the top bar: Settings, and signing out. They are buttons, or one menu on a phone,
- * where buttons would cut off the app's name.
- */
+/** The end of the top bar: Settings, and signing out. */
 export function TopBarActions() {
-  const action = useSessionAction();
-  const isPhone = useMediaQuery('(max-width: 480px)');
-
-  if (isPhone) {
-    return (
-      <MoreMenu
-        items={[
-          { label: 'Settings', href: SETTINGS },
-          { label: action.label, onClick: action.run, isDisabled: action.isPending },
-        ]}
-      />
-    );
-  }
   return (
     <>
-      <Button label="Settings" variant="ghost" href={SETTINGS} />
-      <Button
-        label={action.label}
+      <IconButton
+        label="Settings"
+        tooltip="Settings"
+        icon={<Icon icon={GearIcon} />}
         variant="ghost"
-        isLoading={action.isPending}
-        onClick={action.run}
+        href="/settings/fields"
       />
+      {/* The demo has no session to sign out of. */}
+      {import.meta.env.VITE_DEMO !== '1' && <SignOutButton />}
     </>
   );
 }

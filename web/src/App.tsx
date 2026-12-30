@@ -1,5 +1,4 @@
 import { AppShell } from '@astryxdesign/core/AppShell';
-import { Banner } from '@astryxdesign/core/Banner';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { LinkProvider } from '@astryxdesign/core/Link';
 import { Theme } from '@astryxdesign/core/theme';
@@ -9,6 +8,7 @@ import { createBrowserRouter, createHashRouter, Link, Outlet, ScrollRestoration 
 import { RouterProvider } from 'react-router/dom';
 import { createQueryClient } from './api/query-client';
 import { defaultThemeSlug, themes } from './astryx-themes';
+import { DemoBanner } from './demo/DemoBanner';
 import { SearchShortcut } from './items/SearchShortcut';
 import { Logo } from './Logo';
 import { LocationNav } from './locations/LocationNav';
@@ -27,17 +27,6 @@ import { SessionGate } from './SessionGate';
 import { TopBarActions } from './TopBarActions';
 
 const queryClient = createQueryClient();
-
-function DemoBanner() {
-  return (
-    <Banner
-      container="section"
-      status="info"
-      title="Demo mode"
-      description="Changes stay in this tab and reset on reload."
-    />
-  );
-}
 
 function Frame() {
   return (
