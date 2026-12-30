@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <g stroke="#16161d" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+    <g transform="translate(-10 0)"><path d="M59 97L60 102L62 107L66 111L71 114L76 116L81 116L87 115L92 114L97 110L102 106L106 100L109 94L99 90L97 96L94 99L91 102L88 105L84 106L81 106L78 106L75 105L72 104L71 102L69 99L69 95z" fill="#3a3f4a"/><rect x="40" y="12" width="48" height="90" rx="9" fill="#ffffff"/><circle cx="64" cy="32" r="13" fill="#c9ced6"/><circle cx="58" cy="32" r="2.5" fill="#3a3f4a"/><circle cx="70" cy="32" r="2.5" fill="#3a3f4a"/><circle cx="64" cy="60" r="13" fill="#c9ced6"/><circle cx="58" cy="60" r="2.5" fill="#3a3f4a"/><circle cx="70" cy="60" r="2.5" fill="#3a3f4a"/><rect x="54" y="79" width="20" height="16" rx="3" fill="#d94f3d"/></g>
+  </g>
+</svg>

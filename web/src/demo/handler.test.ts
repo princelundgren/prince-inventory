@@ -147,10 +147,10 @@ describe('demo handler and store', () => {
     expect(byName.items.some((item) => item.id === 20)).toBe(true);
 
     const byField = await handleDemoRequest<PageItem>('/api/v1/search?q=BrewLab', { method: 'GET' }, store);
-    expect(byField.total).toBe(22);
+    expect(byField.total).toBe(17);
 
     const byTag = await handleDemoRequest<PageItem>('/api/v1/search?q=seasonal', { method: 'GET' }, store);
-    expect(byTag.total).toBe(15);
+    expect(byTag.total).toBe(20);
 
     const byDescription = await handleDemoRequest<PageItem>(
       '/api/v1/search?q=blow-molded',
@@ -347,8 +347,8 @@ describe('demo handler and store', () => {
     await handleDemoRequest('/api/v1/locations/1?mode=unlink', { method: 'DELETE' }, store);
     const cabinet = await handleDemoRequest<Location>('/api/v1/locations/3', { method: 'GET' }, store);
     expect(cabinet.parent_id).toBeNull();
-    const pump = await handleDemoRequest<Item>('/api/v1/items/9', { method: 'GET' }, store);
-    expect(pump.location_id).toBeNull();
+    const bicycle = await handleDemoRequest<Item>('/api/v1/items/9', { method: 'GET' }, store);
+    expect(bicycle.location_id).toBeNull();
   });
 
   test('manages custom fields, presets, reordering, and guarded deletion', async () => {
@@ -488,7 +488,7 @@ describe('demo handler and store', () => {
     expect(revokeSpy).toHaveBeenCalledWith('blob:demo-upload-2');
     expect(demoAttachmentUrl(extra.id)).toBe('');
     const restored = await handleDemoRequest<Item>('/api/v1/items/20', { method: 'GET' }, singleton);
-    expect(restored.name).toBe('18V Brushless Cordless Drill');
+    expect(restored.name).toBe('Cordless drill');
   });
 
   test('serves the picture library and keeps an item picture until null clears it', async () => {
@@ -983,7 +983,7 @@ describe('demo handler and store', () => {
     expect(seed.locations).toHaveLength(32);
     expect(seed.tags).toHaveLength(21);
     expect(seed.fields).toHaveLength(11);
-    expect(seed.attachments).toHaveLength(108);
+    expect(seed.attachments).toHaveLength(18);
     expect(new Set(seed.attachments.map((attachment) => attachment.sha256)).size).toBe(15);
     expect(seed.comments).toHaveLength(54);
     expect(seed.comments.filter((comment) => comment.updated_at !== comment.created_at)).toHaveLength(
@@ -1000,7 +1000,7 @@ describe('demo handler and store', () => {
       [3, 'location', 2],
     ]);
     expect(seed.items.find((item) => item.id === 21)).toMatchObject({
-      name: '18V Brushless Impact Driver',
+      name: 'Impact driver',
       quantity: 1,
       location_id: 2,
       archived: false,
@@ -1020,7 +1020,7 @@ describe('demo handler and store', () => {
     });
     expect(seed.itemTags[21]).toEqual([7, 8, 9]);
     expect(seed.items.find((item) => item.id === 42)).toMatchObject({
-      name: 'PZ1 / PZ2 / PH2 Torsion Impact Bits',
+      name: 'Screwdriver bits',
       quantity: 25,
       extra: { condition: 'New' },
     });

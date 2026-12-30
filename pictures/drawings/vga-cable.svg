@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <g stroke="#16161d" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+    <g transform="translate(-6 0)">
+      <path d="M59 67L60 76L63 84L69 89L74 93L80 95L86 98L90 100L94 104L97 109L99 117L109 115L107 105L103 97L97 91L91 88L85 85L79 83L75 81L72 78L70 73L69 65z" fill="#3a3f4a"/>
+      <rect x="46" y="46" width="36" height="22" rx="6" fill="#3a3f4a"/>
+      <rect x="30" y="28" width="68" height="22" rx="5" fill="#2f6fb2"/>
+      <rect x="44" y="10" width="40" height="20" rx="3" fill="#c9ced6"/>
+      <circle cx="37" cy="39" r="5" fill="#c9ced6"/>
+      <circle cx="91" cy="39" r="5" fill="#c9ced6"/>
+      <circle cx="52" cy="17" r="2" fill="#16161d"/>
+      <circle cx="60" cy="17" r="2" fill="#16161d"/>
+      <circle cx="68" cy="17" r="2" fill="#16161d"/>
+      <circle cx="76" cy="17" r="2" fill="#16161d"/>
+      <circle cx="52" cy="23" r="2" fill="#16161d"/>
+      <circle cx="60" cy="23" r="2" fill="#16161d"/>
+      <circle cx="68" cy="23" r="2" fill="#16161d"/>
+      <circle cx="76" cy="23" r="2" fill="#16161d"/>
+    </g>
+  </g>
+</svg>

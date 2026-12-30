@@ -1,7 +1,8 @@
 # Drawing a picture for the library
 
 The library holds drawings of physical things people keep at home: tools, kitchenware, cables,
-garden and sports gear. No emoji, faces, people, flags, arrows, symbols or brand logos.
+garden and sports gear. No emoji, faces, people, flags, arrows, symbols or brand logos. A toy
+animal may keep the eyes and nose it has, such as a teddy bear.
 
 Every drawing looks like one hand made it. Read `hammer`, `pliers`, `scraper` and `screwdriver` in
 `drawings/` first, then start the new one from the closest of them.
@@ -79,7 +80,8 @@ its own drawing only where the shared one would mislead: add the file and remove
 
 `words` are what else someone might type to find it, in lower case; the name is searched too. The
 category is one of: Hand tools, Power tools, Kitchen, Cables and electronics, Garden, Cleaning,
-Sports and camping, Storage. Add a new one only for at least five things.
+Sports and camping, Storage, Furniture and decor, Office, Music and hobbies. Add a new one only for
+at least five things.
 
 ## Check it
 

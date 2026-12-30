@@ -10,7 +10,7 @@ use common::service;
 use dataset::{build_sample_archive, default_demo_dir};
 use prince_inventory_core::{
     ArchivedFilter, AttachmentTarget, CommentTarget, EntityType, ItemFilter, ItemId,
-    LocationFilter, LocationId, LocationNode, PageRequest, Quantity, TagId,
+    LocationFilter, LocationId, LocationNode, PageRequest, Picture, Quantity, TagId,
 };
 use tokio::io::AsyncReadExt;
 
@@ -38,7 +38,7 @@ async fn sample_archive_is_reproducible_and_restores_into_fresh_service() {
     assert_eq!(stats.locations, 32);
     assert_eq!(stats.tags, 21);
     assert_eq!(stats.fields, 11);
-    assert_eq!(stats.attachments, 108);
+    assert_eq!(stats.attachments, 18);
     assert_eq!(stats.unique_files, 15);
     assert_eq!(stats.comments, 54);
     assert_eq!(stats.edited_comments, 19);
@@ -78,13 +78,33 @@ async fn sample_archive_is_reproducible_and_restores_into_fresh_service() {
     assert_eq!(page2.total, 300);
     assert_eq!(page2.items.len(), 100);
 
+    // A misspelt id would leave a sample item without its drawing.
+    let library: Vec<Picture> =
+        serde_json::from_str(include_str!("../../../pictures/index.json")).unwrap();
+    let page1 = service
+        .list_items(
+            &ItemFilter::from(ArchivedFilter::Include),
+            PageRequest::new(Some(200), Some(0)).unwrap(),
+        )
+        .await
+        .unwrap();
+    let mut with_picture = 0;
+    for item in page1.items.iter().chain(&page2.items) {
+        if let Some(id) = &item.picture {
+            with_picture += 1;
+            let is_known = library.iter().any(|picture| picture.id == *id);
+            assert!(is_known, "{}: no picture {}", item.name, id.as_str());
+        }
+    }
+    assert_eq!(with_picture, 299);
+
     // Pin catalog expansion on item 21 so dataset.rs stays in lockstep with web/src/demo/seed.ts.
     let driver = page2
         .items
         .iter()
         .find(|item| item.id == ItemId(21))
         .unwrap();
-    assert_eq!(driver.name, "18V Brushless Impact Driver");
+    assert_eq!(driver.name, "Impact driver");
     assert_eq!(driver.location_id, Some(LocationId(2)));
     assert_eq!(driver.created_at, "2025-02-15T08:00:00.000Z");
     assert_eq!(driver.updated_at, "2025-03-01T10:15:00.000Z");
@@ -115,7 +135,7 @@ async fn sample_archive_is_reproducible_and_restores_into_fresh_service() {
         .iter()
         .find(|item| item.id == ItemId(42))
         .unwrap();
-    assert_eq!(bits.name, "PZ1 / PZ2 / PH2 Torsion Impact Bits");
+    assert_eq!(bits.name, "Screwdriver bits");
     assert_eq!(bits.quantity, Quantity::new(25).unwrap());
     assert_eq!(bits.extra["condition"], "New");
 
@@ -240,7 +260,7 @@ async fn sample_archive_is_reproducible_and_restores_into_fresh_service() {
         .search_items("BrewLab", &ItemFilter::default(), PageRequest::default())
         .await
         .unwrap();
-    assert_eq!(by_brand.total, 22);
+    assert_eq!(by_brand.total, 17);
 
     let by_description = service
         .search_items(

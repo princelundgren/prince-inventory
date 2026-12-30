@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <g stroke="#16161d" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+    <g transform="translate(0 -4)"><path d="M32 40q0-20 32-20t32 20v60q0 16-32 16t-32-16z" fill="#8a919c"/><ellipse cx="64" cy="38" rx="32" ry="14" fill="#3a3f4a"/><ellipse cx="64" cy="38" rx="19" ry="7" fill="#2f6fb2"/><path d="M44 68v30M58 72v32M70 72v32M84 68v30" fill="none"/></g>
+  </g>
+</svg>
