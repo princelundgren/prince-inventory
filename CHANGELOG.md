@@ -15,6 +15,7 @@ The database and the backup format change (archive version 4): an older server d
 
 - A printed label is now only the QR code, without the item's name and ID.
 - The web app has its own colours, the logo's purple and ink, in light and dark.
+- On a phone, signing in and first-run setup use the whole screen, with larger controls and no box around them.
 - Items can have a **picture** from a built-in library, set as `picture` through the API or removed with `null`. It is shown in place of the item's photos. It is part of archive exports and restores, and the CSV export has a `picture` column. `GET /api/v1/pictures` lists the library's names, `pinv pictures [words]` finds them, and `pinv item add` and `edit` take `--picture <id>` (`edit` also `--no-picture`).
 - In the web app, an item form has **Picture**: upload your own, by click or drag and drop, or choose a built-in one by search or category, with names like the item's first. An upload is sent when the item is saved. Earlier uploads stay among the item's files.
 - An uploaded image can be chosen as an item's picture by setting `picture_attachment_id` through the API, which clears `picture`, and the other way round.
