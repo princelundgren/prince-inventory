@@ -36,6 +36,7 @@ import {
 } from '../items/items-view';
 import { labelsAddress } from '../items/label';
 import { QuantityControl } from '../items/QuantityControl';
+import { rowLink } from '../items/row-link';
 import { LocationLabel } from '../locations/LocationLabel';
 import { locationOptions, locationsQuery } from '../locations/locations-query';
 import { LoadingRegion } from './LoadingRegion';
@@ -53,7 +54,13 @@ const columns = (shownLocation: ShownLocation): TableColumn<PageItemItemsItem>[]
         <ItemThumbnail attachmentId={primary_image_id} picture={picture} name={name} />
         <VStack style={{ minWidth: 0 }}>
           <HStack gap={2} vAlign="center" wrap="wrap">
-            <Link href={`/items/${id}`} hasUnderline>
+            <Link
+              href={`/items/${id}`}
+              color="primary"
+              weight="semibold"
+              // The row is the hover cue, so the name takes no underline of its own.
+              style={{ textDecoration: 'none' }}
+            >
               {name}
             </Link>
             {archived && <Token label="Archived" size="sm" />}
@@ -350,7 +357,14 @@ function ItemResults({ filter, view, isNarrow, pageSize, shownLocation, page }: 
       ) : isNarrow ? (
         <ItemRows items={page.items} shownLocation={shownLocation} />
       ) : (
-        <Table data={page.items} columns={columns(shownLocation)} idKey="id" aria-label="Items" />
+        <Table
+          data={page.items}
+          columns={columns(shownLocation)}
+          idKey="id"
+          aria-label="Items"
+          hasHover
+          plugins={{ rowLink }}
+        />
       )}
       <Pagination
         page={Math.floor(page.offset / pageSize) + 1}

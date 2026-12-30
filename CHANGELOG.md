@@ -31,6 +31,7 @@ The database and the backup format change (archive version 3): an older server d
 - With no items yet, the item list and the label page explain what to add and have a **New item** button.
 - ⌘K, or Ctrl+K outside macOS, goes to the item search from any page with the top bar, unless you are typing or a dialog or menu is open.
 - While the item list, the gallery and the pages of items and locations load, an outline of the page shows in place of a spinner.
+- In the item list, a click anywhere on a row but the quantity opens the item.
 - **Settings** and **Sign out** are icons in the top bar.
 - Photos in the gallery and the photo at the top of the pages of items and locations fade in once loaded, unless your system asks for reduced motion.
 - On the pages with a long form, **Save** and **Cancel** stay at the bottom of the window.
