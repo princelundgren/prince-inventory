@@ -529,6 +529,7 @@ describe('demo handler and store', () => {
     const shown = () => send<Item>(`/api/v1/items/${id}`, 'GET');
 
     const third = await attach(id, 'image/png');
+    expect((await patch({})).image_ids).toEqual([first, second, third]);
     expect((await patch({ picture_attachment_ids: [third, second] })).image_ids).toEqual([third, second, first]);
     const drawn = await patch({ picture: 'hammer' });
     expect([drawn.picture, drawn.primary_image_id]).toEqual(['hammer', third]);
