@@ -10,7 +10,7 @@ use rmcp::{tool, tool_router};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::super::item_filter::item_filter;
+use super::super::item_filter::{FieldParameters, item_filter};
 use super::Mcp;
 use super::answer::{Answer, Args, Reply};
 use crate::service::{ItemDetails, LocationDetails};
@@ -88,6 +88,15 @@ struct SearchArguments {
     #[serde(default)]
     #[schemars(length(max = MAX_FILTER_VALUES))]
     fields: Vec<String>,
+    /// Only items whose integer or float custom field is at least this, each as key=number; an
+    /// item must meet every bound
+    #[serde(default)]
+    #[schemars(length(max = MAX_FILTER_VALUES))]
+    field_min: Vec<String>,
+    /// Only items whose integer or float custom field is at most this, each as key=number
+    #[serde(default)]
+    #[schemars(length(max = MAX_FILTER_VALUES))]
+    field_max: Vec<String>,
 }
 
 /// An item as a search finds it, without the parts that can be long.
@@ -133,7 +142,11 @@ impl Mcp {
             arguments.nested,
             &arguments.tag_ids,
             TagMode::All,
-            &arguments.fields,
+            FieldParameters {
+                equal: &arguments.fields,
+                min: &arguments.field_min,
+                max: &arguments.field_max,
+            },
         )?;
         let found = if arguments.query.trim().is_empty() {
             self.service.list_items(&filter, page).await?

@@ -9,7 +9,7 @@ use serde::Deserialize;
 use utoipa::IntoParams;
 
 use super::extract::{FormQuery, JsonBody, PathParam, given};
-use super::item_filter::item_filter;
+use super::item_filter::{FieldParameters, item_filter};
 use super::problem::{ApiError, Problems};
 use super::{Created, created};
 use crate::service::Service;
@@ -44,6 +44,14 @@ pub(super) struct ItemListQuery {
     /// repeated values for the same key combine with OR, different keys with AND
     #[serde(default)]
     field: Vec<String>,
+    /// Only items whose integer or float custom field is at least this, as `key=number`; an item
+    /// must meet every bound
+    #[serde(default)]
+    field_min: Vec<String>,
+    /// Only items whose integer or float custom field is at most this, as `key=number`; an item
+    /// must meet every bound
+    #[serde(default)]
+    field_max: Vec<String>,
 }
 
 /// List items, newest first
@@ -64,7 +72,11 @@ pub(super) async fn list_items(
         query.nested,
         &query.tag,
         query.tag_mode,
-        &query.field,
+        FieldParameters {
+            equal: &query.field,
+            min: &query.field_min,
+            max: &query.field_max,
+        },
     )?;
     Ok(Json(service.list_items(&filter, page).await?))
 }

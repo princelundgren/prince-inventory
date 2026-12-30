@@ -132,6 +132,27 @@ async fn the_list_and_the_search_take_the_same_filters() {
         ("field=volts%3D12&field=volts%3D5&field=grade%3Dhome", "b"),
         ("location=1&nested=true&tag=2&field=uses%3Dhome", "bc"),
         ("location=3&tag=1", ""),
+        ("field_min=volts%3D12", "a"),
+        ("field_min=volts%3D13", ""),
+        ("field_max=volts%3D5", "b"),
+        ("field_max=volts%3D4", ""),
+        ("field_min=volts%3D5.5", "a"),
+        ("field_max=volts%3D11.5", "b"),
+        ("field_min=volts%3D5&field_max=volts%3D12", "ab"),
+        ("field_min=volts%3D12&field_max=volts%3D5", ""),
+        ("field_min=volts%3D12&archived=include", "ad"),
+        ("field_min=weight%3D2.5", "ce"),
+        ("field_max=weight%3D2", "b"),
+        ("field_max=weight%3D2.5", "bc"),
+        ("field_min=weight%3D9007199254740993", "e"),
+        ("field_min=weight%3D9007199254740994", ""),
+        ("field_max=weight%3D9007199254740992", "bc"),
+        ("field_max=weight%3D9007199254740992.0", "bc"),
+        ("field_min=volts%3D5&field_min=volts%3D12", "a"),
+        ("field_max=volts%3D12&field_max=volts%3D5", "b"),
+        ("field_min=volts%3D1&field_min=weight%3D1", "b"),
+        ("field_max=volts%3D12&field=grade%3Dhome", "b"),
+        ("field_min=weight%3D1&location=1&nested=true&tag=1", "b"),
     ] {
         for path in ["items?", "search?q=part&"] {
             let request = http.get(format!("{base}/{path}{query}"));
@@ -161,6 +182,8 @@ async fn a_filter_that_cannot_be_met_as_asked_is_refused() {
     let http = common::http();
     let too_many_tags = "tag=1&".repeat(21);
     let too_many_fields = "field=volts%3D12&".repeat(21);
+    let too_many_minimums = "field_min=volts%3D12&".repeat(21);
+    let too_many_maximums = "field_max=volts%3D12&".repeat(21);
 
     for (query, status, code) in [
         ("location=9", 404, "not_found"),
@@ -176,6 +199,20 @@ async fn a_filter_that_cannot_be_met_as_asked_is_refused() {
         ("field=uses%3Dplay", 422, "validation"),
         (too_many_tags.as_str(), 422, "validation"),
         (too_many_fields.as_str(), 422, "validation"),
+        (too_many_minimums.as_str(), 422, "validation"),
+        (too_many_maximums.as_str(), 422, "validation"),
+        ("field_min=colour%3D1", 422, "validation"),
+        ("field_max=colour%3D1", 422, "validation"),
+        ("field_min=volts", 422, "validation"),
+        ("field_min=volts%3D", 422, "validation"),
+        ("field_max=volts%3Dmany", 422, "validation"),
+        ("field_min=weight%3Dinf", 422, "validation"),
+        ("field_max=weight%3DNaN", 422, "validation"),
+        ("field_max=weight%3D1e400", 422, "validation"),
+        ("field_min=note%3D1", 422, "validation"),
+        ("field_min=works%3D1", 422, "validation"),
+        ("field_max=bought%3D2026", 422, "validation"),
+        ("field_max=uses%3D1", 422, "validation"),
         ("location=", 400, "invalid_request"),
         ("location=1&location=2", 400, "invalid_request"),
         ("location=1&nested=", 400, "invalid_request"),
@@ -201,6 +238,62 @@ async fn a_filter_that_cannot_be_met_as_asked_is_refused() {
 }
 
 #[tokio::test]
+async fn a_bound_is_compared_exactly_at_the_ends_of_the_integers() {
+    let (base, service, _dir) = serve().await;
+    define(&service, EntityType::Item, "serial", FieldType::Integer).await;
+    for (name, serial) in [("low", i64::MIN), ("high", i64::MAX)] {
+        let mut draft = ItemDraft::new(name);
+        draft.extra.insert("serial".to_owned(), serial.into());
+        service.create_item(&draft).await.unwrap();
+    }
+    let http = common::http();
+
+    for (query, expected) in [
+        ("field_min=serial%3D9223372036854775807", &["high"][..]),
+        ("field_min=serial%3D9223372036854775808", &[]),
+        ("field_max=serial%3D9223372036854775806", &["low"]),
+        ("field_max=serial%3D-9223372036854775808", &["low"]),
+        ("field_min=serial%3D-9223372036854775807", &["high"]),
+    ] {
+        let request = http.get(format!("{base}/items?{query}"));
+        let page: Page<Item> = request.send().await.unwrap().json().await.unwrap();
+
+        let names: Vec<&str> = page.items.iter().map(|item| item.name.as_str()).collect();
+        assert_eq!(names, expected, "{query}");
+    }
+}
+
+#[tokio::test]
+async fn field_values_and_tag_counts_take_bounds() {
+    let (base, service, _dir) = serve().await;
+    fill(&service).await;
+    let http = common::http();
+
+    for (path, expected) in [
+        (
+            "fields/item/note/values?field_min=volts%3D12",
+            json!([{"value": "a=b", "count": 1}]),
+        ),
+        (
+            "fields/item/note/values?field_max=volts%3D5&q=part",
+            json!([{"value": "A=B", "count": 1}]),
+        ),
+        (
+            "tags/counts?field_min=volts%3D12",
+            json!([{"id": 1, "name": "small", "count": 1}]),
+        ),
+        (
+            "tags/counts?field_max=volts%3D5&q=part",
+            json!([{"id": 2, "name": "blue", "count": 1}, {"id": 1, "name": "small", "count": 1}]),
+        ),
+    ] {
+        let answer = http.get(format!("{base}/{path}")).send().await.unwrap();
+
+        assert_eq!(answer.json::<Value>().await.unwrap(), expected, "{path}");
+    }
+}
+
+#[tokio::test]
 async fn the_api_document_lists_the_filters_as_repeatable() {
     let document = serde_json::to_value(prince_inventory_server::openapi_document()).unwrap();
 
@@ -218,7 +311,7 @@ async fn the_api_document_lists_the_filters_as_repeatable() {
             assert_ne!(parameter["required"], true, "{path} {name}");
             &parameter["schema"]["type"]
         };
-        for name in ["tag", "field"] {
+        for name in ["tag", "field", "field_min", "field_max"] {
             assert_eq!(schema_type(name), "array", "{path} {name}");
         }
         for name in ["location", "nested", "tag_mode"] {

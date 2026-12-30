@@ -88,6 +88,8 @@ async fn every_part_of_a_filter_is_sent() {
     let mut saw = ItemDraft::new("saw");
     saw.location_id = Some(attic);
     saw.extra.insert("note".to_owned(), "50% & a=b+c".into());
+    common::define(&service, EntityType::Item, "length", FieldType::Integer).await;
+    saw.extra.insert("length".to_owned(), 30.into());
     let saw = client.create_item(&saw).await.unwrap();
     let mut tags = Vec::new();
     for name in ["old", "sharp"] {
@@ -109,6 +111,8 @@ async fn every_part_of_a_filter_is_sent() {
         tags,
         tag_mode: TagMode::All,
         fields: vec![FieldFilter::parse("note=50% & a=b+c").unwrap()],
+        field_min: vec![FieldFilter::parse("length=30").unwrap()],
+        field_max: vec![FieldFilter::parse("length=30").unwrap()],
     };
     let page = PageRequest::default();
 
@@ -132,11 +136,20 @@ async fn every_part_of_a_filter_is_sent() {
             .items,
         [saw]
     );
-    let mut others = [all.clone(), all.clone(), all.clone(), all];
+    let mut others = [
+        all.clone(),
+        all.clone(),
+        all.clone(),
+        all.clone(),
+        all.clone(),
+        all,
+    ];
     others[0].archived = ArchivedFilter::Only;
     others[1].location.as_mut().unwrap().nested = false;
     others[2].tags.push(unused);
     others[3].fields[0].value = "50%".to_owned();
+    others[4].field_min[0].value = "31".to_owned();
+    others[5].field_max[0].value = "29".to_owned();
     for other in others {
         let listed = client.list_items(&other, page).await.unwrap();
         assert!(listed.items.is_empty(), "{other:?}");

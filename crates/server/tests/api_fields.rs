@@ -229,6 +229,8 @@ async fn field_values_endpoint_returns_counts_and_enforces_filters() {
         "tag=1",
         "tag_mode=any",
         "field=brand%3DMakita",
+        "field_min=brand%3D1",
+        "field_max=brand%3D1",
         "q=drill",
     ] {
         problem(

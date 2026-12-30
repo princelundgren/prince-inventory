@@ -160,6 +160,8 @@ async fn items_are_narrowed_by_location_tag_and_field() {
     let mut key = ItemDraft::new("Hex key");
     key.location_id = Some(drawer);
     key.extra.insert("serial".to_owned(), json!("A=1"));
+    define(&service, EntityType::Item, "size", FieldType::Integer).await;
+    key.extra.insert("size".to_owned(), json!(5));
     let key = service.create_item(&key).await.unwrap().id;
     let tools = service.list_tags(PageRequest::default()).await.unwrap();
     service.add_item_tag(key, tools.items[0].id).await.unwrap();
@@ -182,6 +184,9 @@ async fn items_are_narrowed_by_location_tag_and_field() {
         (&["--field", "serial=A=1", "--field", "part=P1"], false),
         (&["--field", "part=P1", "--field", "serial=A=1"], false),
         (&["--tag", "tools", "--field", "serial=A"], false),
+        (&["--field-min", "size=5", "--field-max", "size=5"], true),
+        (&["--field-min", "size=6"], false),
+        (&["--field-max", "size=4"], false),
     ] {
         for command in [&["item", "list"][..], &["item", "search", "hex"]] {
             let run = pinv.run(&[command, filter].concat()).await;
@@ -203,6 +208,8 @@ async fn items_are_narrowed_by_location_tag_and_field() {
         (&["--nested"][..], 2),
         (&["--field", "serial"], 2),
         (&["--field", "colour=red"], 2),
+        (&["--field-min", "size"], 2),
+        (&["--field-max", "serial=1"], 2),
         (&["--tag", "unknown"], 3),
         (&["--location", "9"], 3),
     ] {

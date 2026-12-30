@@ -1700,6 +1700,30 @@
                 "type": "string"
               }
             }
+          },
+          {
+            "name": "field_min",
+            "in": "query",
+            "description": "Only items whose integer or float custom field is at least this, as `key=number`; an item\nmust meet every bound (item fields only)",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "field_max",
+            "in": "query",
+            "description": "Only items whose integer or float custom field is at most this, as `key=number`; an item\nmust meet every bound (item fields only)",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
           }
         ],
         "responses": {
@@ -1961,6 +1985,30 @@
             "name": "field",
             "in": "query",
             "description": "Only items whose custom field has this value, or has it among its choices, as `key=value`;\nrepeated values for the same key combine with OR, different keys with AND",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "field_min",
+            "in": "query",
+            "description": "Only items whose integer or float custom field is at least this, as `key=number`; an item\nmust meet every bound",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "field_max",
+            "in": "query",
+            "description": "Only items whose integer or float custom field is at most this, as `key=number`; an item\nmust meet every bound",
             "required": false,
             "schema": {
               "type": "array",
@@ -3464,6 +3512,30 @@
                 "type": "string"
               }
             }
+          },
+          {
+            "name": "field_min",
+            "in": "query",
+            "description": "Only items whose integer or float custom field is at least this, as `key=number`; an item\nmust meet every bound",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "field_max",
+            "in": "query",
+            "description": "Only items whose integer or float custom field is at most this, as `key=number`; an item\nmust meet every bound",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
           }
         ],
         "responses": {
@@ -3693,6 +3765,30 @@
             "name": "field",
             "in": "query",
             "description": "Only items whose custom field has this value, or has it among its choices, as `key=value`;\nrepeated values for the same key combine with OR, different keys with AND",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "field_min",
+            "in": "query",
+            "description": "Only items whose integer or float custom field is at least this, as `key=number`; an item\nmust meet every bound",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "field_max",
+            "in": "query",
+            "description": "Only items whose integer or float custom field is at most this, as `key=number`; an item\nmust meet every bound",
             "required": false,
             "schema": {
               "type": "array",
