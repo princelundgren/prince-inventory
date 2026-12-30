@@ -109,6 +109,7 @@ fn openapi_prints_every_route_and_creates_no_files() {
         "post /api/v1/export",
         "put /api/v1/import/archive",
         "post /api/v1/import/homebox",
+        "get /api/v1/pictures",
     ];
     expected.sort_unstable();
     routes.sort_unstable();

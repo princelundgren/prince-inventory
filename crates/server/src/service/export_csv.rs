@@ -18,7 +18,7 @@ use super::{Service, ServiceResult};
 
 /// Excel reads a file without it in the system's own character set.
 const BYTE_ORDER_MARK: &str = "\u{feff}";
-const OWN_COLUMNS: [&str; 9] = [
+const OWN_COLUMNS: [&str; 10] = [
     "id",
     "name",
     "description",
@@ -28,6 +28,7 @@ const OWN_COLUMNS: [&str; 9] = [
     "archived",
     "created_at",
     "updated_at",
+    "picture",
 ];
 /// What a spreadsheet can take for the start of a formula, full-width forms included.
 const FORMULA_STARTS: [char; 11] = [
@@ -36,7 +37,7 @@ const FORMULA_STARTS: [char; 11] = [
 
 /// The tags are in the order of their names, as IDs: a page of items can share many long names.
 const SELECT_ITEMS_WITH_TAGS: &str = "SELECT id, name, description, quantity, location_id, extra, \
-    archived, NULL AS primary_image_id, created_at, updated_at, \
+    archived, picture, NULL AS primary_image_id, created_at, updated_at, \
     (SELECT json_group_array(tags.id ORDER BY tags.name_key) \
     FROM item_tags JOIN tags ON tags.id = item_tags.tag_id WHERE item_id = items.id) AS tag_ids \
     FROM items WHERE id > ? ORDER BY id LIMIT ?";
@@ -193,6 +194,8 @@ fn cells(item: Item, location: String, tags: &[&str], keys: &[FieldKey]) -> Vec<
         item.archived.to_string(),
         text_cell(item.created_at),
         text_cell(item.updated_at),
+        item.picture
+            .map_or_else(String::new, |picture| text_cell(picture.into())),
     ];
     cells.extend(keys.iter().map(|key| match item.extra.get(key.as_str()) {
         Some(value) => value_cell(value),

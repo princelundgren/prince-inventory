@@ -1,4 +1,4 @@
-//! Generates a reproducible archive v2 `.tar.gz` containing the 300-item sample household dataset.
+//! Generates a reproducible archive v3 `.tar.gz` containing the 300-item sample household dataset.
 //!
 //! Usage:
 //!   cargo run -p prince-inventory-server --example sample_archive -- [output.tar.gz]
@@ -19,7 +19,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             println!(
                 "Usage: cargo run -p prince-inventory-server --example sample_archive -- [OUTPUT_PATH]\n\
                  \n\
-                 Writes a reproducible PrinceInventory archive v2 (.tar.gz) with the sample household\n\
+                 Writes a reproducible PrinceInventory archive v3 (.tar.gz) with the sample household\n\
                  dataset (default: sample-inventory.tar.gz). Import into an empty server with:\n\
                  \n\
                  \x20 pinv import archive <OUTPUT_PATH>"

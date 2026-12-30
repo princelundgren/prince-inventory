@@ -22,6 +22,7 @@ import type {
 } from '../api/generated/model';
 import { SignInState } from '../api/generated/model';
 import { ApiError } from '../api/request';
+import pictures from '../../../pictures/index.json';
 import {
   DEFAULT_PAGE_LIMIT,
   type DemoStore,
@@ -47,6 +48,10 @@ export async function handleDemoRequest<T>(
   if (path === '/api/v1/health' && method === 'GET') {
     const status: HealthStatus = { status: 'ok', version: '0.4.0-demo' };
     return status as T;
+  }
+
+  if (path === '/api/v1/pictures' && method === 'GET') {
+    return structuredClone(pictures) as T;
   }
 
   // Auth & Sign-in

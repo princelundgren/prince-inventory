@@ -24,7 +24,8 @@ fn rows(csv: &str) -> Vec<Vec<String>> {
 #[tokio::test]
 async fn an_item_is_a_row_with_its_location_tags_and_field_values() {
     let (service, dir) = inventory().await;
-    let drill = service.get_item(ItemId(1)).await.unwrap();
+    let change = serde_json::from_value(json!({"picture": "cordless-drill"})).unwrap();
+    let drill = service.patch_item(ItemId(1), &change).await.unwrap();
 
     let export = service.export_csv().await.unwrap();
 
@@ -33,8 +34,8 @@ async fn an_item_is_a_row_with_its_location_tags_and_field_values() {
     assert_eq!(temporary_files(&dir), 0);
     let expected = format!(
         "\u{feff}id,name,description,quantity,location,tags,archived,created_at,updated_at,\
-         field.serial\r\n\
-         1,drill,,1,Garage / Shelf,power; Åsa's,false,{},{},A-1\r\n",
+         picture,field.serial\r\n\
+         1,drill,,1,Garage / Shelf,power; Åsa's,false,{},{},cordless-drill,A-1\r\n",
         drill.created_at, drill.updated_at
     );
     assert_eq!(csv, expected);
@@ -85,7 +86,7 @@ async fn every_type_of_field_has_a_column_in_display_order() {
     let csv = export(&service).await;
 
     let header = csv.lines().next().unwrap();
-    let custom = "updated_at,field.plug,field.ports,field.bought,field.manual,field.note,\
+    let custom = "updated_at,picture,field.plug,field.ports,field.bought,field.manual,field.note,\
                   field.offset,field.opened,field.volts";
     assert!(header.ends_with(custom), "{header}");
     let rows = rows(&csv);
@@ -94,7 +95,7 @@ async fn every_type_of_field_has_a_column_in_display_order() {
         ["1", "'=SUM(A1), \"x\"", "two\nlines", "3", "", "", "true"]
     );
     assert_eq!(
-        rows[0][9..],
+        rows[0][10..],
         [
             "'=HDMI",
             "'=HDMI; USB",
@@ -107,7 +108,7 @@ async fn every_type_of_field_has_a_column_in_display_order() {
         ]
     );
     assert_eq!(rows[1][..7], ["2", "bare", "", "1", "", "", "false"]);
-    assert_eq!(rows[1][9..], [""; 8]);
+    assert_eq!(rows[1][10..], [""; 8]);
 }
 
 #[tokio::test]

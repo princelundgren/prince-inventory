@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'web/**'
+      - 'pictures/**'
       - '.github/workflows/demo-pages.yml'
   workflow_dispatch:
 

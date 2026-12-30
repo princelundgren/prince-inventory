@@ -10,6 +10,7 @@ mod inventory;
 mod item_filter;
 mod page;
 mod patch;
+mod picture;
 mod preset;
 mod problem;
 
@@ -28,6 +29,7 @@ pub use inventory::*;
 pub use item_filter::*;
 pub use page::*;
 pub use patch::*;
+pub use picture::*;
 pub use preset::*;
 pub use problem::*;
 
@@ -111,6 +113,11 @@ pub enum ValidationError {
     InvalidFilename,
     #[error("media type must have the form type/subtype and at most {max} characters", max = MAX_NAME_LEN)]
     InvalidMimeType,
+    #[error(
+        "picture id must be 1 to {max} lower-case ASCII letters, digits and hyphens",
+        max = MAX_PICTURE_ID_LEN
+    )]
+    InvalidPictureId,
     #[error("unknown field type")]
     UnknownFieldType,
     #[error("field '{}' must be {expected}", key.as_str())]

@@ -18,6 +18,7 @@ mod items;
 mod locations;
 mod mcp;
 mod passkeys;
+mod pictures;
 mod problem;
 mod search;
 mod tags;
@@ -102,6 +103,7 @@ fn documented_routes() -> OpenApiRouter<Service> {
         .routes(routes!(tags::list_tag_counts))
         .routes(routes!(tags::get_tag))
         .routes(routes!(tags::list_item_tags))
+        .routes(routes!(pictures::list_pictures))
         .routes(routes!(export::export));
     let write = OpenApiRouter::new()
         .routes(routes!(items::create_item))

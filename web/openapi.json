@@ -3318,6 +3318,47 @@
         ]
       }
     },
+    "/api/v1/pictures": {
+      "get": {
+        "summary": "List the names of the picture library, in the order of their ids",
+        "operationId": "list_pictures",
+        "responses": {
+          "200": {
+            "description": "Every name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Picture"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ]
+      }
+    },
     "/api/v1/search": {
       "get": {
         "summary": "Search items, best match first",
@@ -4429,6 +4470,7 @@
           "location_id",
           "extra",
           "archived",
+          "picture",
           "primary_image_id",
           "created_at",
           "updated_at"
@@ -4465,6 +4507,17 @@
           },
           "name": {
             "type": "string"
+          },
+          "picture": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureId",
+                "description": "The picture library name whose drawing stands in for a photo, or `null`."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "primary_image_id": {
             "oneOf": [
@@ -4518,6 +4571,17 @@
           "name": {
             "type": "string"
           },
+          "picture": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureId",
+                "description": "The picture library name whose drawing stands in for a photo."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "quantity": {
             "$ref": "#/components/schemas/Quantity"
           },
@@ -4566,6 +4630,17 @@
           },
           "name": {
             "type": "string"
+          },
+          "picture": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureId",
+                "description": "`null` removes the item's picture."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "quantity": {
             "$ref": "#/components/schemas/Quantity"
@@ -4932,6 +5007,7 @@
                 "location_id",
                 "extra",
                 "archived",
+                "picture",
                 "primary_image_id",
                 "created_at",
                 "updated_at"
@@ -4968,6 +5044,17 @@
                 },
                 "name": {
                   "type": "string"
+                },
+                "picture": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/PictureId",
+                      "description": "The picture library name whose drawing stands in for a photo, or `null`."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "primary_image_id": {
                   "oneOf": [
@@ -5241,6 +5328,42 @@
             "description": "For `PublicKeyCredential.parseRequestOptionsFromJSON`."
           }
         }
+      },
+      "Picture": {
+        "type": "object",
+        "description": "A name in the picture library.",
+        "required": [
+          "id",
+          "name",
+          "category",
+          "words"
+        ],
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "drawing": {
+            "$ref": "#/components/schemas/PictureId",
+            "description": "The id of the drawing the name shows, left out when the name has its own."
+          },
+          "id": {
+            "$ref": "#/components/schemas/PictureId"
+          },
+          "name": {
+            "type": "string"
+          },
+          "words": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What else someone might type to find it."
+          }
+        }
+      },
+      "PictureId": {
+        "type": "string",
+        "description": "The id of a name in the picture library: 1 to 64 lower-case ASCII letters, digits and hyphens.\nIt need not be in this version's library."
       },
       "PresetRequest": {
         "type": "object",

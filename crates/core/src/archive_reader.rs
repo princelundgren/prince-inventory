@@ -251,6 +251,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
+    use crate::PictureId;
 
     const TIME: &str = "2026-01-31T13:45:00.000Z";
 
@@ -285,7 +286,7 @@ mod tests {
                 "items",
                 json!([{
                     "id": 4, "name": "Saw", "description": "", "quantity": 1, "location_id": 3,
-                    "extra": {"bought": "2026-01-31"}, "archived": false,
+                    "extra": {"bought": "2026-01-31"}, "archived": false, "picture": null,
                     "primary_image_id": null, "created_at": TIME,
                     "updated_at": TIME, "tag_ids": [1, 2],
                 }]),
@@ -387,6 +388,30 @@ mod tests {
     }
 
     #[test]
+    fn an_item_of_an_older_version_has_no_picture_and_a_later_one_keeps_it() {
+        let picture = |members: &[(&str, Value)]| {
+            let (_, records) = read(&text(members)).unwrap();
+            records.into_iter().find_map(|record| match record {
+                ArchiveRecord::Item(item) => Some(item.item.picture),
+                _ => None,
+            })
+        };
+        let mut members = document();
+        members[6].1[0].as_object_mut().unwrap().remove("picture");
+        assert_eq!(picture(&members), Some(None));
+
+        members[1].1 = json!(3);
+        members[6].1[0]["picture"] = json!("saw");
+        assert_eq!(
+            picture(&members),
+            Some(Some(PictureId::parse("saw").unwrap()))
+        );
+
+        members[6].1[0]["picture"] = json!("A saw");
+        assert!(read(&text(&members)).is_err());
+    }
+
+    #[test]
     fn what_an_export_would_not_write_is_refused() {
         let changed = |name: &str, value: Value| {
             let mut members = document();
@@ -404,7 +429,7 @@ mod tests {
         for (text, reason) in [
             (changed("format", json!("other")), "not one of this program"),
             (changed("version", json!(0)), "its version is 0"),
-            (changed("version", json!(3)), "its version is 3"),
+            (changed("version", json!(4)), "its version is 4"),
             (changed("last_ids", json!({"item": 4})), "missing field"),
             (changed("tags", json!({"id": 1})), "a list of records"),
             (changed("tags", json!([{"id": 1}])), "missing field `name`"),

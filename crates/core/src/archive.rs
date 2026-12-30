@@ -17,7 +17,7 @@ use crate::{
 /// The `format` of `inventory.json`.
 pub const ARCHIVE_FORMAT: &str = "prince-inventory";
 /// The `version` of `inventory.json`.
-pub const ARCHIVE_VERSION: u32 = 2;
+pub const ARCHIVE_VERSION: u32 = 3;
 /// The most bytes `inventory.json` can have.
 pub const MAX_ARCHIVE_JSON_BYTES: u64 = 256 * 1024 * 1024;
 /// The most bytes one record of `inventory.json` can have.

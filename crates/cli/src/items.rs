@@ -14,6 +14,7 @@ use crate::extra;
 use crate::locations::LocationPaths;
 use crate::output::{Format, description_lines, escape_line, timestamp_lines};
 use crate::paging::{PageArgs, listing};
+use crate::pictures::find_picture;
 use crate::tags::find_tags;
 
 #[derive(Debug, Subcommand)]
@@ -141,6 +142,10 @@ pub struct AddArgs {
     /// The name of an existing tag to put on the item
     #[arg(long, value_name = "NAME")]
     tag: Vec<String>,
+
+    /// The drawing shown for the item while it has no photo; find one with `pinv pictures`
+    #[arg(long, value_name = "ID")]
+    picture: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -171,6 +176,14 @@ pub struct EditArgs {
     /// The name of a tag to take off the item
     #[arg(long, value_name = "NAME")]
     remove_tag: Vec<String>,
+
+    /// The drawing shown for the item while it has no photo; find one with `pinv pictures`
+    #[arg(long, value_name = "ID", conflicts_with = "no_picture")]
+    picture: Option<String>,
+
+    /// Take the picture off the item
+    #[arg(long)]
+    no_picture: bool,
 
     /// Leave the item out of lists and searches
     #[arg(long, conflicts_with = "unarchive")]
@@ -229,6 +242,9 @@ async fn add(context: &Context, args: AddArgs) -> Result<(), CliError> {
         draft.quantity = Quantity::new(quantity)?;
     }
     draft.location_id = args.location_id.map(LocationId);
+    if let Some(picture) = &args.picture {
+        draft.picture = Some(find_picture(&context.client, picture).await?);
+    }
     for tag in find_tags(&context.client, &args.tag).await? {
         if !draft.tag_ids.contains(&tag.id) {
             draft.tag_ids.push(tag.id);
@@ -270,6 +286,10 @@ async fn edit(context: &Context, args: EditArgs) -> Result<(), CliError> {
         .chain(removed.into_iter().map(|tag| TagChange::Remove(tag.id)))
         .collect();
     let extra = extra::patch(&context.client, EntityType::Item, &args.set, &args.unset).await?;
+    let picture = match &args.picture {
+        Some(picture) => Some(Some(find_picture(&context.client, picture).await?)),
+        None => args.no_picture.then_some(None),
+    };
     let patch = ItemPatch {
         name: args.name,
         description: args.description,
@@ -277,6 +297,7 @@ async fn edit(context: &Context, args: EditArgs) -> Result<(), CliError> {
         location_id: None,
         extra: (!extra.is_empty()).then_some(extra),
         archived: (args.archive || args.unarchive).then_some(args.archive),
+        picture,
         tag_ids: None,
     };
     if patch.is_empty() && changes.is_empty() {
@@ -502,6 +523,9 @@ fn placed(item: &Item, paths: &LocationPaths) -> String {
 fn details(item: &Item, tags: &[Tag], files: &[String], paths: &LocationPaths) -> String {
     let mut text = placed(item, paths);
     text.push_str(&timestamp_lines(&item.created_at, &item.updated_at));
+    if let Some(picture) = &item.picture {
+        text.push_str(&format!("\npicture: {}", escape_line(picture.as_str())));
+    }
     text.push_str(&extra::lines(&item.extra));
     if !tags.is_empty() {
         let names: Vec<String> = tags.iter().map(|tag| escape_line(&tag.name)).collect();

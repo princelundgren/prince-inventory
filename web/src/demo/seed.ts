@@ -59,6 +59,7 @@ interface RawBaseItem {
   location_id: number | null;
   extra: Record<string, unknown>;
   archived?: boolean;
+  picture?: string;
   created_at: string;
   updated_at?: string;
   tag_ids: number[];
@@ -84,6 +85,7 @@ interface RawCatalogItem {
   tags: number[];
   img?: string;
   arch?: boolean;
+  picture?: string;
 }
 
 interface RawItemAttachment {
@@ -212,6 +214,7 @@ export function createDemoSeed(): DemoSeed {
       extra: structuredClone(base.extra),
       archived: base.archived ?? false,
       primary_image_id: null,
+      picture: base.picture ?? null,
       created_at: base.created_at,
       updated_at: base.updated_at ?? base.created_at,
     });
@@ -260,6 +263,7 @@ export function createDemoSeed(): DemoSeed {
       extra,
       archived: entry.arch ?? false,
       primary_image_id: null,
+      picture: entry.picture ?? null,
       created_at: entry.at,
       updated_at: entry.upd ?? entry.at,
     });
