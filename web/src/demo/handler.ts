@@ -423,7 +423,7 @@ function readPaging(params: URLSearchParams): { limit: number; offset: number } 
 }
 
 function readFieldValuesQuery(params: URLSearchParams): FieldValueQueryOptions | undefined {
-  const allowed = new Set(['q', 'archived', 'location', 'nested', 'tag', 'tag_mode', 'field']);
+  const allowed = new Set(['q', 'archived', 'location', 'nested', 'tag', 'tag_mode', 'field', 'field_min', 'field_max']);
   for (const name of params.keys()) {
     if (!allowed.has(name)) {
       throw new ApiError(400, 'invalid_request', `unknown query parameter '${name}'`);
@@ -460,6 +460,8 @@ function readFieldValuesQuery(params: URLSearchParams): FieldValueQueryOptions |
     throw new ApiError(400, 'invalid_request', `invalid tag_mode value '${tagModeRaw}'`);
   }
   const fields = params.getAll('field');
+  const fieldMin = params.getAll('field_min');
+  const fieldMax = params.getAll('field_max');
   const archivedRaw = readSingle('archived');
   if (
     archivedRaw !== undefined &&
@@ -476,6 +478,8 @@ function readFieldValuesQuery(params: URLSearchParams): FieldValueQueryOptions |
     tags,
     tagMode: tagModeRaw as ListItemsTagMode | undefined,
     fields,
+    fieldMin,
+    fieldMax,
     archived: (archivedRaw ?? 'exclude') as ListItemsArchived,
   };
 }
@@ -505,6 +509,8 @@ function readItemQuery(params: URLSearchParams, includeQuery: boolean) {
     throw new ApiError(400, 'invalid_request', `invalid tag_mode value '${tagModeRaw}'`);
   }
   const fields = params.getAll('field');
+  const fieldMin = params.getAll('field_min');
+  const fieldMax = params.getAll('field_max');
   const archivedRaw = params.get('archived') ?? 'exclude';
   if (archivedRaw !== 'exclude' && archivedRaw !== 'include' && archivedRaw !== 'only') {
     throw new ApiError(422, 'validation', `invalid archived value '${archivedRaw}'`);
@@ -516,6 +522,8 @@ function readItemQuery(params: URLSearchParams, includeQuery: boolean) {
     tags,
     tagMode: tagModeRaw as ListItemsTagMode | undefined,
     fields,
+    fieldMin,
+    fieldMax,
     archived: archivedRaw as ListItemsArchived,
     limit,
     offset,

@@ -44,6 +44,7 @@ import {
   setDemoAttachmentUrl,
 } from './attachment-urls';
 import { createDemoSeed } from './seed';
+import { isNumberField, parseNumber } from '../items/number-range';
 
 const MAX_NAME_LEN = 255;
 const MAX_DESCRIPTION_LEN = 16384;
@@ -165,6 +166,8 @@ export interface ItemQueryOptions {
   tags: number[];
   tagMode?: ListItemsTagMode;
   fields: string[];
+  fieldMin?: string[];
+  fieldMax?: string[];
   archived: ListItemsArchived;
   limit: number;
   offset: number;
@@ -832,6 +835,8 @@ export class DemoStore {
       tags: options?.tags ?? [],
       tagMode: options?.tagMode,
       fields: options?.fields ?? [],
+      fieldMin: options?.fieldMin,
+      fieldMax: options?.fieldMax,
       archived: options?.archived ?? 'exclude',
     });
     if (options?.q === undefined) {
@@ -1219,6 +1224,15 @@ export class DemoStore {
       }
     }
 
+    const readBounds = (raws: string[] = []) => {
+      if (raws.length > 20) {
+        throw new ApiError(422, 'validation', 'at most 20 bounds can be filtered');
+      }
+      return raws.map((raw) => parseFieldBound(definitions, raw));
+    };
+    const minimums = readBounds(options.fieldMin);
+    const maximums = readBounds(options.fieldMax);
+
     const matches: Item[] = [];
     for (const item of this.items.values()) {
       if (options.archived === 'exclude' && item.archived) {
@@ -1251,6 +1265,16 @@ export class DemoStore {
         }
       }
       if (!fieldsMatch) {
+        continue;
+      }
+      const meets = (bound: FieldBound, holds: (value: number, bound: number) => boolean) => {
+        const value = item.extra[bound.key];
+        return typeof value === 'number' && holds(value, bound.number);
+      };
+      if (
+        !minimums.every((minimum) => meets(minimum, (value, bound) => value >= bound)) ||
+        !maximums.every((maximum) => meets(maximum, (value, bound) => value <= bound))
+      ) {
         continue;
       }
       matches.push(item);
@@ -1735,6 +1759,27 @@ function matchesFieldFilter(def: FieldDefinition, stored: unknown, expected: unk
     return Array.isArray(stored) && stored.includes(expected);
   }
   return stored === expected;
+}
+
+interface FieldBound {
+  key: string;
+  number: number;
+}
+
+function parseFieldBound(definitions: FieldDefinition[], raw: string): FieldBound {
+  const separator = raw.indexOf('=');
+  if (separator <= 0) {
+    throw new ApiError(422, 'validation', `field bound '${raw}' must be key=number`);
+  }
+  const def = requireDefinedField(definitions, raw.slice(0, separator));
+  if (!isNumberField(def)) {
+    throw new ApiError(422, 'validation', `field '${def.key}' holds no numbers`);
+  }
+  const number = parseNumber(raw.slice(separator + 1));
+  if (number === undefined) {
+    throw new ApiError(422, 'validation', `field '${def.key}' must be a number`);
+  }
+  return { key: def.key, number };
 }
 
 function byName(a: { name: string }, b: { name: string }): number {

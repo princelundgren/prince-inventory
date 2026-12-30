@@ -22,6 +22,8 @@ export function readFilter(params: URLSearchParams): ItemFilter {
     tag: readAll(params, 'tag', readWholeNumber),
     tag_mode: readOne(params, 'tag_mode', readTagMode),
     field: readAll(params, 'field', readText),
+    field_min: readAll(params, 'field_min', readText),
+    field_max: readAll(params, 'field_max', readText),
     archived: readOne(params, 'archived', readArchived),
     offset: readOne(params, 'offset', readWholeNumber) || undefined,
   };

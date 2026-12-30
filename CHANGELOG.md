@@ -13,7 +13,7 @@ The database and the backup format change (archive version 4): an older server d
 
 ### New
 
-- Items can be filtered by a range of an integer or float custom field, bounds included: `field_min` and `field_max` in the API and for AI apps, and `--field-min` and `--field-max` in `pinv`.
+- Items can be filtered by a range of an integer or float custom field, bounds included: `field_min` and `field_max` in the API and for AI apps, and `--field-min` and `--field-max` in `pinv`. In the web app, a number field's filter is a minimum and a maximum, typed or set with a slider, in place of the list of values.
 - A printed label is now only the QR code, without the item's name and ID.
 - The web app has its own colours, the logo's purple and ink, in light and dark.
 - On a phone, signing in and first-run setup use the whole screen, with larger controls and no box around them.

@@ -1066,3 +1066,38 @@ describe('demo handler and store', () => {
     );
   });
 });
+
+describe('demo number bounds', () => {
+  const items = (query: string, store: DemoStore) =>
+    handleDemoRequest<PageItem>(`/api/v1/items?limit=200&${query}`, { method: 'GET' }, store);
+
+  test('keep the items within them, bounds included', async () => {
+    const store = new DemoStore();
+    const all = [...(await items('', store)).items, ...(await items('offset=200', store)).items];
+    const price = (item: Item) => item.extra['price'] as number | undefined;
+    const bound = all.map(price).find((value) => value !== undefined)!;
+
+    const within = await items(`field_min=price%3D${bound}&field_max=price%3D${bound}`, store);
+
+    expect(within.total).toBeGreaterThan(0);
+    expect(within.total).toBe(all.filter((item) => price(item) === bound).length);
+  });
+
+  test('apply to field values and tag counts', async () => {
+    const store = new DemoStore();
+    const none = 'field_min=price%3D1e12';
+
+    await expect(
+      handleDemoRequest(`/api/v1/fields/item/price/values?${none}`, { method: 'GET' }, store),
+    ).resolves.toEqual([]);
+    await expect(
+      handleDemoRequest(`/api/v1/tags/counts?${none}`, { method: 'GET' }, store),
+    ).resolves.toEqual([]);
+  });
+
+  test.each(['price%3Dabc', 'brand%3D1', 'gone%3D1'])('refuse %s', async (bound) => {
+    const store = new DemoStore();
+
+    await expect(items(`field_max=${bound}`, store)).rejects.toMatchObject({ status: 422 });
+  });
+});

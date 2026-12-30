@@ -40,6 +40,8 @@ import {
   withTags,
   type ItemFilter,
 } from './item-filter';
+import { fieldBounds, isNumberField, numberFieldSummary } from './number-range';
+import { NumberRangePanel } from './NumberRangePanel';
 
 const POPOVER_WIDTH = 280;
 const SCROLL_THRESHOLD = 8;
@@ -290,9 +292,10 @@ function MoreFiltersButton({ fields, filter, onChange }: MoreFiltersButtonProps)
   const [activeFieldKey, setActiveFieldKey] = useState<string | null>(null);
   const activeField = fields.find((f) => f.key === activeFieldKey) ?? null;
 
-  const activeFieldCount = fields.filter(
-    (field) => fieldFilterValues(filter, field.key).length > 0,
-  ).length;
+  const activeFieldCount = fields.filter((field) => {
+    const { min, max } = fieldBounds(filter, field.key);
+    return fieldFilterValues(filter, field.key).length > 0 || (min ?? max) !== undefined;
+  }).length;
   const summary: FacetButtonSummary = {
     label: 'More filters',
     badgeCount: activeFieldCount > 0 ? activeFieldCount : undefined,
@@ -316,7 +319,8 @@ function MoreFiltersButton({ fields, filter, onChange }: MoreFiltersButtonProps)
       label={activeField ? `Filter by ${activeField.name}` : 'More filters'}
       content={
         !isOpen ? null : activeField ? (
-          <FieldFacetPanel
+          <MoreFieldPanel
+            key={activeField.key}
             field={activeField}
             filter={filter}
             onChange={onChange}
@@ -333,17 +337,20 @@ function MoreFiltersButton({ fields, filter, onChange }: MoreFiltersButtonProps)
         ) : (
           <VStack gap={1}>
             {fields.map((field) => {
-              const count = dedupeFieldValues(field, fieldFilterValues(filter, field.key)).length;
+              const exact = dedupeFieldValues(field, fieldFilterValues(filter, field.key));
+              const summary = isNumberField(field)
+                ? numberFieldSummary(field, exact, fieldBounds(filter, field.key))
+                : { label: field.name, badgeCount: exact.length || undefined };
               return (
                 <Button
                   key={field.key}
                   size="sm"
                   variant="ghost"
                   width="100%"
-                  label={field.name}
+                  label={summary.label}
                   endContent={
                     <HStack gap={1} vAlign="center">
-                      {count > 0 && <Badge label={count} />}
+                      {summary.badgeCount !== undefined && <Badge label={summary.badgeCount} />}
                       <Icon icon="chevronRight" size="xsm" />
                     </HStack>
                   }
@@ -357,6 +364,14 @@ function MoreFiltersButton({ fields, filter, onChange }: MoreFiltersButtonProps)
     >
       <FacetTriggerButton summary={summary} />
     </Popover>
+  );
+}
+
+function MoreFieldPanel(props: FieldFilterButtonProps & { headerStart: ReactNode }) {
+  return isNumberField(props.field) ? (
+    <NumberRangePanel {...props} />
+  ) : (
+    <FieldFacetPanel {...props} />
   );
 }
 

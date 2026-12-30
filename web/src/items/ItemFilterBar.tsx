@@ -29,6 +29,7 @@ import {
   withTokens,
 } from './filter-tokens';
 import type { ItemFilter } from './item-filter';
+import { withKnownBounds } from './number-range';
 import { wantsSearchFocus } from './search-shortcut';
 
 interface ItemFilterBarProps {
@@ -79,16 +80,19 @@ export function ItemFilterBar({ filter, onChange }: ItemFilterBarProps) {
     [tags.data, fields.data, fieldValueSources],
   );
   const tokens = useMemo(() => tokensOf(filter, config), [filter, config]);
-  const buttonFilter = useMemo(() => withTokens(filter, tokens), [filter, tokens]);
+  const buttonFilter = useMemo(
+    () => withKnownBounds(withTokens(filter, tokens), fields.data ?? []),
+    [filter, tokens, fields.data],
+  );
   const failed = [tags, fields].filter(({ isLoadingError }) => isLoadingError);
   const isReady = failed.length === 0 && !tags.isPending && !fields.isPending;
-  const changeTokens = (nextTokens: readonly PowerSearchFilter[]) =>
-    onChange(
-      withLoadedTokens(filter, nextTokens, {
-        tags: tags.data !== undefined,
-        fields: fields.data !== undefined,
-      }),
-    );
+  const changeTokens = (nextTokens: readonly PowerSearchFilter[]) => {
+    const next = withLoadedTokens(filter, nextTokens, {
+      tags: tags.data !== undefined,
+      fields: fields.data !== undefined,
+    });
+    onChange(fields.data === undefined ? next : withKnownBounds(next, fields.data));
+  };
 
   return (
     <VStack gap={2}>
