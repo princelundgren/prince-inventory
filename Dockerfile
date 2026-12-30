@@ -26,7 +26,8 @@ COPY --from=server /out/prince-inventory /usr/local/bin/
 COPY LICENSE THIRD-PARTY-LICENSES.txt /
 # A new volume takes its owner from this directory.
 COPY --from=server --chown=nonroot:nonroot /out/data /data
-ENV PRINCE_INVENTORY_BIND=0.0.0.0:8080 \
+ENV SQLITE_TMPDIR=/data \
+    PRINCE_INVENTORY_BIND=0.0.0.0:8080 \
     PRINCE_INVENTORY_DATABASE_URL=sqlite:///data/prince-inventory.db \
     PRINCE_INVENTORY_ATTACHMENTS_DIR=/data/attachments
 VOLUME /data
