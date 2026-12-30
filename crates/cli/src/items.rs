@@ -156,7 +156,7 @@ pub struct AddArgs {
     #[arg(long, value_name = "NAME")]
     tag: Vec<String>,
 
-    /// The drawing shown for the item in place of a photo; find one with `pinv pictures`
+    /// The drawing shown for the item while it has no photo; find one with `pinv pictures`
     #[arg(long, value_name = "ID")]
     picture: Option<String>,
 }
@@ -190,7 +190,7 @@ pub struct EditArgs {
     #[arg(long, value_name = "NAME")]
     remove_tag: Vec<String>,
 
-    /// The drawing shown for the item in place of a photo; find one with `pinv pictures`
+    /// The drawing shown for the item while it has no photo; find one with `pinv pictures`
     #[arg(long, value_name = "ID", conflicts_with = "no_picture")]
     picture: Option<String>,
 
@@ -311,7 +311,7 @@ async fn edit(context: &Context, args: EditArgs) -> Result<(), CliError> {
         extra: (!extra.is_empty()).then_some(extra),
         archived: (args.archive || args.unarchive).then_some(args.archive),
         picture,
-        picture_attachment_id: None,
+        picture_attachment_ids: None,
         tag_ids: None,
     };
     if patch.is_empty() && changes.is_empty() {
@@ -540,8 +540,9 @@ fn details(item: &Item, tags: &[Tag], files: &[String], paths: &LocationPaths) -
     if let Some(picture) = &item.picture {
         text.push_str(&format!("\npicture: {}", escape_line(picture.as_str())));
     }
-    if let Some(attachment) = item.picture_attachment_id {
-        text.push_str(&format!("\npicture attachment: {}", attachment.0));
+    if !item.image_ids.is_empty() {
+        let ids: Vec<String> = item.image_ids.iter().map(|id| id.0.to_string()).collect();
+        text.push_str(&format!("\nimages: {}", ids.join(", ")));
     }
     text.push_str(&extra::lines(&item.extra));
     if !tags.is_empty() {

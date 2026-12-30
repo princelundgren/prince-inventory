@@ -65,7 +65,9 @@ async fn records(service: &Service) -> Value {
     }
     for id in 1..=2 {
         let id = prince_inventory_core::AttachmentId(id);
-        attachments.push(service.get_attachment(id).await.unwrap());
+        let mut archived = json!(service.get_attachment(id).await.unwrap());
+        archived["position"] = json!(null);
+        attachments.push(archived);
     }
     for id in 1..=2 {
         let id = prince_inventory_core::CommentId(id);

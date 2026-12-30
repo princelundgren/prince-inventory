@@ -6,7 +6,7 @@ use serde::Deserialize;
 use serde::de::{DeserializeOwned, DeserializeSeed, Error as _, MapAccess, SeqAccess, Visitor};
 
 use crate::{
-    ARCHIVE_FORMAT, ARCHIVE_VERSION, ArchiveError, ArchivedItem, Attachment, Comment,
+    ARCHIVE_FORMAT, ARCHIVE_VERSION, ArchiveError, ArchivedAttachment, ArchivedItem, Comment,
     FieldDefinition, LastIds, Location, MAX_ARCHIVE_RECORD_BYTES, Tag,
 };
 
@@ -17,7 +17,7 @@ pub enum ArchiveRecord {
     Location(Location),
     Tag(Tag),
     Item(ArchivedItem),
-    Attachment(Attachment),
+    Attachment(ArchivedAttachment),
     Comment(Comment),
 }
 
@@ -133,9 +133,9 @@ where
             take: |state: &mut S, mut record: ArchiveRecord| {
                 // Unknown in an older version, so skipped as any unknown member is.
                 if version < 4
-                    && let ArchiveRecord::Item(item) = &mut record
+                    && let ArchiveRecord::Attachment(attachment) = &mut record
                 {
-                    item.item.picture_attachment_id = None;
+                    attachment.position = None;
                 }
                 take(state, record)
             },
@@ -296,8 +296,7 @@ mod tests {
                 json!([{
                     "id": 4, "name": "Saw", "description": "", "quantity": 1, "location_id": 3,
                     "extra": {"bought": "2026-01-31"}, "archived": false, "picture": null,
-                    "picture_attachment_id": null,
-                    "primary_image_id": null, "created_at": TIME,
+                    "image_ids": [], "primary_image_id": null, "created_at": TIME,
                     "updated_at": TIME, "tag_ids": [1, 2],
                 }]),
             ),
@@ -306,7 +305,7 @@ mod tests {
                 json!([{
                     "id": 1, "entity_type": "item", "entity_id": 4, "filename": "a.txt",
                     "mime_type": "text/plain", "sha256": "0a".repeat(32), "size_bytes": 3,
-                    "created_at": TIME,
+                    "created_at": TIME, "position": null,
                 }]),
             ),
             (
@@ -422,20 +421,20 @@ mod tests {
     }
 
     #[test]
-    fn a_picture_attachment_is_read_from_version_4_on() {
-        let chosen = |version: u32| {
+    fn a_position_is_read_from_version_4_on() {
+        let position = |version: u32| {
             let mut members = document();
             members[1].1 = json!(version);
-            members[6].1[0]["picture_attachment_id"] = json!(1);
+            members[7].1[0]["position"] = json!(2);
             let (_, records) = read(&text(&members)).unwrap();
             records.into_iter().find_map(|record| match record {
-                ArchiveRecord::Item(item) => Some(item.item.picture_attachment_id),
+                ArchiveRecord::Attachment(attachment) => Some(attachment.position),
                 _ => None,
             })
         };
 
-        assert_eq!(chosen(3), Some(None));
-        assert_eq!(chosen(4), Some(Some(crate::AttachmentId(1))));
+        assert_eq!(position(3), Some(None));
+        assert_eq!(position(4), Some(Some(2)));
     }
 
     #[test]

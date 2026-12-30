@@ -8,7 +8,6 @@ governs:
   - crates/server/tests/pictures.rs
   - crates/cli/src/pictures.rs
   - crates/server/migrations/0008_item_pictures.sql
-  - crates/server/migrations/0009_item_picture_attachments.sql
   - web/src/pictures/**
   - web/src/items/item-picture.ts
   - web/src/items/PictureRetry.tsx
@@ -31,14 +30,15 @@ uploads a picture of one's own or chooses a built-in one.
   document and in the code.
 - **On the item form**: **Picture** previews what will be shown, takes an upload by click or drag
   and drop, and offers the built-in pictures in a search with categories. Those that match the
-  item's name are shown first; none is chosen for you. The last choice wins. An earlier upload stays
-  among the item's files, which is where uploads are removed.
-- **An upload** is sent once the item is saved, and then set as its picture. If either step fails,
+  item's name are shown first; none is chosen for you. The last choice wins in the form. An earlier
+  upload stays among the item's files, which is where uploads are removed.
+- **An upload** is sent once the item is saved, and then put first among its pictures. If either step fails,
   the item is kept, and its page says so and takes the image again.
-- **What is shown**, in the list, the gallery and on the item's page: the drawing chosen for the
-  item if it has one, else the photo chosen for it, else its oldest photo, else one suggested by
-  its name, else what is there today: a placeholder in the list and gallery, and no picture on the
-  item's page. A drawing does not open a larger view.
+- **What is shown**, in the list, the gallery and on the item's page: the first of the item's
+  photos in its [order](design.md), else the drawing chosen for it, else one suggested by its name,
+  else a placeholder in the list and gallery, and no picture on the item's page. A drawing does not
+  open a larger view.
+- **A photo wins over a chosen drawing**, which is kept and shows again once the photos are gone.
 - **A suggested drawing** is only shown, never saved, so it follows a new name and also covers
   items added without the web app. It is the longest library name whose words are all in the item's
   name, its last word included: a "Battery charger" is not taken for a battery. It can guess
@@ -75,8 +75,6 @@ uploads a picture of one's own or chooses a built-in one.
 - `items.picture`: a name's id or `null`, set through the item requests; `null` in a `PATCH` clears
   it. Storing the name, not the drawing, lets a drawing added later for that name reach existing
   items.
-- `items.picture_attachment_id`: the uploaded photo chosen instead. Setting one of the two clears
-  the other.
 - The server checks the id's form (lower case, digits and hyphens, at most 64), not that the name
   exists. An unknown id is treated as none, so an archive from a newer version with more names still
   shows its items.

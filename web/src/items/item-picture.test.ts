@@ -11,11 +11,17 @@ afterEach(() => {
   vi.mocked(uploadFiles).mockReset();
 });
 
-const item = { id: 7, name: 'Drill', picture: 'drill', primary_image_id: null } as Item;
+const item = {
+  id: 7,
+  name: 'Drill',
+  picture: 'drill',
+  image_ids: [12, 9],
+  primary_image_id: 12,
+} as Item;
 const file = new File(['x'], 'drill.jpg', { type: 'image/jpeg' });
 const uploaded = [{ id: 31 } as Attachment];
 
-test('uploads the file, makes it the picture and opens the item’s page', async () => {
+test('uploads the file, puts it first and opens the item’s page', async () => {
   vi.mocked(uploadFiles).mockResolvedValue(uploaded);
 
   const updated = { ...item, primary_image_id: 31 };
@@ -27,7 +33,18 @@ test('uploads the file, makes it the picture and opens the item’s page', async
   expect(onUpdated).toHaveBeenCalledWith(updated);
 
   expect(uploadFiles).toHaveBeenCalledWith('item', 7, [file]);
-  expect(patchItem).toHaveBeenCalledWith(7, { picture_attachment_id: 31 });
+  expect(patchItem).toHaveBeenCalledWith(7, { picture_attachment_ids: [31, 12, 9] });
+});
+
+test('orders no more pictures than the API takes', async () => {
+  vi.mocked(uploadFiles).mockResolvedValue(uploaded);
+  const full = { ...item, image_ids: Array.from({ length: 1000 }, (_, index) => index + 100) };
+
+  await addPicture(full, file, vi.fn());
+
+  expect(patchItem).toHaveBeenCalledWith(7, {
+    picture_attachment_ids: [31, ...full.image_ids.slice(0, 999)],
+  });
 });
 
 test.each([

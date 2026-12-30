@@ -227,7 +227,6 @@ impl Mcp {
             extra: new.extra,
             archived: new.archived,
             picture: None,
-            picture_attachment_id: None,
             tag_ids: Vec::new(),
         };
         Ok(Reply(self.service.create_item(&draft).await?))
@@ -253,7 +252,7 @@ impl Mcp {
             extra: change.extra,
             archived: change.archived,
             picture: None,
-            picture_attachment_id: None,
+            picture_attachment_ids: None,
             tag_ids: None,
         };
         let id = ItemId(change.id);

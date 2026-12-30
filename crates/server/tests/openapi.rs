@@ -119,10 +119,10 @@ fn openapi_prints_every_route_and_creates_no_files() {
     for member in ["entity_type", "key", "name"] {
         assert!(field["properties"][member].is_object(), "{member}");
     }
-    // Sent as `null` when empty, never left out.
+    // Sent as `null` or `[]` when empty, never left out.
     for (schema, member) in [
         ("Item", "location_id"),
-        ("Item", "picture_attachment_id"),
+        ("Item", "image_ids"),
         ("Item", "primary_image_id"),
         ("Location", "parent_id"),
         ("Location", "primary_image_id"),

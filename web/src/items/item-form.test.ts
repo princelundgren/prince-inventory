@@ -26,7 +26,7 @@ const drill: Item = {
   location_id: 3,
   archived: false,
   picture: null,
-  picture_attachment_id: null,
+  image_ids: [],
   primary_image_id: null,
   extra: { voltage: 18 },
   created_at: '2026-12-25T00:00:00.000Z',

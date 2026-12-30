@@ -1,8 +1,8 @@
 import type { ItemPatch } from '../api/generated/model';
 
 /**
- * What the form sends. An upload was chosen after any built-in picture, and replaces it once it is
- * set, so the built-in one is not sent: it stays as it was if the upload fails.
+ * What the form sends. An upload was chosen after any built-in picture, so while there is one the
+ * built-in choice is not sent, and the item keeps the one it had.
  */
 export function patchToSend(patch: ItemPatch, upload: File | null): ItemPatch {
   if (upload === null) {
@@ -17,12 +17,8 @@ export interface PictureChoice {
   upload: File | null;
   /** The id of the chosen built-in picture, or empty for none. */
   picture: string;
-  /** `picture` as it was when the form opened. */
-  openedPicture: string;
-  /** The item's `primary_image_id`, which is `null` while it has a built-in picture. */
+  /** The item's `primary_image_id`, or `null` for an item without photos. */
   shownUploadId: number | null;
-  /** The item's oldest image, `null` for none, or `undefined` while it is not known. */
-  oldestUploadId: number | null | undefined;
 }
 
 export type PicturePreview =
@@ -30,22 +26,15 @@ export type PicturePreview =
   | { kind: 'built-in'; id: string }
   | { kind: 'uploaded'; attachmentId: number }
   /** No picture of its own: the one suggested by the name, if any. */
-  | { kind: 'suggested' }
-  | { kind: 'pending' };
+  | { kind: 'suggested' };
 
-/** What the item will show once the form is saved. */
-export function picturePreview(choice: PictureChoice): PicturePreview {
-  const { upload, picture, openedPicture, shownUploadId, oldestUploadId } = choice;
+/** What the item will show once the form is saved. A photo wins over a built-in picture. */
+export function picturePreview({ upload, picture, shownUploadId }: PictureChoice): PicturePreview {
   if (upload !== null) {
     return { kind: 'new-upload', file: upload };
   }
-  if (picture !== '') {
-    return { kind: 'built-in', id: picture };
+  if (shownUploadId !== null) {
+    return { kind: 'uploaded', attachmentId: shownUploadId };
   }
-  // Without the built-in picture it had, the server shows the oldest image.
-  const attachmentId = openedPicture === '' ? shownUploadId : oldestUploadId;
-  if (attachmentId === undefined) {
-    return { kind: 'pending' };
-  }
-  return attachmentId === null ? { kind: 'suggested' } : { kind: 'uploaded', attachmentId };
+  return picture === '' ? { kind: 'suggested' } : { kind: 'built-in', id: picture };
 }

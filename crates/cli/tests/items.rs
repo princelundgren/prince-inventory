@@ -62,28 +62,29 @@ async fn pictures_are_found_by_every_word_and_put_on_and_off_an_item() {
 }
 
 #[tokio::test]
-async fn an_upload_chosen_as_the_picture_is_shown_until_a_drawing_replaces_it() {
+async fn an_items_images_are_listed_in_their_order() {
     let (pinv, service, _dir) = inventory().await;
     let saw = service
         .create_item(&ItemDraft::new("saw"))
         .await
         .unwrap()
         .id;
-    let target = AttachmentTarget::Item(saw);
-    let photo = service.attach(target, "a.png", "image/png", "png".into());
+    let attach = async |name: &str| {
+        let target = AttachmentTarget::Item(saw);
+        let photo = service.attach(target, name, "image/png", name.into());
+        photo.await.unwrap().id
+    };
+    let first = attach("a.png").await;
+    let second = attach("b.png").await;
     let patch = ItemPatch {
-        picture_attachment_id: Some(Some(photo.await.unwrap().id)),
+        picture_attachment_ids: Some(vec![second, first]),
         ..ItemPatch::default()
     };
     service.patch_item(saw, &patch).await.unwrap();
 
-    let chosen = pinv.run(&["item", "get", "1"]).await;
-    pinv.run(&["item", "edit", "1", "--picture", "hammer"])
-        .await;
-    let replaced = pinv.run(&["item", "get", "1"]).await;
+    let got = pinv.run(&["item", "get", "1"]).await;
 
-    assert!(chosen.stdout.contains("\npicture attachment: 1"));
-    assert!(!replaced.stdout.contains("picture attachment"));
+    assert!(got.stdout.contains("\nimages: 2, 1"), "{}", got.stdout);
 }
 
 #[tokio::test]

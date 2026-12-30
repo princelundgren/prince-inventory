@@ -97,7 +97,7 @@ function ItemDetails({ item, tags, fields, files, comments }: ItemDetailsProps) 
       place={item.location_id !== null && <LocationTrail id={item.location_id} />}
     >
       {failure !== undefined && !hasNewPicture && (
-        <PictureRetry itemId={item.id} reason={failure.reason} />
+        <PictureRetry item={item} reason={failure.reason} />
       )}
       <ItemActions item={item} />
       <RecordOverview

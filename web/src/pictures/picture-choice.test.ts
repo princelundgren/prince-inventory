@@ -5,12 +5,10 @@ const file = new File(['x'], 'drill.jpg', { type: 'image/jpeg' });
 const noChoice: PictureChoice = {
   upload: null,
   picture: '',
-  openedPicture: '',
   shownUploadId: null,
-  oldestUploadId: undefined,
 };
 
-test('sends the built-in choice only when no upload replaces it', () => {
+test('sends the built-in choice only when nothing is uploaded', () => {
   const patch = { name: 'Drill', picture: 'drill' };
 
   expect(patchToSend(patch, null)).toEqual(patch);
@@ -25,27 +23,12 @@ test.each<[string, Partial<PictureChoice>, ReturnType<typeof picturePreview>]>([
     { kind: 'new-upload', file },
   ],
   [
-    'the built-in picture over an upload',
+    'the photo the item shows over a built-in picture',
     { picture: 'drill', shownUploadId: 4 },
-    { kind: 'built-in', id: 'drill' },
+    { kind: 'uploaded', attachmentId: 4 },
   ],
-  ['the upload the item shows', { shownUploadId: 4 }, { kind: 'uploaded', attachmentId: 4 }],
-  [
-    'the oldest upload once the built-in picture is removed',
-    { openedPicture: 'drill', oldestUploadId: 2 },
-    { kind: 'uploaded', attachmentId: 2 },
-  ],
-  [
-    'nothing yet while the uploads are read',
-    { openedPicture: 'drill' },
-    { kind: 'pending' },
-  ],
-  [
-    'the suggestion for an item without uploads',
-    { openedPicture: 'drill', oldestUploadId: null },
-    { kind: 'suggested' },
-  ],
-  ['the suggestion for a new item', {}, { kind: 'suggested' }],
+  ['the built-in picture of an item without photos', { picture: 'drill' }, { kind: 'built-in', id: 'drill' }],
+  ['the suggestion for an item with neither', {}, { kind: 'suggested' }],
 ])('previews %s', (_case, choice, preview) => {
   expect(picturePreview({ ...noChoice, ...choice })).toEqual(preview);
 });

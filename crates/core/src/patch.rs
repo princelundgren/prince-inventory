@@ -1,12 +1,14 @@
 //! Changes to stored records, read from JSON as RFC 7396 merge patches: a member left out stays
 //! as it is, and `null` is taken only where it can clear or remove something.
 
+use std::collections::HashSet;
+
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
 use crate::{
-    AttachmentId, Item, ItemDraft, Location, LocationDraft, LocationId, PictureId, Quantity, TagId,
-    ValidationError,
+    AttachmentId, Item, ItemDraft, Location, LocationDraft, LocationId, MAX_ORDERED_PICTURES,
+    PictureId, Quantity, TagId, ValidationError,
 };
 
 /// A change to an item. In `extra`, a `null` removes that key and keys left out are kept.
@@ -56,21 +58,23 @@ pub struct ItemPatch {
     )]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub archived: Option<bool>,
-    /// `null` removes the item's drawing. A name also clears `picture_attachment_id`.
+    /// `null` removes the item's drawing.
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
     pub picture: Option<Option<PictureId>>,
-    /// An inline image attached to this item, which also clears `picture`; `null` removes the
-    /// choice.
+    /// Puts these inline images of this item first, in this order, and takes its other images
+    /// out of the order, so that they follow, oldest first. `[]` clears the order. At most 1000,
+    /// each once.
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
-    pub picture_attachment_id: Option<Option<AttachmentId>>,
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub picture_attachment_ids: Option<Vec<AttachmentId>>,
     /// Replaces the item's tags.
     #[serde(
         default,
@@ -94,7 +98,7 @@ impl ItemPatch {
                 extra,
                 archived: None,
                 picture: None,
-                picture_attachment_id: None,
+                picture_attachment_ids: None,
                 tag_ids: None,
             } if extra.as_ref().is_none_or(Map::is_empty)
         )
@@ -103,12 +107,11 @@ impl ItemPatch {
     /// The writable fields `item` has once patched. Because [`Item`] does not carry its tags,
     /// `tag_ids` is empty when this patch omits it.
     ///
-    /// Fails if the patch sets both `picture` and `picture_attachment_id`.
+    /// Fails if `picture_attachment_ids` is too long or names one twice. That each is an image of
+    /// the item is for the caller to check.
     pub fn apply(&self, item: &Item) -> Result<ItemDraft, ValidationError> {
-        let drawing = self.picture.as_ref().and_then(Option::as_ref);
-        let upload = self.picture_attachment_id.flatten();
-        if drawing.is_some() && upload.is_some() {
-            return Err(ValidationError::TwoPictures);
+        if let Some(ids) = &self.picture_attachment_ids {
+            check_picture_order(ids)?;
         }
         Ok(ItemDraft {
             name: self.name.clone().unwrap_or_else(|| item.name.clone()),
@@ -120,13 +123,7 @@ impl ItemPatch {
             location_id: self.location_id.unwrap_or(item.location_id),
             extra: merged(&item.extra, self.extra.as_ref()),
             archived: self.archived.unwrap_or(item.archived),
-            picture: match &self.picture {
-                Some(picture) => picture.clone(),
-                None => item.picture.clone().filter(|_| upload.is_none()),
-            },
-            picture_attachment_id: self
-                .picture_attachment_id
-                .unwrap_or_else(|| item.picture_attachment_id.filter(|_| drawing.is_none())),
+            picture: self.picture.clone().unwrap_or_else(|| item.picture.clone()),
             tag_ids: self.tag_ids.clone().unwrap_or_default(),
         })
     }
@@ -195,6 +192,17 @@ impl LocationPatch {
     }
 }
 
+fn check_picture_order(ids: &[AttachmentId]) -> Result<(), ValidationError> {
+    if ids.len() > MAX_ORDERED_PICTURES {
+        return Err(ValidationError::TooManyPictures(ids.len()));
+    }
+    let mut named = HashSet::new();
+    match ids.iter().find(|id| !named.insert(id.0)) {
+        Some(twice) => Err(ValidationError::DuplicatePicture(twice.0)),
+        None => Ok(()),
+    }
+}
+
 /// Reads a member that is there, so that `null` is an error unless `T` itself takes it.
 fn present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
 where
@@ -233,7 +241,7 @@ mod tests {
             extra: json!({"a": 1, "b": 2}).as_object().unwrap().clone(),
             archived: true,
             picture: Some(PictureId::parse("saw").unwrap()),
-            picture_attachment_id: None,
+            image_ids: Vec::new(),
             primary_image_id: None,
             created_at: String::new(),
             updated_at: String::new(),
@@ -286,41 +294,34 @@ mod tests {
     }
 
     #[test]
-    fn a_drawing_and_an_upload_clear_each_other_and_null_clears_only_its_own() {
-        let mut chosen = stored();
-        chosen.picture = None;
-        chosen.picture_attachment_id = Some(AttachmentId(7));
-        let pictures = |item: &Item, change| {
-            let draft = patch(change).unwrap().apply(item).unwrap();
-            (draft.picture.map(String::from), draft.picture_attachment_id)
+    fn a_picture_order_takes_each_attachment_once_and_not_too_many() {
+        let apply = |ids: Value| {
+            patch(json!({ "picture_attachment_ids": ids }))
+                .unwrap()
+                .apply(&stored())
         };
-        let saw = Some("saw".to_owned());
-        let upload = Some(AttachmentId(7));
+        let ids = |count: usize| json!((1..=count).collect::<Vec<_>>());
 
-        for (item, change, expected) in [
-            (
-                &stored(),
-                json!({"picture_attachment_id": 7}),
-                (None, upload),
-            ),
-            (&chosen, json!({"picture": "saw"}), (saw.clone(), None)),
-            (&chosen, json!({"picture": null}), (None, upload)),
-            (
-                &stored(),
-                json!({"picture_attachment_id": null}),
-                (saw.clone(), None),
-            ),
-            (&chosen, json!({"name": "awl"}), (None, upload)),
-            (
-                &chosen,
-                json!({"picture": "saw", "picture_attachment_id": null}),
-                (saw.clone(), None),
-            ),
-        ] {
-            assert_eq!(pictures(item, change.clone()), expected, "{change}");
-        }
-        let both = patch(json!({"picture": "saw", "picture_attachment_id": 7})).unwrap();
-        assert_eq!(both.apply(&stored()), Err(ValidationError::TwoPictures));
+        assert!(apply(json!([])).is_ok());
+        assert!(apply(ids(MAX_ORDERED_PICTURES)).is_ok());
+        assert_eq!(
+            apply(ids(MAX_ORDERED_PICTURES + 1)),
+            Err(ValidationError::TooManyPictures(MAX_ORDERED_PICTURES + 1))
+        );
+        assert_eq!(
+            apply(json!([3, 1, 3])),
+            Err(ValidationError::DuplicatePicture(3))
+        );
+    }
+
+    #[test]
+    fn a_picture_order_leaves_the_drawing_as_it_is() {
+        let patched = patch(json!({"picture_attachment_ids": [7]}))
+            .unwrap()
+            .apply(&stored())
+            .unwrap();
+
+        assert_eq!(patched.picture, stored().picture);
     }
 
     #[test]
@@ -332,6 +333,7 @@ mod tests {
             "extra",
             "archived",
             "tag_ids",
+            "picture_attachment_ids",
         ] {
             assert!(patch(json!({ member: null })).is_err(), "{member}");
         }
@@ -349,7 +351,7 @@ mod tests {
             json!({"tag_ids": []}),
             json!({"tag_ids": [1]}),
             json!({"picture": null}),
-            json!({"picture_attachment_id": null}),
+            json!({"picture_attachment_ids": []}),
         ] {
             assert!(!patch(change).unwrap().is_empty());
         }

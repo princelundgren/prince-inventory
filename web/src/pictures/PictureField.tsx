@@ -6,11 +6,10 @@ import { HStack } from '@astryxdesign/core/HStack';
 import { Icon } from '@astryxdesign/core/Icon';
 import { Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
-import { useQuery } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { Item } from '../api/generated/model';
-import { fileKind, IMAGE_TYPES } from '../files/file-kind';
-import { filesQuery, thumbnailAddress } from '../files/files-query';
+import { IMAGE_TYPES } from '../files/file-kind';
+import { thumbnailAddress } from '../files/files-query';
 import { useImageFallback } from '../files/use-image-fallback';
 import { PhotoIcon } from '../icons';
 import { DRAWING_TILE } from './drawing-tile';
@@ -39,18 +38,10 @@ export function PictureField(props: PictureFieldProps) {
   const [isOpen, setIsOpen] = useState(false);
   const chooseButton = useRef<HTMLButtonElement>(null);
   const id = useId();
-  const openedPicture = item?.picture ?? '';
-  const files = useQuery({
-    ...filesQuery('item', item?.id ?? 0),
-    enabled: item !== undefined && openedPicture !== '' && picture === '',
-  });
-  const oldestImage = files.data?.find(({ mime_type }) => fileKind(mime_type) === 'image');
   const preview = picturePreview({
     upload,
     picture,
-    openedPicture,
     shownUploadId: item?.primary_image_id ?? null,
-    oldestUploadId: files.data === undefined ? undefined : (oldestImage?.id ?? null),
   });
   const builtIn = useDrawing(
     preview.kind === 'built-in' ? preview.id : null,
@@ -83,7 +74,6 @@ export function PictureField(props: PictureFieldProps) {
     uploaded: 'Uploaded picture',
     'built-in': builtIn.name ?? (builtIn.isPending ? '' : picture),
     suggested: builtIn.name === undefined ? 'No picture' : `Suggested: ${builtIn.name}`,
-    pending: files.isError ? 'Could not load the item’s files' : '',
   }[preview.kind];
 
   return (
@@ -126,7 +116,7 @@ export function PictureField(props: PictureFieldProps) {
                 aria-haspopup="dialog"
                 onClick={() => setIsOpen(true)}
               />
-              {preview.kind === 'built-in' && (
+              {upload === null && picture !== '' && (
                 <Button
                   label="Remove built-in picture"
                   variant="ghost"
@@ -150,6 +140,7 @@ export function PictureField(props: PictureFieldProps) {
         />
         {preview.kind === 'uploaded' && (
           <Text type="supporting" color="secondary">
+            {picture !== '' && 'The built-in picture shows only while there are no photos. '}
             Uploaded pictures are removed under Files on the item’s page.
           </Text>
         )}

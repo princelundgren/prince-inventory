@@ -524,43 +524,78 @@ async fn items_can_be_created_and_patched_with_tags_atomically() {
 }
 
 #[tokio::test]
-async fn the_shown_image_follows_the_choice_of_picture() {
+async fn pictures_come_in_the_chosen_order_and_new_ones_last() {
     let (service, _dir) = service().await;
     let saw = service
         .create_item(&ItemDraft::new("saw"))
         .await
         .unwrap()
         .id;
-    let attach = async |item, name: &str, mime: &str| {
-        let target = AttachmentTarget::Item(item);
+    let attach = async |name: &str, mime: &str| {
+        let target = AttachmentTarget::Item(saw);
         let attached = service.attach(target, name, mime, name.into());
         attached.await.unwrap().id
     };
-    let first = attach(saw, "first.png", "image/png").await;
-    let second = attach(saw, "second.png", "IMAGE/PNG; x=1").await;
-    let change = async |body: serde_json::Value| {
-        let patch: ItemPatch = serde_json::from_value(body).unwrap();
-        let item = service.patch_item(saw, &patch).await.unwrap();
-        (item.picture_attachment_id, item.primary_image_id)
+    let first = attach("first.png", "image/png").await;
+    attach("manual.pdf", "application/pdf").await;
+    let second = attach("second.png", "IMAGE/PNG; x=1").await;
+    let third = attach("third.png", "image/png").await;
+    let order = async |ids: &[AttachmentId]| {
+        let patch = ItemPatch {
+            picture_attachment_ids: Some(ids.to_vec()),
+            ..ItemPatch::default()
+        };
+        service.patch_item(saw, &patch).await.unwrap().image_ids
     };
-    let shown = async || service.get_item(saw).await.unwrap().primary_image_id;
+    let shown = async || service.get_item(saw).await.unwrap();
 
-    assert_eq!(shown().await, Some(first));
-    let chosen = change(json!({"picture_attachment_id": second.0})).await;
-    assert_eq!(chosen, (Some(second), Some(second)));
-    assert_eq!(change(json!({"picture": "saw"})).await, (None, None));
-    attach(saw, "third.png", "image/png").await;
-    assert_eq!(shown().await, None);
-    assert_eq!(change(json!({"picture": null})).await, (None, Some(first)));
+    assert_eq!(shown().await.image_ids, [first, second, third]);
+    assert_eq!(order(&[third, first]).await, [third, first, second]);
+    assert_eq!(shown().await.primary_image_id, Some(third));
+    // Naming fewer than before takes the rest out of the order.
+    assert_eq!(order(&[second]).await, [second, first, third]);
+    let fourth = attach("fourth.png", "image/png").await;
+    assert_eq!(shown().await.image_ids, [second, first, third, fourth]);
 
-    change(json!({"picture_attachment_id": second.0})).await;
-    service.delete_attachment(second).await.unwrap();
-    let item = service.get_item(saw).await.unwrap();
-    assert_eq!(item.picture_attachment_id, None);
-    assert_eq!(item.primary_image_id, Some(first));
+    order(&[third, second]).await;
+    service.delete_attachment(third).await.unwrap();
+    assert_eq!(shown().await.image_ids, [second, first, fourth]);
+    assert_eq!(shown().await.primary_image_id, Some(second));
 
-    change(json!({"picture_attachment_id": first.0})).await;
-    service.delete_item(saw).await.unwrap();
+    assert_eq!(order(&[]).await, [first, second, fourth]);
+    let listed = service
+        .list_items(
+            &prince_inventory_core::ItemFilter::default(),
+            PageRequest::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(listed.items[0].image_ids, [first, second, fourth]);
+}
+
+#[tokio::test]
+async fn a_photo_wins_over_the_drawing_which_stays() {
+    let (service, _dir) = service().await;
+    let mut draft = ItemDraft::new("saw");
+    draft.picture = serde_json::from_value(serde_json::json!("saw")).unwrap();
+    let saw = service.create_item(&draft).await.unwrap();
+    assert_eq!(saw.primary_image_id, None);
+    let target = AttachmentTarget::Item(saw.id);
+    let photo = service.attach(target, "a.png", "image/png", "png".into());
+    let photo = photo.await.unwrap().id;
+
+    let with_photo = service.get_item(saw.id).await.unwrap();
+    assert_eq!(with_photo.primary_image_id, Some(photo));
+    assert_eq!(with_photo.picture, saw.picture);
+
+    let patch = serde_json::from_value(serde_json::json!({"picture": "awl"})).unwrap();
+    let redrawn = service.patch_item(saw.id, &patch).await.unwrap();
+    assert_eq!(redrawn.primary_image_id, Some(photo));
+
+    service.delete_attachment(photo).await.unwrap();
+    let without = service.get_item(saw.id).await.unwrap();
+    assert_eq!(without.primary_image_id, None);
+    assert_eq!(without.picture, redrawn.picture);
 }
 
 #[tokio::test]
@@ -587,7 +622,7 @@ async fn only_an_image_of_the_item_itself_can_be_its_picture() {
     for id in refused {
         let patch = ItemPatch {
             name: Some("renamed".to_owned()),
-            picture_attachment_id: Some(Some(AttachmentId(id))),
+            picture_attachment_ids: Some(vec![AttachmentId(id)]),
             ..ItemPatch::default()
         };
         let error = service.patch_item(saw.id, &patch).await.unwrap_err();

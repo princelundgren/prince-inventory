@@ -1,13 +1,12 @@
 use std::cell::Cell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::io::{self, BufReader, Read, Write};
 use std::mem::{Discriminant, discriminant};
 
 use flate2::read::GzDecoder;
 use prince_inventory_core::{
-    ArchiveChecker, ArchiveError, ArchiveRecord, Attachment, AttachmentTarget, LastIds,
-    MAX_ARCHIVE_JSON_BYTES, MAX_ARCHIVE_RECORD_BYTES, PictureId, Sha256Digest, inline_image_mime,
-    read_inventory,
+    ArchiveChecker, ArchiveError, ArchiveRecord, Attachment, LastIds, MAX_ARCHIVE_JSON_BYTES,
+    MAX_ARCHIVE_RECORD_BYTES, Sha256Digest, read_inventory,
 };
 use sha2::{Digest, Sha256};
 use tempfile::{NamedTempFile, TempPath};
@@ -40,8 +39,6 @@ pub(super) struct Inventory {
     pub(super) last_ids: LastIds,
     /// The digest of the records as an export writes them, whatever the last IDs
     pub(super) records: Sha256Digest,
-    /// The drawing of each item that has one, which an older archive's photo can have replaced
-    pub(super) pictures: BTreeMap<i64, PictureId>,
     /// The size of each file the attachments name
     file_sizes: HashMap<Sha256Digest, u64>,
 }
@@ -187,7 +184,7 @@ pub(super) fn check_inventory(
         },
         failure: &failure,
     });
-    let begin = |version, last_ids| {
+    let begin = |_, last_ids| {
         let head = inventory_head(last_ids).map_err(|error| refused(error.to_string()))?;
         Ok(Check {
             exported_bytes: (head.len() + EMPTY_SECTIONS.len()) as u64,
@@ -196,8 +193,6 @@ pub(super) fn check_inventory(
             last_ids,
             checker: ArchiveChecker::for_restore(last_ids)?,
             records: Sha256::new(),
-            version,
-            pictures: BTreeMap::new(),
             file_sizes: HashMap::new(),
         })
     };
@@ -210,15 +205,10 @@ pub(super) fn check_inventory(
         .checker
         .finish()
         .map_err(ServiceError::InvalidArchive)?;
-    let mut records = check.records;
-    for (item, picture) in &check.pictures {
-        records.update(format!("{item}={};", picture.as_str()));
-    }
     Ok(Inventory {
         content,
         last_ids: check.last_ids,
-        records: digest_of(records),
-        pictures: check.pictures,
+        records: digest_of(check.records),
         file_sizes: check.file_sizes,
     })
 }
@@ -232,8 +222,6 @@ struct Check {
     last_ids: LastIds,
     checker: ArchiveChecker,
     records: Sha256,
-    version: u32,
-    pictures: BTreeMap<i64, PictureId>,
     file_sizes: HashMap<Sha256Digest, u64>,
 }
 
@@ -254,13 +242,14 @@ impl Check {
                 serde_json::to_vec(tag)
             }
             ArchiveRecord::Item(item) => {
+                item.item.image_ids.clear();
                 item.item.primary_image_id = None;
                 self.checker.item(item)?;
                 serde_json::to_vec(item)
             }
             ArchiveRecord::Attachment(attachment) => {
                 self.checker.attachment(attachment)?;
-                self.expect_file(attachment)?;
+                self.expect_file(&attachment.attachment)?;
                 serde_json::to_vec(attachment)
             }
             ArchiveRecord::Comment(comment) => {
@@ -283,27 +272,7 @@ impl Check {
                 "an export of it takes more than {limit} bytes"
             )));
         }
-        match &mut record {
-            // Hashed at the end, since only the attachments show which of them stay.
-            ArchiveRecord::Item(item) => {
-                if let Some(picture) = item.item.picture.take() {
-                    self.pictures.insert(item.item.id.0, picture);
-                }
-                let json = serde_json::to_vec(item).map_err(|error| refused(error.to_string()))?;
-                self.records.update(&json);
-            }
-            ArchiveRecord::Attachment(attachment) => {
-                // Before version 4 a photo was shown in place of the drawing, and still is.
-                if self.version < 4
-                    && let AttachmentTarget::Item(item) = attachment.target
-                    && inline_image_mime(attachment.mime_type.as_str()).is_some()
-                {
-                    self.pictures.remove(&item.0);
-                }
-                self.records.update(&json);
-            }
-            _ => self.records.update(&json),
-        }
+        self.records.update(&json);
         Ok(())
     }
 
@@ -446,8 +415,7 @@ mod tests {
             let item = json!({
                 "id": 1, "name": "saw", "description": description, "quantity": 1,
                 "location_id": null, "extra": {}, "archived": false, "picture": null,
-                "picture_attachment_id": null,
-                "primary_image_id": null, "created_at": TIME, "updated_at": TIME, "tag_ids": TAGS.collect::<Vec<_>>(),
+                "image_ids": [], "primary_image_id": null, "created_at": TIME, "updated_at": TIME, "tag_ids": TAGS.collect::<Vec<_>>(),
             });
             item.to_string()
         };
