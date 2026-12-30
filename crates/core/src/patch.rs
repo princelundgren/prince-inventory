@@ -4,7 +4,10 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
-use crate::{Item, ItemDraft, Location, LocationDraft, LocationId, PictureId, Quantity, TagId};
+use crate::{
+    AttachmentId, Item, ItemDraft, Location, LocationDraft, LocationId, PictureId, Quantity, TagId,
+    ValidationError,
+};
 
 /// A change to an item. In `extra`, a `null` removes that key and keys left out are kept.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -53,13 +56,21 @@ pub struct ItemPatch {
     )]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub archived: Option<bool>,
-    /// `null` removes the item's picture.
+    /// `null` removes the item's drawing. A name also clears `picture_attachment_id`.
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
     pub picture: Option<Option<PictureId>>,
+    /// An inline image attached to this item, which also clears `picture`; `null` removes the
+    /// choice.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub picture_attachment_id: Option<Option<AttachmentId>>,
     /// Replaces the item's tags.
     #[serde(
         default,
@@ -83,6 +94,7 @@ impl ItemPatch {
                 extra,
                 archived: None,
                 picture: None,
+                picture_attachment_id: None,
                 tag_ids: None,
             } if extra.as_ref().is_none_or(Map::is_empty)
         )
@@ -90,8 +102,15 @@ impl ItemPatch {
 
     /// The writable fields `item` has once patched. Because [`Item`] does not carry its tags,
     /// `tag_ids` is empty when this patch omits it.
-    pub fn apply(&self, item: &Item) -> ItemDraft {
-        ItemDraft {
+    ///
+    /// Fails if the patch sets both `picture` and `picture_attachment_id`.
+    pub fn apply(&self, item: &Item) -> Result<ItemDraft, ValidationError> {
+        let drawing = self.picture.as_ref().and_then(Option::as_ref);
+        let upload = self.picture_attachment_id.flatten();
+        if drawing.is_some() && upload.is_some() {
+            return Err(ValidationError::TwoPictures);
+        }
+        Ok(ItemDraft {
             name: self.name.clone().unwrap_or_else(|| item.name.clone()),
             description: self
                 .description
@@ -101,9 +120,15 @@ impl ItemPatch {
             location_id: self.location_id.unwrap_or(item.location_id),
             extra: merged(&item.extra, self.extra.as_ref()),
             archived: self.archived.unwrap_or(item.archived),
-            picture: self.picture.clone().unwrap_or_else(|| item.picture.clone()),
+            picture: match &self.picture {
+                Some(picture) => picture.clone(),
+                None => item.picture.clone().filter(|_| upload.is_none()),
+            },
+            picture_attachment_id: self
+                .picture_attachment_id
+                .unwrap_or_else(|| item.picture_attachment_id.filter(|_| drawing.is_none())),
             tag_ids: self.tag_ids.clone().unwrap_or_default(),
-        }
+        })
     }
 }
 
@@ -208,6 +233,7 @@ mod tests {
             extra: json!({"a": 1, "b": 2}).as_object().unwrap().clone(),
             archived: true,
             picture: Some(PictureId::parse("saw").unwrap()),
+            picture_attachment_id: None,
             primary_image_id: None,
             created_at: String::new(),
             updated_at: String::new(),
@@ -220,7 +246,10 @@ mod tests {
 
     #[test]
     fn members_left_out_stay_as_they_are() {
-        let patched = patch(json!({"name": "awl"})).unwrap().apply(&stored());
+        let patched = patch(json!({"name": "awl"}))
+            .unwrap()
+            .apply(&stored())
+            .unwrap();
 
         assert_eq!(patched.name, "awl");
         assert_eq!(patched.description, "rusty");
@@ -233,7 +262,7 @@ mod tests {
     fn null_clears_the_location_and_removes_one_extra_key() {
         let change = json!({"location_id": null, "extra": {"a": null, "c": 3}});
 
-        let patched = patch(change.clone()).unwrap().apply(&stored());
+        let patched = patch(change.clone()).unwrap().apply(&stored()).unwrap();
 
         assert_eq!(patched.location_id, None);
         assert_eq!(Value::Object(patched.extra), json!({"b": 2, "c": 3}));
@@ -245,7 +274,7 @@ mod tests {
 
     #[test]
     fn a_picture_is_kept_set_or_cleared() {
-        let picture = |change| patch(change).unwrap().apply(&stored()).picture;
+        let picture = |change| patch(change).unwrap().apply(&stored()).unwrap().picture;
 
         assert_eq!(picture(json!({})), stored().picture);
         assert_eq!(
@@ -254,6 +283,44 @@ mod tests {
         );
         assert_eq!(picture(json!({"picture": null})), None);
         assert!(patch(json!({"picture": "An awl"})).is_err());
+    }
+
+    #[test]
+    fn a_drawing_and_an_upload_clear_each_other_and_null_clears_only_its_own() {
+        let mut chosen = stored();
+        chosen.picture = None;
+        chosen.picture_attachment_id = Some(AttachmentId(7));
+        let pictures = |item: &Item, change| {
+            let draft = patch(change).unwrap().apply(item).unwrap();
+            (draft.picture.map(String::from), draft.picture_attachment_id)
+        };
+        let saw = Some("saw".to_owned());
+        let upload = Some(AttachmentId(7));
+
+        for (item, change, expected) in [
+            (
+                &stored(),
+                json!({"picture_attachment_id": 7}),
+                (None, upload),
+            ),
+            (&chosen, json!({"picture": "saw"}), (saw.clone(), None)),
+            (&chosen, json!({"picture": null}), (None, upload)),
+            (
+                &stored(),
+                json!({"picture_attachment_id": null}),
+                (saw.clone(), None),
+            ),
+            (&chosen, json!({"name": "awl"}), (None, upload)),
+            (
+                &chosen,
+                json!({"picture": "saw", "picture_attachment_id": null}),
+                (saw.clone(), None),
+            ),
+        ] {
+            assert_eq!(pictures(item, change.clone()), expected, "{change}");
+        }
+        let both = patch(json!({"picture": "saw", "picture_attachment_id": 7})).unwrap();
+        assert_eq!(both.apply(&stored()), Err(ValidationError::TwoPictures));
     }
 
     #[test]
@@ -282,6 +349,7 @@ mod tests {
             json!({"tag_ids": []}),
             json!({"tag_ids": [1]}),
             json!({"picture": null}),
+            json!({"picture_attachment_id": null}),
         ] {
             assert!(!patch(change).unwrap().is_empty());
         }
@@ -295,7 +363,10 @@ mod tests {
             serde_json::to_value(&with_tags).unwrap(),
             json!({"tag_ids": [3, 1]})
         );
-        assert_eq!(with_tags.apply(&stored()).tag_ids, vec![TagId(3), TagId(1)]);
+        assert_eq!(
+            with_tags.apply(&stored()).unwrap().tag_ids,
+            vec![TagId(3), TagId(1)]
+        );
 
         let cleared = patch(json!({"tag_ids": []})).unwrap();
         assert_eq!(cleared.tag_ids, Some(Vec::new()));

@@ -1,7 +1,7 @@
 use prince_inventory_core::{
     AttachmentId, AttachmentTarget, CommentTarget, EntityType, Item, ItemDraft, ItemFilter, ItemId,
-    ItemPatch, LocationId, Page, PageRequest, PictureId, Quantity, check_extra_size,
-    validate_description, validate_name,
+    ItemPatch, LocationId, Page, PageRequest, PictureId, Quantity, ValidationError,
+    check_extra_size, inline_image_mime, validate_description, validate_name,
 };
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
@@ -18,8 +18,10 @@ macro_rules! select_items {
     ($($tail:tt)+) => {
         concat!(
             "SELECT id, name, description, quantity, location_id, extra, archived, picture, ",
-            crate::service::attachments::primary_image_id_sql!("item", "items.id"),
-            ", created_at, updated_at FROM items ",
+            "picture_attachment_id, CASE WHEN picture IS NULL ",
+            "THEN COALESCE(picture_attachment_id, ",
+            crate::service::attachments::first_image_id_sql!("item", "items.id"),
+            ") END AS primary_image_id, created_at, updated_at FROM items ",
             $($tail)+
         )
     };
@@ -32,6 +34,14 @@ impl Service {
     pub async fn create_item(&self, draft: &ItemDraft) -> ServiceResult<Item> {
         let name = validate_name(&draft.name)?;
         validate_description(&draft.description)?;
+        if let Some(attachment) = draft.picture_attachment_id {
+            return Err(match draft.picture {
+                Some(_) => ValidationError::TwoPictures,
+                // A new item has no attachments yet.
+                None => ValidationError::NotAnItemImage(attachment.0),
+            }
+            .into());
+        }
         let mut tx = self.begin_write().await?;
         let extra = extra_for_new_record(&mut tx, EntityType::Item, &draft.extra).await?;
         let id = sqlx::query(
@@ -100,7 +110,10 @@ impl Service {
             return self.get_item(id).await;
         }
         let mut tx = self.begin_write().await?;
-        let draft = patch.apply(&fetch_item(&mut tx, id).await?);
+        let draft = patch.apply(&fetch_item(&mut tx, id).await?)?;
+        if let Some(Some(attachment)) = patch.picture_attachment_id {
+            require_item_image(&mut tx, id, attachment).await?;
+        }
         let name = validate_name(&draft.name)?;
         validate_description(&draft.description)?;
         if let Some(extra) = &patch.extra
@@ -112,7 +125,7 @@ impl Service {
         }
         sqlx::query(
             "UPDATE items SET name = ?, description = ?, quantity = COALESCE(?, quantity), \
-             location_id = ?, extra = ?, archived = ?, picture = ?, \
+             location_id = ?, extra = ?, archived = ?, picture = ?, picture_attachment_id = ?, \
              updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
         )
         .bind(name)
@@ -122,6 +135,7 @@ impl Service {
         .bind(Json(&draft.extra))
         .bind(draft.archived)
         .bind(draft.picture.as_ref().map(PictureId::as_str))
+        .bind(draft.picture_attachment_id.map(|id| id.0))
         .bind(id.0)
         .execute(&mut *tx)
         .await
@@ -196,7 +210,25 @@ pub(super) async fn fetch_item(conn: &mut SqliteConnection, id: ItemId) -> Servi
     Ok(item_from_row(&row)?)
 }
 
-/// The location is the only foreign key an item has.
+async fn require_item_image(
+    conn: &mut SqliteConnection,
+    item: ItemId,
+    attachment: AttachmentId,
+) -> ServiceResult<()> {
+    let mime: Option<String> = sqlx::query_scalar(
+        "SELECT mime_type FROM attachments WHERE id = ? AND entity_type = 'item' AND entity_id = ?",
+    )
+    .bind(attachment.0)
+    .bind(item.0)
+    .fetch_optional(conn)
+    .await?;
+    if mime.as_deref().and_then(inline_image_mime).is_none() {
+        return Err(ValidationError::NotAnItemImage(attachment.0).into());
+    }
+    Ok(())
+}
+
+/// The location is the only foreign key an item write can violate.
 fn missing_location(err: sqlx::Error, location: Option<LocationId>) -> ServiceError {
     match (&err, location) {
         (sqlx::Error::Database(db), Some(id)) if db.is_foreign_key_violation() => {
@@ -223,6 +255,9 @@ pub(super) fn item_from_row(row: &SqliteRow) -> Result<Item, sqlx::Error> {
             .map(PictureId::try_from)
             .transpose()
             .map_err(|err| sqlx::Error::Decode(Box::new(err)))?,
+        picture_attachment_id: row
+            .try_get::<Option<i64>, _>("picture_attachment_id")?
+            .map(AttachmentId),
         primary_image_id: row
             .try_get::<Option<i64>, _>("primary_image_id")?
             .map(AttachmentId),

@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::io::{self, BufReader};
 
 use prince_inventory_core::{
@@ -208,13 +209,13 @@ impl Service {
                     reason: "its records are no longer stored".to_owned(),
                 })
             };
-            read_inventory(content, |_| Ok(()), send)
+            read_inventory(content, |_, _| Ok(()), send)
         });
         let mut stored = Ok(());
         while stored.is_ok()
             && let Some(record) = records.recv().await
         {
-            stored = insert_record(&mut tx, record).await;
+            stored = insert_record(&mut tx, record, &inventory.pictures).await;
         }
         drop(records);
         // Also after a failure, since some systems need the file closed before it can be removed.
@@ -277,14 +278,18 @@ fn given_out(wanted: LastIds, own: LastIds) -> bool {
         && wanted.comment <= own.comment
 }
 
-async fn insert_record(conn: &mut SqliteConnection, record: ArchiveRecord) -> ServiceResult<()> {
+async fn insert_record(
+    conn: &mut SqliteConnection,
+    record: ArchiveRecord,
+    pictures: &BTreeMap<i64, PictureId>,
+) -> ServiceResult<()> {
     match record {
         ArchiveRecord::Field(field) => {
             insert_field(conn, field.entity_type, &field.key, &field.field).await
         }
         ArchiveRecord::Location(location) => insert_location(conn, &location).await,
         ArchiveRecord::Tag(tag) => insert_tag(conn, &tag).await,
-        ArchiveRecord::Item(item) => insert_item(conn, &item).await,
+        ArchiveRecord::Item(item) => insert_item(conn, &item, pictures.get(&item.item.id.0)).await,
         ArchiveRecord::Attachment(attachment) => insert_attachment(conn, &attachment).await,
         ArchiveRecord::Comment(comment) => insert_comment(conn, &comment).await,
     }
@@ -320,6 +325,7 @@ async fn insert_tag(conn: &mut SqliteConnection, tag: &Tag) -> ServiceResult<()>
 async fn insert_item(
     conn: &mut SqliteConnection,
     ArchivedItem { item, tag_ids }: &ArchivedItem,
+    picture: Option<&PictureId>,
 ) -> ServiceResult<()> {
     // Before the item, which is then indexed for search once, and not again for each tag.
     sqlx::query("INSERT INTO item_tags (item_id, tag_id) SELECT ?, value FROM json_each(?)")
@@ -329,7 +335,8 @@ async fn insert_item(
         .await?;
     sqlx::query(
         "INSERT INTO items (id, name, description, quantity, location_id, extra, archived, \
-         picture, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+         picture, picture_attachment_id, created_at, updated_at) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(item.id.0)
     .bind(&item.name)
@@ -338,7 +345,8 @@ async fn insert_item(
     .bind(item.location_id.map(|id| id.0))
     .bind(Json(&item.extra))
     .bind(item.archived)
-    .bind(item.picture.as_ref().map(PictureId::as_str))
+    .bind(picture.map(PictureId::as_str))
+    .bind(item.picture_attachment_id.map(|id| id.0))
     .bind(&item.created_at)
     .bind(&item.updated_at)
     .execute(conn)

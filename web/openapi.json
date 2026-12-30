@@ -4471,6 +4471,7 @@
           "extra",
           "archived",
           "picture",
+          "picture_attachment_id",
           "primary_image_id",
           "created_at",
           "updated_at"
@@ -4512,7 +4513,18 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/PictureId",
-                "description": "The picture library name whose drawing stands in for a photo, or `null`."
+                "description": "The picture library name whose drawing is the item's picture, or `null`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "picture_attachment_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AttachmentId",
+                "description": "The uploaded image chosen as the item's picture, or `null`."
               },
               {
                 "type": "null"
@@ -4523,7 +4535,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/AttachmentId",
-                "description": "The oldest attachment that is an inline image, or `null`. Derived, so it cannot be set."
+                "description": "The uploaded image to show, or `null`: none while `picture` is set, else\n`picture_attachment_id`, else the oldest inline image. Derived, so it cannot be set."
               },
               {
                 "type": "null"
@@ -4575,7 +4587,18 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/PictureId",
-                "description": "The picture library name whose drawing stands in for a photo."
+                "description": "The picture library name whose drawing is the item's picture."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "picture_attachment_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AttachmentId",
+                "description": "An inline image attached to this item, to be its picture. A new item has none yet."
               },
               {
                 "type": "null"
@@ -4635,7 +4658,18 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/PictureId",
-                "description": "`null` removes the item's picture."
+                "description": "`null` removes the item's drawing. A name also clears `picture_attachment_id`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "picture_attachment_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AttachmentId",
+                "description": "An inline image attached to this item, which also clears `picture`; `null` removes the\nchoice."
               },
               {
                 "type": "null"
@@ -5008,6 +5042,7 @@
                 "extra",
                 "archived",
                 "picture",
+                "picture_attachment_id",
                 "primary_image_id",
                 "created_at",
                 "updated_at"
@@ -5049,7 +5084,18 @@
                   "oneOf": [
                     {
                       "$ref": "#/components/schemas/PictureId",
-                      "description": "The picture library name whose drawing stands in for a photo, or `null`."
+                      "description": "The picture library name whose drawing is the item's picture, or `null`."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "picture_attachment_id": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/AttachmentId",
+                      "description": "The uploaded image chosen as the item's picture, or `null`."
                     },
                     {
                       "type": "null"
@@ -5060,7 +5106,7 @@
                   "oneOf": [
                     {
                       "$ref": "#/components/schemas/AttachmentId",
-                      "description": "The oldest attachment that is an inline image, or `null`. Derived, so it cannot be set."
+                      "description": "The uploaded image to show, or `null`: none while `picture` is set, else\n`picture_attachment_id`, else the oldest inline image. Derived, so it cannot be set."
                     },
                     {
                       "type": "null"

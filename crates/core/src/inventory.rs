@@ -71,11 +71,16 @@ pub struct Item {
     pub location_id: Option<LocationId>,
     pub extra: Map<String, Value>,
     pub archived: bool,
-    /// The picture library name whose drawing stands in for a photo, or `null`.
+    /// The picture library name whose drawing is the item's picture, or `null`.
     #[serde(default)]
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub picture: Option<PictureId>,
-    /// The oldest attachment that is an inline image, or `null`. Derived, so it cannot be set.
+    /// The uploaded image chosen as the item's picture, or `null`.
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub picture_attachment_id: Option<AttachmentId>,
+    /// The uploaded image to show, or `null`: none while `picture` is set, else
+    /// `picture_attachment_id`, else the oldest inline image. Derived, so it cannot be set.
     #[serde(default)]
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub primary_image_id: Option<AttachmentId>,
@@ -100,10 +105,13 @@ pub struct ItemDraft {
     pub extra: Map<String, Value>,
     #[serde(default)]
     pub archived: bool,
-    /// The picture library name whose drawing stands in for a photo.
+    /// The picture library name whose drawing is the item's picture.
     // Left out when there is none, which a server older than pictures would refuse.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub picture: Option<PictureId>,
+    /// An inline image attached to this item, to be its picture. A new item has none yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture_attachment_id: Option<AttachmentId>,
     /// Tags to put on the item.
     #[serde(default)]
     pub tag_ids: Vec<TagId>,
@@ -124,6 +132,7 @@ impl ItemDraft {
             extra: Map::new(),
             archived: false,
             picture: None,
+            picture_attachment_id: None,
             tag_ids: Vec::new(),
         }
     }

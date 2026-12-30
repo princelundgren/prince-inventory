@@ -2,8 +2,9 @@ mod common;
 
 use common::{define, service};
 use prince_inventory_core::{
-    ArchivedFilter, EntityType, FieldType, ItemDraft, ItemId, ItemPatch, LocationDraft, LocationId,
-    LocationPatch, MAX_DESCRIPTION_LEN, PageRequest, Quantity, TagId, ValidationError,
+    ArchivedFilter, AttachmentId, AttachmentTarget, EntityType, FieldType, ItemDraft, ItemId,
+    ItemPatch, LocationDraft, LocationId, LocationPatch, MAX_DESCRIPTION_LEN, PageRequest,
+    Quantity, TagId, ValidationError,
 };
 use prince_inventory_server::service::{Entity, ServiceError};
 use serde_json::json;
@@ -520,4 +521,84 @@ async fn items_can_be_created_and_patched_with_tags_atomically() {
         .await
         .unwrap();
     assert!(service.item_tags(created.id).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn the_shown_image_follows_the_choice_of_picture() {
+    let (service, _dir) = service().await;
+    let saw = service
+        .create_item(&ItemDraft::new("saw"))
+        .await
+        .unwrap()
+        .id;
+    let attach = async |item, name: &str, mime: &str| {
+        let target = AttachmentTarget::Item(item);
+        let attached = service.attach(target, name, mime, name.into());
+        attached.await.unwrap().id
+    };
+    let first = attach(saw, "first.png", "image/png").await;
+    let second = attach(saw, "second.png", "IMAGE/PNG; x=1").await;
+    let change = async |body: serde_json::Value| {
+        let patch: ItemPatch = serde_json::from_value(body).unwrap();
+        let item = service.patch_item(saw, &patch).await.unwrap();
+        (item.picture_attachment_id, item.primary_image_id)
+    };
+    let shown = async || service.get_item(saw).await.unwrap().primary_image_id;
+
+    assert_eq!(shown().await, Some(first));
+    let chosen = change(json!({"picture_attachment_id": second.0})).await;
+    assert_eq!(chosen, (Some(second), Some(second)));
+    assert_eq!(change(json!({"picture": "saw"})).await, (None, None));
+    attach(saw, "third.png", "image/png").await;
+    assert_eq!(shown().await, None);
+    assert_eq!(change(json!({"picture": null})).await, (None, Some(first)));
+
+    change(json!({"picture_attachment_id": second.0})).await;
+    service.delete_attachment(second).await.unwrap();
+    let item = service.get_item(saw).await.unwrap();
+    assert_eq!(item.picture_attachment_id, None);
+    assert_eq!(item.primary_image_id, Some(first));
+
+    change(json!({"picture_attachment_id": first.0})).await;
+    service.delete_item(saw).await.unwrap();
+}
+
+#[tokio::test]
+async fn only_an_image_of_the_item_itself_can_be_its_picture() {
+    let (service, _dir) = service().await;
+    let saw = service.create_item(&ItemDraft::new("saw")).await.unwrap();
+    let awl = service
+        .create_item(&ItemDraft::new("awl"))
+        .await
+        .unwrap()
+        .id;
+    let shelf = LocationDraft::new("shelf");
+    let shelf = service.create_location(&shelf).await.unwrap().id;
+    let mut refused = vec![99];
+    for (target, mime) in [
+        (AttachmentTarget::Item(saw.id), "application/pdf"),
+        (AttachmentTarget::Item(awl), "image/png"),
+        (AttachmentTarget::Location(shelf), "image/png"),
+    ] {
+        let attached = service.attach(target, "a", mime, mime.into());
+        refused.push(attached.await.unwrap().id.0);
+    }
+
+    for id in refused {
+        let patch = ItemPatch {
+            name: Some("renamed".to_owned()),
+            picture_attachment_id: Some(Some(AttachmentId(id))),
+            ..ItemPatch::default()
+        };
+        let error = service.patch_item(saw.id, &patch).await.unwrap_err();
+
+        assert!(
+            matches!(
+                error,
+                ServiceError::Validation(ValidationError::NotAnItemImage(refused)) if refused == id
+            ),
+            "{error}"
+        );
+    }
+    assert_eq!(service.get_item(saw.id).await.unwrap().name, "saw");
 }

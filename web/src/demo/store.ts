@@ -274,6 +274,12 @@ export class DemoStore {
   }
 
   createItem(draft: ItemDraft): Item {
+    const upload = draft.picture_attachment_id ?? null;
+    if (upload !== null) {
+      // A new item has no attachments yet.
+      rejectTwoPictures(draft.picture, upload);
+      throw notAnItemImage(upload);
+    }
     const name = validateName(draft.name, 'name');
     const description = validateDescription(draft.description ?? '');
     const quantity = validateQuantity(draft.quantity ?? 1);
@@ -309,6 +315,7 @@ export class DemoStore {
       archived: draft.archived ?? false,
       primary_image_id: null,
       picture: validatePicture(draft.picture ?? null),
+      picture_attachment_id: null,
       created_at: now,
       updated_at: now,
     };
@@ -327,7 +334,7 @@ export class DemoStore {
     const hasExtra = patch.extra !== undefined && Object.keys(patch.extra).length > 0;
     const hasLocation = 'location_id' in patch && patch.location_id !== undefined;
     const hasTags = 'tag_ids' in patch && patch.tag_ids !== undefined;
-    const hasPicture = patch.picture !== undefined;
+    const hasPicture = patch.picture !== undefined || patch.picture_attachment_id !== undefined;
     const isEmpty =
       patch.name === undefined &&
       patch.description === undefined &&
@@ -340,12 +347,23 @@ export class DemoStore {
     if (isEmpty) {
       return clone(existing);
     }
+    rejectTwoPictures(patch.picture, patch.picture_attachment_id);
     const next: Item = clone(existing);
     if (patch.name !== undefined) {
       next.name = validateName(patch.name, 'name');
     }
     if (patch.picture !== undefined) {
       next.picture = validatePicture(patch.picture);
+      if (next.picture !== null) {
+        next.picture_attachment_id = null;
+      }
+    }
+    if (patch.picture_attachment_id !== undefined) {
+      next.picture_attachment_id = patch.picture_attachment_id;
+      if (patch.picture_attachment_id !== null) {
+        this.assertItemImage(id, patch.picture_attachment_id);
+        next.picture = null;
+      }
     }
     if (patch.description !== undefined) {
       next.description = validateDescription(patch.description);
@@ -1049,6 +1067,11 @@ export class DemoStore {
     this.attachments.delete(id);
     this.attachmentBlobs.delete(id);
     deleteDemoAttachmentUrl(id);
+    for (const item of this.items.values()) {
+      if (item.picture_attachment_id === id) {
+        item.picture_attachment_id = null;
+      }
+    }
   }
 
   listComments(
@@ -1321,9 +1344,19 @@ export class DemoStore {
     return firstId;
   }
 
+  private assertItemImage(itemId: number, attachmentId: number): void {
+    const att = this.attachments.get(attachmentId);
+    if (att?.entity_type !== 'item' || att.entity_id !== itemId || !isInlineImageMime(att.mime_type)) {
+      throw notAnItemImage(attachmentId);
+    }
+  }
+
   private materializeItem(item: Item): Item {
     const copy = clone(item);
-    copy.primary_image_id = this.primaryImageIdFor('item', item.id);
+    copy.primary_image_id =
+      item.picture === null
+        ? (item.picture_attachment_id ?? this.primaryImageIdFor('item', item.id))
+        : null;
     return copy;
   }
 
@@ -1446,6 +1479,16 @@ function validateCommentBody(raw: string): string {
     );
   }
   return trimmed;
+}
+
+function rejectTwoPictures(picture: string | null | undefined, upload: number | null | undefined): void {
+  if (picture != null && upload != null) {
+    throw new ApiError(422, 'validation', 'an item takes picture or picture_attachment_id, not both');
+  }
+}
+
+function notAnItemImage(attachmentId: number): ApiError {
+  return new ApiError(422, 'validation', `attachment ${attachmentId} is not an image attached to this item`);
 }
 
 function validatePicture(id: string | null): string | null {

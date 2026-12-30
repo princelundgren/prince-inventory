@@ -188,6 +188,95 @@ async fn a_restored_inventory_is_the_exported_one() {
     assert_eq!(fresh_search.total, 1);
 }
 
+/// The inventory with an image on its item, whose ID is returned.
+async fn inventory_with_a_photo() -> (Service, TempDir, AttachmentId) {
+    let (service, dir) = inventory().await;
+    let target = AttachmentTarget::Item(ItemId(1));
+    let photo = service.attach(target, "a.png", "image/png", "png".into());
+    let photo = photo.await.unwrap().id;
+    (service, dir, photo)
+}
+
+#[tokio::test]
+async fn the_choice_of_picture_is_restored() {
+    for change in ["picture_attachment_id", "picture"] {
+        let (original, _original_dir, photo) = inventory_with_a_photo().await;
+        let value = match change {
+            "picture" => json!("cordless-drill"),
+            _ => json!(photo.0),
+        };
+        let patch = serde_json::from_value(json!({ change: value })).unwrap();
+        let item = original.patch_item(ItemId(1), &patch).await.unwrap();
+        let archive = exported(&original).await;
+        let (service, _dir) = service().await;
+
+        restore(&service, &archive).await.unwrap();
+        restore(&service, &archive).await.unwrap();
+
+        assert_eq!(service.get_item(ItemId(1)).await.unwrap(), item);
+        assert_eq!(exported(&service).await, archive);
+    }
+}
+
+#[tokio::test]
+async fn a_photo_in_an_older_archive_is_still_the_one_shown() {
+    let (original, _original_dir, photo) = inventory_with_a_photo().await;
+    let drawn = serde_json::from_value(json!({"picture": "cordless-drill"})).unwrap();
+    original.patch_item(ItemId(1), &drawn).await.unwrap();
+    let mut other = ItemDraft::new("saw");
+    other.picture = serde_json::from_value(json!("saw")).unwrap();
+    let other = original.create_item(&other).await.unwrap().id;
+    let attic = LocationDraft::new("Attic");
+    let attic = original.create_location(&attic).await.unwrap().id;
+    // A location's image says nothing about the item with the same ID.
+    assert_eq!(attic.0, other.0);
+    for (target, name, mime) in [
+        (AttachmentTarget::Item(other), "a.pdf", "application/pdf"),
+        (AttachmentTarget::Location(attic), "a.png", "image/png"),
+    ] {
+        let attached = original.attach(target, name, mime, "other".into());
+        attached.await.unwrap();
+    }
+    let entries = unpacked(&exported(&original).await);
+    let old = packed(&with_json(&entries, r#""version":4"#, r#""version":3"#));
+    let (service, _dir) = service().await;
+
+    restore(&service, &old).await.unwrap();
+    restore(&service, &old).await.unwrap();
+
+    let item = service.get_item(ItemId(1)).await.unwrap();
+    assert_eq!(item.picture, None);
+    assert_eq!(item.primary_image_id, Some(photo));
+    let other = service.get_item(other).await.unwrap();
+    assert_eq!(other.picture.map(String::from).as_deref(), Some("saw"));
+}
+
+#[tokio::test]
+async fn a_picture_attachment_that_is_no_image_of_the_item_refuses_the_archive() {
+    let (original, _original_dir, photo) = inventory_with_a_photo().await;
+    let patch = ItemPatch {
+        picture_attachment_id: Some(Some(photo)),
+        ..ItemPatch::default()
+    };
+    original.patch_item(ItemId(1), &patch).await.unwrap();
+    let entries = unpacked(&exported(&original).await);
+    let from = format!(r#""picture_attachment_id":{}"#, photo.0);
+    let (service, _dir) = service().await;
+
+    // None with that ID, the manual on the item and the one on a location.
+    for wrong in [99, 1, 2] {
+        let to = format!(r#""picture_attachment_id":{wrong}"#);
+        let archive = packed(&with_json(&entries, &from, &to));
+
+        let refused = restore(&service, &archive).await.unwrap_err();
+
+        assert!(
+            matches!(refused, ServiceError::InvalidArchive(_)),
+            "{wrong}: {refused}"
+        );
+    }
+}
+
 /// The archive is one that version 0.1.0 made. It stays as it is when the format changes.
 #[tokio::test]
 async fn a_backup_of_the_first_release_can_be_restored() {
@@ -520,7 +609,7 @@ async fn an_archive_that_is_not_as_exported_is_refused_whole() {
         (of_kind(EntryType::GNULongName), "not a plain file"),
         (of_kind(EntryType::GNULongLink), "not a plain file"),
         (of_kind(EntryType::GNUSparse), "not a plain file"),
-        (json(r#""version":3"#, r#""version":4"#), "version is 4"),
+        (json(r#""version":4"#, r#""version":5"#), "version is 5"),
         (json(r#""name":"drill""#, r#""name":"""#), "empty"),
         (
             json(r#""parent_id":null"#, r#""parent_id":1"#),

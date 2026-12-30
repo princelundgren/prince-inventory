@@ -12,7 +12,8 @@ use axum::{Json, Router};
 use cli::{Pinv, json_of, send_plan};
 use common::{define, serve};
 use prince_inventory_core::{
-    EntityType, FieldType, ItemDraft, ItemId, LocationDraft, MAX_EXTRA_BYTES, PageRequest,
+    AttachmentTarget, EntityType, FieldType, ItemDraft, ItemId, ItemPatch, LocationDraft,
+    MAX_EXTRA_BYTES, PageRequest,
 };
 use prince_inventory_server::service::Service;
 use serde_json::{Value, json};
@@ -58,6 +59,31 @@ async fn pictures_are_found_by_every_word_and_put_on_and_off_an_item() {
     assert_eq!(picture().await.as_deref(), Some("hammer"));
     pinv.run(&["item", "edit", "1", "--no-picture"]).await;
     assert_eq!(picture().await, None);
+}
+
+#[tokio::test]
+async fn an_upload_chosen_as_the_picture_is_shown_until_a_drawing_replaces_it() {
+    let (pinv, service, _dir) = inventory().await;
+    let saw = service
+        .create_item(&ItemDraft::new("saw"))
+        .await
+        .unwrap()
+        .id;
+    let target = AttachmentTarget::Item(saw);
+    let photo = service.attach(target, "a.png", "image/png", "png".into());
+    let patch = ItemPatch {
+        picture_attachment_id: Some(Some(photo.await.unwrap().id)),
+        ..ItemPatch::default()
+    };
+    service.patch_item(saw, &patch).await.unwrap();
+
+    let chosen = pinv.run(&["item", "get", "1"]).await;
+    pinv.run(&["item", "edit", "1", "--picture", "hammer"])
+        .await;
+    let replaced = pinv.run(&["item", "get", "1"]).await;
+
+    assert!(chosen.stdout.contains("\npicture attachment: 1"));
+    assert!(!replaced.stdout.contains("picture attachment"));
 }
 
 #[tokio::test]

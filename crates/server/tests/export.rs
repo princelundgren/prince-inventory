@@ -73,7 +73,7 @@ async fn records(service: &Service) -> Value {
     }
     json!({
         "format": "prince-inventory",
-        "version": 3,
+        "version": 4,
         "last_ids": {"item": 2, "location": 2, "tag": 2, "attachment": 2, "comment": 3},
         "fields": fields,
         "locations": locations,

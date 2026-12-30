@@ -178,7 +178,7 @@ pub fn default_demo_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/src/demo")
 }
 
-/// Builds a canonical, reproducible archive v3 `.tar.gz` for the sample dataset by assembling the
+/// Builds a canonical, reproducible archive v4 `.tar.gz` for the sample dataset by assembling the
 /// records from `demo_dir/seed-data.json` and `demo_dir/assets/`, restoring them into a fresh
 /// in-memory SQLite [`Service`], and exporting through [`Service::export_archive`].
 pub async fn build_sample_archive(
@@ -312,6 +312,7 @@ fn expand_seed(raw: RawSeedData) -> Result<InventoryDocument, Box<dyn Error>> {
                 extra: base.extra,
                 archived: base.archived,
                 picture: base.picture,
+                picture_attachment_id: None,
                 primary_image_id: None,
                 created_at: base.created_at,
                 updated_at,
@@ -419,6 +420,7 @@ fn expand_catalog_item(
             extra,
             archived: entry.arch,
             picture: entry.picture,
+            picture_attachment_id: None,
             primary_image_id: None,
             created_at: entry.at,
             updated_at,

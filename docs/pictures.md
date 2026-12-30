@@ -1,6 +1,6 @@
 ---
 status: building
-verified: 2026-12-29
+verified: 2026-12-30
 governs:
   - pictures/**
   - crates/core/src/picture.rs
@@ -8,6 +8,7 @@ governs:
   - crates/server/tests/pictures.rs
   - crates/cli/src/pictures.rs
   - crates/server/migrations/0008_item_pictures.sql
+  - crates/server/migrations/0009_item_picture_attachments.sql
   - web/src/pictures/**
   - web/src/items/item-photo.ts
   - web/src/items/PhotoRetry.tsx
@@ -28,13 +29,14 @@ picks a built-in drawing or adds a photo of one's own.
 
 - **On the item form**: **Picture** offers a search over the library, browsing by category, and
   **Add photo**. Each choice is a name with its drawing. Those that match the item's name are shown
-  first; none is chosen for you. An item that already has a photo is offered no **Add photo**
+  first; none is chosen for you. An item whose photo is shown is offered no **Add photo**
   there, since a further photo would not be the one shown: photos are managed on its page.
 - **A new item's photo** is chosen on the form and uploaded once the item is saved. If the upload
   fails, the item is kept, and its page says so and offers to add the photo again.
-- **What is shown**, in the list, the gallery and on the item's page: the item's photo if it has
-  one, else its drawing, else one suggested by its name, else what is there today: a placeholder in
-  the list and gallery, and no picture on the item's page. A drawing does not open a larger view.
+- **What is shown**, in the list, the gallery and on the item's page: the drawing chosen for the
+  item if it has one, else the photo chosen for it, else its oldest photo, else one suggested by
+  its name, else what is there today: a placeholder in the list and gallery, and no picture on the
+  item's page. A drawing does not open a larger view.
 - **A suggested drawing** is only shown, never saved, so it follows a new name and also covers
   items added without the web app. It is the longest library name whose words are all in the item's
   name, its last word included: a "Battery charger" is not taken for a battery. It can guess
@@ -71,6 +73,8 @@ picks a built-in drawing or adds a photo of one's own.
 - `items.picture`: a name's id or `null`, set through the item requests; `null` in a `PATCH` clears
   it. Storing the name, not the drawing, lets a drawing added later for that name reach existing
   items.
+- `items.picture_attachment_id`: the uploaded photo chosen instead. Setting one of the two clears
+  the other.
 - The server checks the id's form (lower case, digits and hyphens, at most 64), not that the name
   exists. An unknown id is treated as none, so an archive from a newer version with more names still
   shows its items.

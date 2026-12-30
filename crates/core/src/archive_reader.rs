@@ -31,15 +31,15 @@ struct LastIdsV1 {
     attachment: i64,
 }
 
-/// Reads an `inventory.json`, with no more than one record of it in memory. `begin` gets the last
-/// IDs and returns what `take` is then given with each record in turn.
+/// Reads an `inventory.json`, with no more than one record of it in memory. `begin` gets the
+/// format version and the last IDs and returns what `take` is then given with each record in turn.
 ///
 /// Fails at the first refusal by `begin` or `take`, and unless the document has the members of an
 /// export in their order. In a record, an unknown member is skipped and an optional one can be left
 /// out. It does not hold the records to the rules of an [`ArchiveChecker`](crate::ArchiveChecker).
 pub fn read_inventory<S>(
     content: impl BufRead,
-    begin: impl FnOnce(LastIds) -> Result<S, ArchiveError>,
+    begin: impl FnOnce(u32, LastIds) -> Result<S, ArchiveError>,
     take: impl FnMut(&mut S, ArchiveRecord) -> Result<(), ArchiveError>,
 ) -> Result<S, ArchiveError> {
     let budget = Cell::new(MAX_ARCHIVE_RECORD_BYTES);
@@ -93,7 +93,7 @@ struct Document<'a, B, T> {
 
 impl<'de, S, B, T> Visitor<'de> for Document<'_, B, T>
 where
-    B: FnOnce(LastIds) -> Result<S, ArchiveError>,
+    B: FnOnce(u32, LastIds) -> Result<S, ArchiveError>,
     T: FnMut(&mut S, ArchiveRecord) -> Result<(), ArchiveError>,
 {
     type Value = S;
@@ -125,11 +125,20 @@ where
         } else {
             member(&mut map, "last_ids")?
         };
-        let mut state = refusing(self.refusal, (self.begin)(last_ids))?;
+        let mut state = refusing(self.refusal, (self.begin)(version, last_ids))?;
 
+        let mut take = self.take;
         let mut sections = Sections {
             state: &mut state,
-            take: self.take,
+            take: |state: &mut S, mut record: ArchiveRecord| {
+                // Unknown in an older version, so skipped as any unknown member is.
+                if version < 4
+                    && let ArchiveRecord::Item(item) = &mut record
+                {
+                    item.item.picture_attachment_id = None;
+                }
+                take(state, record)
+            },
             budget: self.budget,
             refusal: self.refusal,
         };
@@ -287,6 +296,7 @@ mod tests {
                 json!([{
                     "id": 4, "name": "Saw", "description": "", "quantity": 1, "location_id": 3,
                     "extra": {"bought": "2026-01-31"}, "archived": false, "picture": null,
+                    "picture_attachment_id": null,
                     "primary_image_id": null, "created_at": TIME,
                     "updated_at": TIME, "tag_ids": [1, 2],
                 }]),
@@ -321,7 +331,7 @@ mod tests {
     fn read(text: &str) -> Result<(LastIds, Vec<ArchiveRecord>), ArchiveError> {
         read_inventory(
             text.as_bytes(),
-            |last_ids| Ok((last_ids, Vec::new())),
+            |_, last_ids| Ok((last_ids, Vec::new())),
             |(_, records), record| {
                 records.push(record);
                 Ok(())
@@ -412,6 +422,23 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_attachment_is_read_from_version_4_on() {
+        let chosen = |version: u32| {
+            let mut members = document();
+            members[1].1 = json!(version);
+            members[6].1[0]["picture_attachment_id"] = json!(1);
+            let (_, records) = read(&text(&members)).unwrap();
+            records.into_iter().find_map(|record| match record {
+                ArchiveRecord::Item(item) => Some(item.item.picture_attachment_id),
+                _ => None,
+            })
+        };
+
+        assert_eq!(chosen(3), Some(None));
+        assert_eq!(chosen(4), Some(Some(crate::AttachmentId(1))));
+    }
+
+    #[test]
     fn what_an_export_would_not_write_is_refused() {
         let changed = |name: &str, value: Value| {
             let mut members = document();
@@ -429,7 +456,7 @@ mod tests {
         for (text, reason) in [
             (changed("format", json!("other")), "not one of this program"),
             (changed("version", json!(0)), "its version is 0"),
-            (changed("version", json!(4)), "its version is 4"),
+            (changed("version", json!(5)), "its version is 5"),
             (changed("last_ids", json!({"item": 4})), "missing field"),
             (changed("tags", json!({"id": 1})), "a list of records"),
             (changed("tags", json!([{"id": 1}])), "missing field `name`"),
@@ -457,7 +484,7 @@ mod tests {
 
         let at_a_record = read_inventory(
             text(&document()).as_bytes(),
-            |_| Ok(()),
+            |_, _| Ok(()),
             |(), record| {
                 seen += 1;
                 match record {
@@ -468,7 +495,7 @@ mod tests {
         );
         let at_the_start = read_inventory(
             text(&document()).as_bytes(),
-            |_| Err::<(), _>(refusal()),
+            |_, _| Err::<(), _>(refusal()),
             |(), _| Ok(()),
         );
 

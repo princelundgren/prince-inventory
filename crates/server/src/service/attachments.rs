@@ -24,7 +24,8 @@ macro_rules! select_attachments {
     };
 }
 
-macro_rules! primary_image_id_sql {
+/// The ID of the oldest inline image of one item or location.
+macro_rules! first_image_id_sql {
     ($entity_type:literal, $owner_id:literal) => {
         concat!(
             "(SELECT a.id FROM attachments a ",
@@ -36,11 +37,11 @@ macro_rules! primary_image_id_sql {
             "THEN substr(a.mime_type, 1, instr(a.mime_type, ';') - 1) ",
             "ELSE a.mime_type END)) ",
             "IN ('image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif') ",
-            "ORDER BY a.id ASC LIMIT 1) AS primary_image_id"
+            "ORDER BY a.id ASC LIMIT 1)"
         )
     };
 }
-pub(super) use primary_image_id_sql;
+pub(super) use first_image_id_sql;
 pub(super) use select_attachments;
 
 impl Service {
