@@ -173,11 +173,9 @@ function LocationItem({ node, depth, filter, mark }: LocationItemProps) {
       }
       style={{
         paddingInlineStart: `calc(${start} + ${indent})`,
+        // Astryx puts this on the row's link, not the row, so a fill would not cover the chevron.
         ...(isMarked && {
-          // Filled, which neither hover nor the selected row is.
-          backgroundColor: 'var(--color-accent)',
-          color: 'var(--color-on-accent)',
-          borderRadius: 'var(--radius-element)',
+          color: 'var(--color-text-accent)',
           fontWeight: 'var(--font-weight-semibold)',
         }),
       }}
