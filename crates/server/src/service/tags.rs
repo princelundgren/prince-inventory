@@ -164,7 +164,7 @@ impl Service {
                 };
                 let sql = tag_counts_sql!(
                     "FROM item_search JOIN items ON items.id = item_search.rowid",
-                    "item_search MATCH ?7 AND "
+                    "item_search MATCH ?9 AND "
                 );
                 conditions
                     .bind(sqlx::query(sql))

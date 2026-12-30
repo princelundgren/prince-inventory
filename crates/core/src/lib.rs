@@ -131,13 +131,18 @@ pub enum ValidationError {
     },
     #[error("there is no field '{key}'")]
     UnknownField { key: String },
+    #[error("field '{}' holds no numbers, so it takes no minimum or maximum", key.as_str())]
+    NotANumberField { key: FieldKey },
     #[error("a field filter must have the form key=value")]
     InvalidFieldFilter,
     #[error("nested is only taken together with location")]
     NestedWithoutLocation,
     #[error("filters apply only to item fields")]
     LocationFieldFiltersNotAllowed,
-    #[error("at most {max} tags and {max} fields can be filtered on", max = MAX_FILTER_VALUES)]
+    #[error(
+        "a filter takes at most {max} of each: tags, field values, minimums and maximums",
+        max = MAX_FILTER_VALUES
+    )]
     TooManyFilterValues,
     #[error("only integer and float fields take a unit")]
     UnitNotAllowed,

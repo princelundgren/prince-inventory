@@ -127,9 +127,15 @@ pub(crate) fn filter_query(filter: &ItemFilter) -> Vec<(&'static str, Value)> {
     if filter.tag_mode != TagMode::All {
         query.push(("tag_mode", json!(filter.tag_mode)));
     }
-    query.extend(filter.fields.iter().map(|field| {
-        let text = format!("{}={}", field.key.as_str(), field.value);
-        ("field", json!(text))
-    }));
+    for (name, fields) in [
+        ("field", &filter.fields),
+        ("field_min", &filter.field_min),
+        ("field_max", &filter.field_max),
+    ] {
+        query.extend(fields.iter().map(|field| {
+            let text = format!("{}={}", field.key.as_str(), field.value);
+            (name, json!(text))
+        }));
+    }
     query
 }

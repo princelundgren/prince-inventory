@@ -44,11 +44,11 @@ pinv comment list --item 3 --json
 pinv comment list --location 2 --json
 ```
 
-A paged answer has `items` and `total`: raise `--offset` until you have them all. `item list` and `item search` take the same filters, and an item must meet all of them: `--location` means directly in it unless `--nested` is given, `--tag` can be repeated (all required), and `--field` can be repeated (values for the same key combine with OR, different keys with AND) and matches a value exactly, not words inside it; for a field that takes several choices, name one of them. Archived items are left out without `--archived include` or `--archived only`. `attach get` never replaces a file; `--output -` writes the file to standard output, for a pipe into another program, and takes no `--json`.
+A paged answer has `items` and `total`: raise `--offset` until you have them all. `item list` and `item search` take the same filters, and an item must meet all of them: `--location` means directly in it unless `--nested` is given, `--tag` can be repeated (all required), and `--field` can be repeated (values for the same key combine with OR, different keys with AND) and matches a value exactly, not words inside it; for a field that takes several choices, name one of them. `--field-min key=n` and `--field-max key=n` keep the items whose integer or float field is at least or at most `n`, bounds included; an item must meet every bound, and one without a value meets none. Archived items are left out without `--archived include` or `--archived only`. `attach get` never replaces a file; `--output -` writes the file to standard output, for a pipe into another program, and takes no `--json`.
 
 ## Custom fields
 
-Find them before setting or filtering by one, as `--set` and `--field` take only keys that exist:
+Find them before setting or filtering by one, as `--set`, `--field`, `--field-min` and `--field-max` take only keys that exist:
 
 ```sh
 pinv field list --json

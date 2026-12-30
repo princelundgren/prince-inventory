@@ -191,6 +191,8 @@ async fn a_search_takes_words_and_filters_and_leaves_the_long_parts_out() {
     drill.location_id = Some(box_);
     drill.description = "cordless".to_owned();
     drill.extra.insert("color".to_owned(), json!("red"));
+    define(&service, EntityType::Item, "volts", FieldType::Integer).await;
+    drill.extra.insert("volts".to_owned(), json!(18));
     let drill = service.create_item(&drill).await.unwrap().id;
     let tag = service.create_tag("tools").await.unwrap().id;
     service.add_item_tag(drill, tag).await.unwrap();
@@ -214,6 +216,12 @@ async fn a_search_takes_words_and_filters_and_leaves_the_long_parts_out() {
         ),
         (json!({"tag_ids": [tag.0]}), vec!["drill"]),
         (json!({"fields": ["color=red"]}), vec!["drill"]),
+        (
+            json!({"field_min": ["volts=18"], "field_max": ["volts=18"]}),
+            vec!["drill"],
+        ),
+        (json!({"field_min": ["volts=19"]}), vec![]),
+        (json!({"field_max": ["volts=17"]}), vec![]),
         (json!({"archived": "only"}), vec!["anvil"]),
         (
             json!({"archived": "include"}),
@@ -243,6 +251,8 @@ async fn a_filter_the_api_refuses_is_refused_as_a_tool_error() {
     for arguments in [
         json!({"nested": true}),
         json!({"fields": ["color"]}),
+        json!({"field_min": ["volts"]}),
+        json!({"field_max": ["volts=1"]}),
         json!({"archived": "yes"}),
     ] {
         let code = refusal(&base, "search_items", arguments.clone()).await;

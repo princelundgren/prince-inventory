@@ -3,6 +3,13 @@ use prince_inventory_core::{
     ValidationError,
 };
 
+/// The `key=value` texts of the custom field parameters.
+pub(super) struct FieldParameters<'a> {
+    pub equal: &'a [String],
+    pub min: &'a [String],
+    pub max: &'a [String],
+}
+
 /// The filter that the query parameters of an item list, search, field values or tag counts ask for.
 pub(super) fn item_filter(
     archived: ArchivedFilter,
@@ -10,7 +17,7 @@ pub(super) fn item_filter(
     nested: Option<bool>,
     tags: &[i64],
     tag_mode: TagMode,
-    fields: &[String],
+    fields: FieldParameters<'_>,
 ) -> Result<ItemFilter, ValidationError> {
     let location = match (location, nested) {
         (Some(id), nested) => Some(LocationFilter {
@@ -25,9 +32,12 @@ pub(super) fn item_filter(
         location,
         tags: tags.iter().copied().map(TagId).collect(),
         tag_mode,
-        fields: fields
-            .iter()
-            .map(|raw| FieldFilter::parse(raw))
-            .collect::<Result<_, _>>()?,
+        fields: parse(fields.equal)?,
+        field_min: parse(fields.min)?,
+        field_max: parse(fields.max)?,
     })
+}
+
+fn parse(raw: &[String]) -> Result<Vec<FieldFilter>, ValidationError> {
+    raw.iter().map(|raw| FieldFilter::parse(raw)).collect()
 }

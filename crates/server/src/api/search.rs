@@ -5,7 +5,7 @@ use serde::Deserialize;
 use utoipa::IntoParams;
 
 use super::extract::{FormQuery, given};
-use super::item_filter::item_filter;
+use super::item_filter::{FieldParameters, item_filter};
 use super::problem::{ApiError, Problems};
 use crate::service::Service;
 
@@ -41,6 +41,14 @@ pub(super) struct SearchQuery {
     /// repeated values for the same key combine with OR, different keys with AND
     #[serde(default)]
     field: Vec<String>,
+    /// Only items whose integer or float custom field is at least this, as `key=number`; an item
+    /// must meet every bound
+    #[serde(default)]
+    field_min: Vec<String>,
+    /// Only items whose integer or float custom field is at most this, as `key=number`; an item
+    /// must meet every bound
+    #[serde(default)]
+    field_max: Vec<String>,
 }
 
 /// Search items, best match first
@@ -61,7 +69,11 @@ pub(super) async fn search_items(
         query.nested,
         &query.tag,
         query.tag_mode,
-        &query.field,
+        FieldParameters {
+            equal: &query.field,
+            min: &query.field_min,
+            max: &query.field_max,
+        },
     )?;
     let items = service.search_items(&query.q, &filter, page).await?;
     Ok(Json(items))

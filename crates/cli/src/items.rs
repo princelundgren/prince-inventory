@@ -3,7 +3,8 @@ use prince_inventory_client::{ClientError, InventoryClient};
 use prince_inventory_core::{
     ArchivedFilter, AttachmentTarget, EntityType, FieldFilter, Item, ItemDraft, ItemFilter, ItemId,
     ItemPatch, LocationFilter, LocationId, MAX_PAGE_LIMIT, Page, PageRequest, Quantity,
-    QuantityAdjustment, Tag, TagId, TagMode, check_extra_size, validate_description, validate_name,
+    QuantityAdjustment, Tag, TagId, TagMode, ValidationError, check_extra_size,
+    validate_description, validate_name,
 };
 use serde::Serialize;
 use serde_json::json;
@@ -79,16 +80,26 @@ pub struct FilterArgs {
     /// repeated values for the same key combine with OR, different keys with AND
     #[arg(long, value_name = "KEY=VALUE")]
     field: Vec<String>,
+
+    /// Only items whose number field is at least this; an item must meet every bound
+    #[arg(long, value_name = "KEY=NUMBER")]
+    field_min: Vec<String>,
+
+    /// Only items whose number field is at most this; an item must meet every bound
+    #[arg(long, value_name = "KEY=NUMBER")]
+    field_max: Vec<String>,
+}
+
+fn parse_fields(raw: &[String]) -> Result<Vec<FieldFilter>, ValidationError> {
+    raw.iter().map(|raw| FieldFilter::parse(raw)).collect()
 }
 
 impl FilterArgs {
     /// The filter for the API, with each tag's ID looked up by its name.
     async fn look_up(self, client: &InventoryClient) -> Result<ItemFilter, CliError> {
-        let fields = self
-            .field
-            .iter()
-            .map(|raw| FieldFilter::parse(raw))
-            .collect::<Result<_, _>>()?;
+        let fields = parse_fields(&self.field)?;
+        let field_min = parse_fields(&self.field_min)?;
+        let field_max = parse_fields(&self.field_max)?;
         let tags = find_tags(client, &self.tag).await?;
         Ok(ItemFilter {
             archived: match self.archived {
@@ -103,6 +114,8 @@ impl FilterArgs {
             tags: tags.into_iter().map(|tag| tag.id).collect(),
             tag_mode: TagMode::All,
             fields,
+            field_min,
+            field_max,
         })
     }
 }

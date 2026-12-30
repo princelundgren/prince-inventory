@@ -2,10 +2,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    ArchivedFilter, EntityType, FieldDefinition, FieldKey, LocationId, TagId, ValidationError,
+    ArchivedFilter, EntityType, FieldDefinition, FieldKey, FieldType, LocationId, TagId,
+    ValidationError,
 };
 
-/// The most tags, and the most custom field values, one [`ItemFilter`] can ask for.
+/// The most tags, custom field values, lower bounds and upper bounds, each counted on its own, one
+/// [`ItemFilter`] can ask for.
 pub const MAX_FILTER_VALUES: usize = 20;
 
 /// How multiple tag filters combine.
@@ -32,12 +34,22 @@ pub struct ItemFilter {
     pub tag_mode: TagMode,
     /// Custom field filters: values for the same key combine with OR, different keys with AND.
     pub fields: Vec<FieldFilter>,
+    /// Inclusive lower bounds on number fields; an item must meet each.
+    pub field_min: Vec<FieldFilter>,
+    /// Inclusive upper bounds on number fields; an item must meet each.
+    pub field_max: Vec<FieldFilter>,
 }
 
 impl ItemFilter {
-    /// Fails if there are more than [`MAX_FILTER_VALUES`] tags or fields.
+    /// Fails if there are more than [`MAX_FILTER_VALUES`] tags, fields, minimums or maximums.
     pub fn check_size(&self) -> Result<(), ValidationError> {
-        if self.tags.len().max(self.fields.len()) > MAX_FILTER_VALUES {
+        let sizes = [
+            self.tags.len(),
+            self.fields.len(),
+            self.field_min.len(),
+            self.field_max.len(),
+        ];
+        if sizes.into_iter().any(|size| size > MAX_FILTER_VALUES) {
             return Err(ValidationError::TooManyFilterValues);
         }
         Ok(())
@@ -61,7 +73,7 @@ pub struct LocationFilter {
     pub nested: bool,
 }
 
-/// Items whose custom field has a value, given as text.
+/// A custom field and, as text, a value it is to have or a bound on it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FieldFilter {
     pub key: FieldKey,
@@ -85,18 +97,46 @@ impl FieldFilter {
     ///
     /// Fails without such a field, and for a value the field could not hold.
     pub fn wanted_value(&self, definitions: &[FieldDefinition]) -> Result<Value, ValidationError> {
-        let definition = definitions
+        let field = &self.definition(definitions)?.field;
+        let wanted = field.field_type.read_value(&self.value);
+        field.check_one_value(&self.key, &wanted)?;
+        Ok(wanted)
+    }
+
+    /// The value, read as a bound on the integer or float item field among `definitions` that has
+    /// the key. An integer field takes a fractional bound too.
+    ///
+    /// Fails without such a field, for a field that holds no numbers and for a value that is not a
+    /// finite number.
+    pub fn bound(&self, definitions: &[FieldDefinition]) -> Result<Value, ValidationError> {
+        let field_type = self.definition(definitions)?.field.field_type;
+        if !matches!(field_type, FieldType::Integer | FieldType::Float) {
+            return Err(ValidationError::NotANumberField {
+                key: self.key.clone(),
+            });
+        }
+        let bound = FieldType::Float.read_value(&self.value);
+        if !bound.is_number() {
+            return Err(ValidationError::InvalidFieldValue {
+                key: self.key.clone(),
+                expected: "a number",
+            });
+        }
+        Ok(bound)
+    }
+
+    fn definition<'a>(
+        &self,
+        definitions: &'a [FieldDefinition],
+    ) -> Result<&'a FieldDefinition, ValidationError> {
+        definitions
             .iter()
             .find(|definition| {
                 definition.entity_type == EntityType::Item && definition.key == self.key
             })
             .ok_or_else(|| ValidationError::UnknownField {
                 key: self.key.as_str().to_owned(),
-            })?;
-        let field = &definition.field;
-        let wanted = field.field_type.read_value(&self.value);
-        field.check_one_value(&self.key, &wanted)?;
-        Ok(wanted)
+            })
     }
 }
 
@@ -105,7 +145,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::{FieldDraft, FieldType};
+    use crate::FieldDraft;
 
     fn defined(entity_type: EntityType, key: &str, field: FieldDraft) -> FieldDefinition {
         FieldDefinition {
@@ -151,6 +191,47 @@ mod tests {
     }
 
     #[test]
+    fn a_bound_is_a_finite_number_on_an_integer_or_float_item_field() {
+        let definitions = [
+            ("volts", FieldType::Integer),
+            ("weight", FieldType::Float),
+            ("note", FieldType::Text),
+        ]
+        .map(|(key, field_type)| defined(EntityType::Item, key, FieldDraft::new(key, field_type)));
+        let bound = |raw| FieldFilter::parse(raw).unwrap().bound(&definitions);
+
+        assert_eq!(bound("volts=1.5"), Ok(json!(1.5)));
+        assert_eq!(
+            bound("weight=9007199254740993"),
+            Ok(json!(9_007_199_254_740_993_i64))
+        );
+        for raw in [
+            "volts=",
+            "volts=many",
+            "weight=inf",
+            "weight=NaN",
+            "weight=1e400",
+        ] {
+            assert!(
+                matches!(bound(raw), Err(ValidationError::InvalidFieldValue { .. })),
+                "{raw}"
+            );
+        }
+        assert_eq!(
+            bound("note=1"),
+            Err(ValidationError::NotANumberField {
+                key: FieldKey::parse("note").unwrap()
+            })
+        );
+        assert_eq!(
+            bound("colour=1"),
+            Err(ValidationError::UnknownField {
+                key: "colour".to_owned()
+            })
+        );
+    }
+
+    #[test]
     fn a_field_filter_ends_the_key_at_the_first_equals_sign() {
         let filter = FieldFilter::parse("datasheet=https://a.example/?id=1").unwrap();
 
@@ -164,8 +245,9 @@ mod tests {
     }
 
     #[test]
-    fn a_filter_takes_a_limited_number_of_tags_and_fields() {
-        let tags = |count| ItemFilter {
+    fn a_filter_takes_a_limited_number_of_tags_fields_and_bounds() {
+        type Part = fn(usize) -> ItemFilter;
+        let tags: Part = |count| ItemFilter {
             tags: vec![TagId(1); count],
             ..ItemFilter::default()
         };
@@ -174,10 +256,20 @@ mod tests {
             ..ItemFilter::default()
         };
 
-        for filter in [tags(MAX_FILTER_VALUES), fields(MAX_FILTER_VALUES)] {
+        let minimums = |count| ItemFilter {
+            field_min: vec![FieldFilter::parse("a=1").unwrap(); count],
+            ..ItemFilter::default()
+        };
+        let maximums = |count| ItemFilter {
+            field_max: vec![FieldFilter::parse("a=1").unwrap(); count],
+            ..ItemFilter::default()
+        };
+        let parts = [tags, fields, minimums, maximums];
+
+        for filter in parts.map(|part| part(MAX_FILTER_VALUES)) {
             assert_eq!(filter.check_size(), Ok(()));
         }
-        for filter in [tags(MAX_FILTER_VALUES + 1), fields(MAX_FILTER_VALUES + 1)] {
+        for filter in parts.map(|part| part(MAX_FILTER_VALUES + 1)) {
             assert_eq!(
                 filter.check_size(),
                 Err(ValidationError::TooManyFilterValues)
