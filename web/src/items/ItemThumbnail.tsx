@@ -10,14 +10,19 @@ interface ItemThumbnailProps {
   attachmentId: number | null;
   /** The item's picture id, whose drawing shows when there is no photo. */
   picture: string | null;
+  /** The item's name, which a drawing is suggested from when there is no picture id. */
+  name: string;
 }
 
 /**
  * Compact square thumbnail for an item row in List view: the photo, else the drawing, else a
  * placeholder frame, which also stands in for an image that fails to load.
  */
-export function ItemThumbnail({ attachmentId, picture }: ItemThumbnailProps) {
-  const drawing = useDrawing(attachmentId === null ? picture : null);
+export function ItemThumbnail({ attachmentId, picture, name }: ItemThumbnailProps) {
+  const drawing = useDrawing(
+    attachmentId === null ? picture : null,
+    attachmentId === null ? name : undefined,
+  );
   const src =
     attachmentId === null ? (drawing.url ?? '') : thumbnailAddress(attachmentId, 'sm');
   const { showImage, onError } = useImageFallback(src);

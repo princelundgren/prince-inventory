@@ -79,7 +79,10 @@ interface ItemDetailsProps {
 }
 
 function ItemDetails({ item, tags, fields, files, comments }: ItemDetailsProps) {
-  const drawing = useDrawing(item.primary_image_id === null ? item.picture : null);
+  const drawing = useDrawing(
+    item.primary_image_id === null ? item.picture : null,
+    item.primary_image_id === null ? item.name : undefined,
+  );
   const failedPhoto = photoFailure(useLocation().state);
   // The history state outlives the failure.
   const [hasHadPhoto, setHasHadPhoto] = useState(false);

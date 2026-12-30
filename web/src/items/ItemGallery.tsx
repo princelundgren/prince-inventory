@@ -48,7 +48,11 @@ function ItemCard({ item, shownLocation }: ItemCardProps) {
   return (
     <ClickableCard role="listitem" label={item.name} href={`/items/${item.id}`} padding={0}>
       <VStack height="100%">
-        <GalleryMedia attachmentId={item.primary_image_id} picture={item.picture} />
+        <GalleryMedia
+          attachmentId={item.primary_image_id}
+          picture={item.picture}
+          name={item.name}
+        />
         <VStack padding={3} gap={2} vAlign="between" style={{ flex: 1 }}>
           <VStack gap={1}>
             <HStack gap={2} vAlign="center" wrap="wrap">
@@ -83,11 +87,16 @@ function ItemCard({ item, shownLocation }: ItemCardProps) {
 function GalleryMedia({
   attachmentId,
   picture,
+  name,
 }: {
   attachmentId: number | null;
   picture: string | null;
+  name: string;
 }) {
-  const drawing = useDrawing(attachmentId === null ? picture : null);
+  const drawing = useDrawing(
+    attachmentId === null ? picture : null,
+    attachmentId === null ? name : undefined,
+  );
   const src =
     attachmentId === null ? (drawing.url ?? '') : thumbnailAddress(attachmentId, 'md');
   const { showImage, onError } = useImageFallback(src);

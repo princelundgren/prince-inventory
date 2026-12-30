@@ -78,6 +78,42 @@ export function findPictures(pictures: Picture[], search: PictureSearch): FoundP
   };
 }
 
+/**
+ * The drawing name for an item that has none chosen: the longest one whose words are all in the
+ * item's name, the last word included, so that a "Battery charger" is not taken for a battery.
+ */
+export function suggestPicture(pictures: Picture[], itemName: string): Picture | undefined {
+  const item = words(itemName).map(singular);
+  const last = item.at(-1);
+  if (last === undefined) {
+    return undefined;
+  }
+  let best: { picture: Picture; length: number } | undefined;
+  for (const picture of pictures) {
+    const name = nameWords(picture);
+    if (
+      name.includes(last) &&
+      name.every((word) => item.includes(word)) &&
+      name.length > (best?.length ?? 0)
+    ) {
+      best = { picture, length: name.length };
+    }
+  }
+  return best?.picture;
+}
+
+// Every row of a list asks on each render, so each library name is normalized only once.
+const NAME_WORDS = new WeakMap<Picture, string[]>();
+
+function nameWords(picture: Picture): string[] {
+  let name = NAME_WORDS.get(picture);
+  if (name === undefined) {
+    name = words(picture.name).map(singular);
+    NAME_WORDS.set(picture, name);
+  }
+  return name;
+}
+
 function words(text: string): string[] {
   return text
     .normalize('NFKD')

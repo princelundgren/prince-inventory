@@ -33,8 +33,12 @@ picks a built-in drawing or adds a photo of one's own.
 - **A new item's photo** is chosen on the form and uploaded once the item is saved. If the upload
   fails, the item is kept, and its page says so and offers to add the photo again.
 - **What is shown**, in the list, the gallery and on the item's page: the item's photo if it has
-  one, else its drawing, else what is there today: a placeholder in the list and gallery, and no
-  picture on the item's page. A drawing does not open a larger view.
+  one, else its drawing, else one suggested by its name, else what is there today: a placeholder in
+  the list and gallery, and no picture on the item's page. A drawing does not open a larger view.
+- **A suggested drawing** is only shown, never saved, so it follows a new name and also covers
+  items added without the web app. It is the longest library name whose words are all in the item's
+  name, its last word included: a "Battery charger" is not taken for a battery. It can guess
+  wrong, and choosing a drawing replaces it; there is no way to ask for none.
 - **Without the web app**: `pinv pictures [words]` finds ids, `--picture <id>` sets one when an
   item is added or edited, and `--no-picture` removes it on edit. `pinv` refuses an id that is not
   in the server's library.
