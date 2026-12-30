@@ -420,7 +420,7 @@ describe('demo handler and store', () => {
       { method: 'GET' },
       store,
     );
-    expect(seeded.total).toBe(2);
+    expect(seeded.total).toBe(1);
     expect(demoAttachmentUrl(seeded.items[0]!.id)).not.toBe('');
 
     const uploaded = await handleDemoRequest<Attachment>(
@@ -838,13 +838,9 @@ describe('demo handler and store', () => {
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:demo-thumb');
 
-    // Seeded images: item 20 -> attachment 1, behind its drawing; location 2 -> attachment 3
-    const drill = await handleDemoRequest<Item>('/api/v1/items/20', { method: 'GET' }, store);
-    expect(drill.primary_image_id).toBeNull();
-    const undrawn = await handleDemoRequest<Item>('/api/v1/items/20', jsonInit('PATCH', { picture: null }), store);
-    expect(undrawn.primary_image_id).toBe(1);
+    // Seeded files: item 20 -> attachment 1, a PDF; location 2 -> attachment 2, an image
     const bench = await handleDemoRequest<Location>('/api/v1/locations/2', { method: 'GET' }, store);
-    expect(bench.primary_image_id).toBe(3);
+    expect(bench.primary_image_id).toBe(2);
 
     // A newly created item starts with no primary image
     const bare = await handleDemoRequest<Item>(
@@ -860,22 +856,22 @@ describe('demo handler and store', () => {
       .spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(new Response(new Blob([seededBytes], { type: 'image/png' }), { status: 200 }));
     const thumb = await handleDemoRequest<Blob>(
-      '/api/v1/attachments/1/thumbnail?size=sm',
+      '/api/v1/attachments/2/thumbnail?size=sm',
       { method: 'GET' },
       store,
     );
-    expect(fetchSpy).toHaveBeenCalledWith(demoAttachmentUrl(1));
+    expect(fetchSpy).toHaveBeenCalledWith(demoAttachmentUrl(2));
     expect(thumb).toBeInstanceOf(Blob);
     expect(new Uint8Array(await thumb.arrayBuffer())).toEqual(seededBytes);
 
     await expect(
-      handleDemoRequest('/api/v1/attachments/2/thumbnail', { method: 'GET' }, store),
+      handleDemoRequest('/api/v1/attachments/1/thumbnail', { method: 'GET' }, store),
     ).rejects.toMatchObject({ status: 422, code: 'not_an_image' });
     await expect(
-      handleDemoRequest('/api/v1/attachments/1/thumbnail?size=xl', { method: 'GET' }, store),
+      handleDemoRequest('/api/v1/attachments/2/thumbnail?size=xl', { method: 'GET' }, store),
     ).rejects.toMatchObject({ status: 400, code: 'invalid_request' });
     await expect(
-      handleDemoRequest('/api/v1/attachments/1/thumbnail?size=sm&width=100', { method: 'GET' }, store),
+      handleDemoRequest('/api/v1/attachments/2/thumbnail?size=sm&width=100', { method: 'GET' }, store),
     ).rejects.toMatchObject({ status: 400, code: 'invalid_request' });
     await expect(
       handleDemoRequest('/api/v1/attachments/999/thumbnail', { method: 'GET' }, store),
@@ -969,7 +965,7 @@ describe('demo handler and store', () => {
     ).rejects.toMatchObject({ status: 404, code: 'not_found' });
   });
 
-  test('expanded sample dataset has skewed brands, rich comments, and bundled image attachments', async () => {
+  test('expanded sample dataset has skewed brands, rich comments, and bundled attachments', async () => {
     const first200 = await handleDemoRequest<PageItem>(
       '/api/v1/items?archived=include&limit=200&offset=0',
       { method: 'GET' },
@@ -1005,13 +1001,13 @@ describe('demo handler and store', () => {
     expect(grinderComments.total).toBe(2);
     expect(grinderComments.items.some((c) => c.updated_at !== c.created_at)).toBe(true);
 
-    const newestAttachments = await handleDemoRequest<PageAttachment>(
-      '/api/v1/items/300/attachments',
+    const benchFiles = await handleDemoRequest<PageAttachment>(
+      '/api/v1/locations/2/attachments',
       { method: 'GET' },
       store,
     );
-    expect(newestAttachments.total).toBe(1);
-    expect(demoAttachmentUrl(newestAttachments.items[0]!.id)).not.toBe('');
+    expect(benchFiles.total).toBe(1);
+    expect(demoAttachmentUrl(benchFiles.items[0]!.id)).not.toBe('');
   });
 
   test('seed expansion matches the totals pinned in sample_archive.rs', () => {
@@ -1022,8 +1018,8 @@ describe('demo handler and store', () => {
     expect(seed.locations).toHaveLength(32);
     expect(seed.tags).toHaveLength(21);
     expect(seed.fields).toHaveLength(11);
-    expect(seed.attachments).toHaveLength(18);
-    expect(new Set(seed.attachments.map((attachment) => attachment.sha256)).size).toBe(15);
+    expect(seed.attachments).toHaveLength(12);
+    expect(new Set(seed.attachments.map((attachment) => attachment.sha256)).size).toBe(10);
     expect(seed.comments).toHaveLength(54);
     expect(seed.comments.filter((comment) => comment.updated_at !== comment.created_at)).toHaveLength(
       19,
@@ -1031,12 +1027,11 @@ describe('demo handler and store', () => {
     expect(seed.items.filter((item) => item.location_id === null)).toHaveLength(6);
     expect(
       seed.attachments
-        .slice(0, 3)
+        .slice(0, 2)
         .map((attachment) => [attachment.id, attachment.entity_type, attachment.entity_id]),
     ).toEqual([
       [1, 'item', 20],
-      [2, 'item', 20],
-      [3, 'location', 2],
+      [2, 'location', 2],
     ]);
     expect(seed.items.find((item) => item.id === 21)).toMatchObject({
       name: 'Impact driver',
