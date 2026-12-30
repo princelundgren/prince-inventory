@@ -47,7 +47,7 @@ The database and the backup format change (archive version 4): an older server d
 - Item tags can be set atomically when creating or editing an item via `tag_ids` on `POST /api/v1/items` and `PATCH /api/v1/items/{id}`, in `pinv item add --tag` as a single request, and directly in the web app's item form.
 - A static browser demo (`VITE_DEMO=1`, `pnpm --dir web dev:demo`) runs the web app with a 300-item sample household dataset of everyday things, every one with a built-in picture (280 active and 20 archived items, 32 locations up to 4 levels deep, 21 tags, typed custom fields, and 54 comments) in memory without a server, with a **Reset demo** button and automatic GitHub Pages deployment.
 - A reproducible sample archive generator (`cargo run -p prince-inventory-server --example sample_archive -- sample-inventory.tar.gz`) builds a valid archive v4 `.tar.gz` of the 300-item sample dataset for importing into any fresh server via `pinv import archive`.
-- Files and screenshots can be attached by dragging and dropping onto the upload dropzone or pasting from the clipboard (`Ctrl+V` / `Cmd+V`) on item and location pages.
+- Files and screenshots can be attached on item and location pages by pasting from the clipboard (`Ctrl+V` / `Cmd+V`), or by dragging and dropping them anywhere beside the sidebar.
 
 ## v0.4.0
 

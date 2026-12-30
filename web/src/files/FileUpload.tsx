@@ -4,8 +4,10 @@ import { VStack } from '@astryxdesign/core/VStack';
 import { useCallback, useEffect, useRef } from 'react';
 import type { EntityType } from '../api/generated/model';
 import { useWrite } from '../api/use-write';
+import { DropHighlight } from './DropHighlight';
 import { handleFilePaste } from './paste-files';
 import { uploadFiles } from './upload-files';
+import { usePageDrop } from './use-page-drop';
 
 interface FileUploadProps {
   entityType: EntityType;
@@ -13,12 +15,14 @@ interface FileUploadProps {
 }
 
 /**
- * Attaches files to a record as soon as they are chosen, dropped or pasted on the window while
- * mounted, and finishes the upload even if the page is left meanwhile.
+ * Attaches files to a record as soon as they are chosen, pasted on the window or dropped anywhere
+ * in the main content while mounted, and finishes the upload even if the page is left meanwhile.
+ * One per page: each would highlight a drag, but only one takes a drop outside their dropzones.
  */
 export function FileUpload({ entityType, id }: FileUploadProps) {
   const announce = useAnnounce();
   const inFlight = useRef(false);
+  const root = useRef<HTMLDivElement>(null);
   const upload = useWrite(
     async (files: File[]) => {
       // Its own listener, since the upload goes on after this component is gone.
@@ -56,8 +60,10 @@ export function FileUpload({ entityType, id }: FileUploadProps) {
     return () => window.removeEventListener('paste', onPaste);
   }, [startUpload]);
 
+  const dropBox = usePageDrop(root, inFlight, startUpload);
+
   return (
-    <VStack width="100%" maxWidth={400}>
+    <VStack ref={root} width="100%" maxWidth={400}>
       <FileInput
         label="Add files"
         isLabelHidden
@@ -71,6 +77,7 @@ export function FileUpload({ entityType, id }: FileUploadProps) {
         onChange={(files) => startUpload([files ?? []].flat())}
         isLoading={upload.isPending}
       />
+      {dropBox && <DropHighlight box={dropBox} />}
     </VStack>
   );
 }
