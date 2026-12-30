@@ -122,6 +122,7 @@ fn openapi_prints_every_route_and_creates_no_files() {
     // Sent as `null` when empty, never left out.
     for (schema, member) in [
         ("Item", "location_id"),
+        ("Item", "picture_attachment_id"),
         ("Item", "primary_image_id"),
         ("Location", "parent_id"),
         ("Location", "primary_image_id"),

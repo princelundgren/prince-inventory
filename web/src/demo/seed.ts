@@ -215,6 +215,7 @@ export function createDemoSeed(): DemoSeed {
       archived: base.archived ?? false,
       primary_image_id: null,
       picture: base.picture ?? null,
+      picture_attachment_id: null,
       created_at: base.created_at,
       updated_at: base.updated_at ?? base.created_at,
     });
@@ -264,6 +265,7 @@ export function createDemoSeed(): DemoSeed {
       archived: entry.arch ?? false,
       primary_image_id: null,
       picture: entry.picture ?? null,
+      picture_attachment_id: null,
       created_at: entry.at,
       updated_at: entry.upd ?? entry.at,
     });

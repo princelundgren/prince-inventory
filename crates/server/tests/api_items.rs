@@ -1,7 +1,7 @@
 mod common;
 
 use common::{problem, serve};
-use prince_inventory_core::{Item, LocationDraft, Page, Tag};
+use prince_inventory_core::{AttachmentTarget, Item, LocationDraft, Page, Tag};
 use prince_inventory_server::{ServerOptions, build_router, db, service::Service};
 use reqwest::header;
 use serde_json::{Value, json};
@@ -101,6 +101,33 @@ async fn a_picture_is_set_cleared_and_held_to_the_form_of_an_id() {
         let refused = common::http().post(items).json(&draft).send().await;
         problem(refused.unwrap(), 422, "validation").await;
     }
+}
+
+#[tokio::test]
+async fn a_picture_attachment_that_cannot_be_taken_is_a_validation_error() {
+    let (base, service, _dir) = serve().await;
+    let item = create(&base, json!({"name": "saw"})).await;
+    let target = AttachmentTarget::Item(item.id);
+    let photo = service.attach(target, "a.png", "image/png", "png".into());
+    let photo = photo.await.unwrap().id;
+    let items = format!("{base}/items");
+    let url = format!("{items}/{}", item.id.0);
+    let both = json!({"picture": "saw", "picture_attachment_id": photo.0});
+
+    for draft in [
+        json!({"name": "awl", "picture_attachment_id": photo.0}),
+        json!({"name": "awl", "picture": "saw", "picture_attachment_id": photo.0}),
+    ] {
+        let refused = common::http().post(&items).json(&draft).send().await;
+        problem(refused.unwrap(), 422, "validation").await;
+    }
+    let refused = common::http().patch(&url).json(&both).send().await;
+    problem(refused.unwrap(), 422, "validation").await;
+
+    let change = json!({"picture_attachment_id": photo.0});
+    let chosen = common::http().patch(&url).json(&change).send().await;
+    let chosen: Item = chosen.unwrap().json().await.unwrap();
+    assert_eq!(chosen.picture_attachment_id, Some(photo));
 }
 
 #[tokio::test]

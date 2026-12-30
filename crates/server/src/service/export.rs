@@ -39,7 +39,7 @@ const SELECT_ARCHIVED_LOCATIONS: &str = "SELECT id, name, parent_id, description
     FROM locations WHERE id > ? ORDER BY id LIMIT ?";
 
 const SELECT_ARCHIVED_ITEMS: &str = "SELECT id, name, description, quantity, location_id, extra, \
-    archived, picture, NULL AS primary_image_id, created_at, updated_at, \
+    archived, picture, picture_attachment_id, NULL AS primary_image_id, created_at, updated_at, \
     (SELECT json_group_array(tag_id ORDER BY tag_id) FROM item_tags WHERE item_id = items.id) \
     AS tag_ids FROM items WHERE id > ? ORDER BY id LIMIT ?";
 

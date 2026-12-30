@@ -10,14 +10,15 @@ use thiserror::Error;
 
 use crate::{
     Attachment, AttachmentTarget, Comment, CommentTarget, EntityType, FieldDefinition, Item,
-    Location, MAX_FIELDS_PER_ENTITY, MAX_LOCATION_DEPTH, Tag, TagId, ValidationError, check_extra,
-    check_extra_size, tag_name_key, validate_comment, validate_description, validate_name,
+    ItemId, Location, MAX_FIELDS_PER_ENTITY, MAX_LOCATION_DEPTH, Tag, TagId, ValidationError,
+    check_extra, check_extra_size, inline_image_mime, tag_name_key, validate_comment,
+    validate_description, validate_name,
 };
 
 /// The `format` of `inventory.json`.
 pub const ARCHIVE_FORMAT: &str = "prince-inventory";
 /// The `version` of `inventory.json`.
-pub const ARCHIVE_VERSION: u32 = 3;
+pub const ARCHIVE_VERSION: u32 = 4;
 /// The most bytes `inventory.json` can have.
 pub const MAX_ARCHIVE_JSON_BYTES: u64 = 256 * 1024 * 1024;
 /// The most bytes one record of `inventory.json` can have.
@@ -76,6 +77,8 @@ pub struct ArchiveChecker {
     tagged_bytes: usize,
     tag_names: HashSet<String>,
     items: HashSet<i64>,
+    /// The attachments that are an item's picture and have not come yet, each with that item
+    chosen_pictures: BTreeMap<i64, i64>,
     attachments: HashSet<i64>,
     comments: HashSet<i64>,
 }
@@ -129,6 +132,7 @@ impl ArchiveChecker {
             tagged_bytes: 0,
             tag_names: HashSet::new(),
             items: HashSet::new(),
+            chosen_pictures: BTreeMap::new(),
             attachments: HashSet::new(),
             comments: HashSet::new(),
         })
@@ -168,9 +172,16 @@ impl ArchiveChecker {
         named(|| format!("comment {}", comment.id.0), checked)
     }
 
-    /// Checks what only all locations together can show: that every parent exists, and that none
-    /// is in a cycle or deeper than [`MAX_LOCATION_DEPTH`].
+    /// Checks what only all records together can show: that every picture attachment and every
+    /// parent location exists, and that no location is in a cycle or deeper than
+    /// [`MAX_LOCATION_DEPTH`].
     pub fn finish(self) -> Result<(), ArchiveError> {
+        if let Some((attachment, item)) = self.chosen_pictures.first_key_value() {
+            return Err(ArchiveError {
+                record: format!("item {item}"),
+                reason: format!("attachment {attachment} does not exist"),
+            });
+        }
         // `None` while the walk up from a location is still on its way.
         let mut depths: HashMap<i64, Option<usize>> = HashMap::new();
         let refuse = |id: i64, reason: String| ArchiveError {
@@ -282,6 +293,18 @@ impl ArchiveChecker {
                 )));
             }
         }
+        if let Some(attachment) = item.picture_attachment_id {
+            if item.picture.is_some() {
+                return Err(ValidationError::TwoPictures.into());
+            }
+            if self
+                .chosen_pictures
+                .insert(attachment.0, item.id.0)
+                .is_some()
+            {
+                return Err(ValidationError::NotAnItemImage(attachment.0).into());
+            }
+        }
         unused(self.items.insert(item.id.0))
     }
 
@@ -303,6 +326,14 @@ impl ArchiveChecker {
             return Err("the size is negative".into());
         }
         check_time(&attachment.created_at)?;
+        if let Some(item) = self.chosen_pictures.remove(&attachment.id.0)
+            && (target != AttachmentTarget::Item(ItemId(item))
+                || inline_image_mime(attachment.mime_type.as_str()).is_none())
+        {
+            return Err(Reason(format!(
+                "item {item} has it as its picture, but it is not an image of that item"
+            )));
+        }
         unused(self.attachments.insert(attachment.id.0))
     }
 
@@ -492,6 +523,47 @@ mod tests {
         checker.comment(&comment(on_location)).unwrap();
 
         assert_eq!(checker.finish(), Ok(()));
+    }
+
+    #[test]
+    fn a_picture_attachment_is_an_image_of_the_item_that_has_it() {
+        let chooser = |id| item(json!({"id": id, "picture_attachment_id": 2}));
+        let image = |change: Value| {
+            let mut image = json!({"id": 2, "mime_type": "IMAGE/PNG; x=1"});
+            for (member, value) in change.as_object().unwrap() {
+                image[member] = value.clone();
+            }
+            attachment(image)
+        };
+        let chosen = || {
+            let mut checker = fed();
+            checker.item(&chooser(3)).unwrap();
+            checker
+        };
+
+        // The default image is on item 2.
+        assert_refused(
+            chosen().attachment(&image(json!({}))),
+            "attachment 2",
+            "item 3 has it as its picture",
+        );
+        for change in [
+            json!({"entity_id": 3, "mime_type": "text/plain"}),
+            json!({"entity_type": "location", "entity_id": 1}),
+        ] {
+            assert_refused(
+                chosen().attachment(&image(change)),
+                "attachment 2",
+                "not an image of that item",
+            );
+        }
+        let mut good = chosen();
+        good.attachment(&image(json!({"entity_id": 3}))).unwrap();
+        assert_eq!(good.finish(), Ok(()));
+        assert_refused(chosen().finish(), "item 3", "attachment 2 does not exist");
+        assert_refused(chosen().item(&chooser(4)), "item 4", "not an image");
+        let both = item(json!({"id": 3, "picture": "saw", "picture_attachment_id": 2}));
+        assert_refused(fed().item(&both), "item 3", "not both");
     }
 
     #[test]

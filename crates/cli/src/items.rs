@@ -143,7 +143,7 @@ pub struct AddArgs {
     #[arg(long, value_name = "NAME")]
     tag: Vec<String>,
 
-    /// The drawing shown for the item while it has no photo; find one with `pinv pictures`
+    /// The drawing shown for the item in place of a photo; find one with `pinv pictures`
     #[arg(long, value_name = "ID")]
     picture: Option<String>,
 }
@@ -177,11 +177,11 @@ pub struct EditArgs {
     #[arg(long, value_name = "NAME")]
     remove_tag: Vec<String>,
 
-    /// The drawing shown for the item while it has no photo; find one with `pinv pictures`
+    /// The drawing shown for the item in place of a photo; find one with `pinv pictures`
     #[arg(long, value_name = "ID", conflicts_with = "no_picture")]
     picture: Option<String>,
 
-    /// Take the picture off the item
+    /// Take the drawing off the item
     #[arg(long)]
     no_picture: bool,
 
@@ -298,6 +298,7 @@ async fn edit(context: &Context, args: EditArgs) -> Result<(), CliError> {
         extra: (!extra.is_empty()).then_some(extra),
         archived: (args.archive || args.unarchive).then_some(args.archive),
         picture,
+        picture_attachment_id: None,
         tag_ids: None,
     };
     if patch.is_empty() && changes.is_empty() {
@@ -309,7 +310,7 @@ async fn edit(context: &Context, args: EditArgs) -> Result<(), CliError> {
     if context.dry_run {
         let item = context.client.get_item(id).await?;
         if patch.extra.is_some() {
-            check_extra_size(&patch.apply(&item).extra)?;
+            check_extra_size(&patch.apply(&item)?.extra)?;
         }
         let mut plan: Vec<PlannedWrite> = write.into_iter().collect();
         plan.extend(changes.iter().map(|change| change.planned(id)));
@@ -525,6 +526,9 @@ fn details(item: &Item, tags: &[Tag], files: &[String], paths: &LocationPaths) -
     text.push_str(&timestamp_lines(&item.created_at, &item.updated_at));
     if let Some(picture) = &item.picture {
         text.push_str(&format!("\npicture: {}", escape_line(picture.as_str())));
+    }
+    if let Some(attachment) = item.picture_attachment_id {
+        text.push_str(&format!("\npicture attachment: {}", attachment.0));
     }
     text.push_str(&extra::lines(&item.extra));
     if !tags.is_empty() {

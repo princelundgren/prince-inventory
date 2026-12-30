@@ -477,6 +477,7 @@ mod tests {
             extra: serde_json::Map::new(),
             archived: false,
             picture: Some(PictureId::parse(&"a".repeat(MAX_PICTURE_ID_LEN)).unwrap()),
+            picture_attachment_id: None,
             primary_image_id: None,
             created_at: "2026-01-01T00:00:00.000Z".to_owned(),
             updated_at: "2026-01-01T00:00:00.000Z".to_owned(),

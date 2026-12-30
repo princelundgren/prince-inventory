@@ -4,7 +4,7 @@ What changes for those who use PrinceInventory. Versions before 0.3.0 are on the
 
 ## Unreleased
 
-The database and the backup format change (archive version 3): an older server does not start with the migrated database or read v3 backups, so export before you upgrade. Existing v1 and v2 backups continue to restore.
+The database and the backup format change (archive version 4): an older server does not start with the migrated database or read v4 backups, so export before you upgrade. Existing v1, v2 and v3 backups continue to restore.
 
 ### Breaking changes
 
@@ -14,9 +14,10 @@ The database and the backup format change (archive version 3): an older server d
 ### New
 
 - The web app has its own colours, the logo's purple and ink, in light and dark.
-- Items can have a **picture** from a built-in library, set as `picture` through the API or removed with `null`. It is part of archive exports and restores, and the CSV export has a `picture` column. `GET /api/v1/pictures` lists the library's names, `pinv pictures [words]` finds them, and `pinv item add` and `edit` take `--picture <id>` (`edit` also `--no-picture`).
-- In the web app, an item form has **Picture**: choose a drawing by search or category, with names like the item's first, or add a photo that is uploaded when the item is saved. The list, the gallery and the item's page show the photo, else the drawing.
-- An item with neither shows a drawing suggested by its name, if the library has a matching one. The suggestion is not saved.
+- Items can have a **picture** from a built-in library, set as `picture` through the API or removed with `null`. It is shown in place of the item's photos. It is part of archive exports and restores, and the CSV export has a `picture` column. `GET /api/v1/pictures` lists the library's names, `pinv pictures [words]` finds them, and `pinv item add` and `edit` take `--picture <id>` (`edit` also `--no-picture`).
+- In the web app, an item form has **Picture**: choose a drawing by search or category, with names like the item's first, or add a photo that is uploaded when the item is saved. The list, the gallery and the item's page show the chosen drawing, else the photo.
+- An uploaded image can be chosen as an item's picture by setting `picture_attachment_id` through the API, which clears `picture`, and the other way round.
+- An item with no built-in picture or uploaded image shows a drawing suggested by its name, if the library has a matching one. The suggestion is not saved.
 - **Timestamped comments** can be added, edited and deleted on items and locations in the web app (with auto-linked URLs), through the API (`/api/v1/items/{id}/comments`, `/api/v1/locations/{id}/comments`, `/api/v1/comments/{id}`), via `pinv comment`, and via MCP (`list_comments`, `add_comment`, `edit_comment`). Item comments are found by the search, and all comments are part of archive exports and restores.
 - **Search results** list items with a match in their name first, then those with a match in a tag or custom field, then the rest.
 - The web app can show items as a **List** or a **Gallery** of photos, and remembers the choice in each browser. List rows have a small photo too.
@@ -35,14 +36,14 @@ The database and the backup format change (archive version 3): an older server d
 - **Settings** and **Sign out** are icons in the top bar.
 - Photos in the gallery and the photo at the top of the pages of items and locations fade in once loaded, unless your system asks for reduced motion.
 - On the pages with a long form, **Save** and **Cancel** stay at the bottom of the window.
-- The pages of items and locations show their first photo at the top. Click it to see the original.
+- The pages of items and locations show a photo at the top: a location's first, and on an item without a built-in picture the chosen one, else its first. Click it to see the original.
 - Most images in file lists load as small thumbnails instead of the full files. AVIF and animated images still load in full.
-- Items and locations now include `primary_image_id` (their first inline image attachment), and `GET /api/v1/attachments/{id}/thumbnail?size=sm|md|lg` serves cached, EXIF-oriented WebP thumbnails with `ETag` revalidation. Images it cannot convert, such as AVIF and animated ones, are sent as the original file.
+- Items and locations now include `primary_image_id` (for a location its first inline image attachment; for an item `null` while `picture` is set, else `picture_attachment_id`, else its first inline image attachment), and `GET /api/v1/attachments/{id}/thumbnail?size=sm|md|lg` serves cached, EXIF-oriented WebP thumbnails with `ETag` revalidation. Images it cannot convert, such as AVIF and animated ones, are sent as the original file.
 - The item list has one search bar for words, tags and fields, which suggests values as you type. Buttons below it filter by tag, field and archived items, and show how many items have each value (the five most used first, then A–Z). The API has `tag_mode=any` and `GET /api/v1/tags/counts` for this.
 - Text custom fields in item and location forms suggest previously used values via a typeahead (most used first, with multi-line fallback), backed by `GET /api/v1/fields/{entity_type}/{key}/values`.
 - Item tags can be set atomically when creating or editing an item via `tag_ids` on `POST /api/v1/items` and `PATCH /api/v1/items/{id}`, in `pinv item add --tag` as a single request, and directly in the web app's item form.
 - A static browser demo (`VITE_DEMO=1`, `pnpm --dir web dev:demo`) runs the web app with a 300-item sample household dataset of everyday things, nearly every one with a drawing (280 active and 20 archived items, 32 locations up to 4 levels deep, 21 tags, typed custom fields, and 54 comments) in memory without a server, with a **Reset demo** button and automatic GitHub Pages deployment.
-- A reproducible sample archive generator (`cargo run -p prince-inventory-server --example sample_archive -- sample-inventory.tar.gz`) builds a valid archive v3 `.tar.gz` of the 300-item sample dataset for importing into any fresh server via `pinv import archive`.
+- A reproducible sample archive generator (`cargo run -p prince-inventory-server --example sample_archive -- sample-inventory.tar.gz`) builds a valid archive v4 `.tar.gz` of the 300-item sample dataset for importing into any fresh server via `pinv import archive`.
 - Files and screenshots can be attached by dragging and dropping onto the upload dropzone or pasting from the clipboard (`Ctrl+V` / `Cmd+V`) on item and location pages.
 
 ## v0.4.0

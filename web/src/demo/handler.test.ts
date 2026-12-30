@@ -509,6 +509,43 @@ describe('demo handler and store', () => {
     await expect(patch({ picture: 'No Such' })).rejects.toMatchObject({ status: 422 });
   });
 
+  test('shows the chosen upload until a drawing replaces it or the file is deleted', async () => {
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:demo-picture');
+    const send = <T,>(path: string, method: string, body?: unknown) =>
+      handleDemoRequest<T>(path, body === undefined ? { method } : jsonInit(method, body), store);
+    const { id } = await send<Item>('/api/v1/items', 'POST', { name: 'Mallet' });
+    const attach = async (item: number, mime: string) => {
+      const attached = await handleDemoRequest<Attachment>(
+        `/api/v1/items/${item}/attachments?filename=a`,
+        { method: 'POST', headers: { 'Content-Type': mime }, body: new Blob(['a'], { type: mime }) },
+        store,
+      );
+      return attached.id;
+    };
+    const first = await attach(id, 'image/png');
+    const second = await attach(id, 'image/png');
+    const patch = (body: unknown) => send<Item>(`/api/v1/items/${id}`, 'PATCH', body);
+    const shown = () => send<Item>(`/api/v1/items/${id}`, 'GET');
+
+    expect((await patch({ picture_attachment_id: second })).primary_image_id).toBe(second);
+    const drawn = await patch({ picture: 'hammer' });
+    expect([drawn.picture_attachment_id, drawn.primary_image_id]).toEqual([null, null]);
+    const chosen = await patch({ picture_attachment_id: second });
+    expect([chosen.picture, chosen.primary_image_id]).toEqual([null, second]);
+    await send(`/api/v1/attachments/${second}`, 'DELETE');
+    const after = await shown();
+    expect([after.picture_attachment_id, after.primary_image_id]).toEqual([null, first]);
+
+    for (const refused of [await attach(id, 'text/plain'), await attach(20, 'image/png'), 999]) {
+      await expect(patch({ picture_attachment_id: refused })).rejects.toMatchObject({ status: 422 });
+    }
+    await expect(patch({ picture: 'saw', picture_attachment_id: first })).rejects.toMatchObject({ status: 422 });
+    await expect(
+      send('/api/v1/items', 'POST', { name: 'Awl', picture_attachment_id: first }),
+    ).rejects.toMatchObject({ status: 422 });
+  });
+
   test('lists, creates, and revokes demo API keys', async () => {
     const initial = await handleDemoRequest<ApiKey[]>('/api/v1/api-keys', { method: 'GET' }, store);
     expect(initial).toHaveLength(2);
@@ -801,9 +838,11 @@ describe('demo handler and store', () => {
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:demo-thumb');
 
-    // Seeded primary images: item 20 -> attachment 1, location 2 -> attachment 3
+    // Seeded images: item 20 -> attachment 1, behind its drawing; location 2 -> attachment 3
     const drill = await handleDemoRequest<Item>('/api/v1/items/20', { method: 'GET' }, store);
-    expect(drill.primary_image_id).toBe(1);
+    expect(drill.primary_image_id).toBeNull();
+    const undrawn = await handleDemoRequest<Item>('/api/v1/items/20', jsonInit('PATCH', { picture: null }), store);
+    expect(undrawn.primary_image_id).toBe(1);
     const bench = await handleDemoRequest<Location>('/api/v1/locations/2', { method: 'GET' }, store);
     expect(bench.primary_image_id).toBe(3);
 

@@ -58,7 +58,7 @@ pinv field list --json
 
 ## Pictures
 
-An item can have a picture: a drawing from the server's library, shown while it has no photo. `pinv pictures` lists the ids with their names and categories, and with words only those that have every one in their name or their words. `--picture` takes only an id it lists.
+An item can have a picture: a drawing from the server's library, shown in place of any photo. An item's JSON also has `picture_attachment_id`, a photo chosen as its picture instead; `--picture` clears that choice. `pinv pictures` lists the ids with their names and categories, and with words only those that have every one in their name or their words. `--picture` takes only an id it lists.
 
 ## Writing
 

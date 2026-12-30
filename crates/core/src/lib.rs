@@ -118,6 +118,10 @@ pub enum ValidationError {
         max = MAX_PICTURE_ID_LEN
     )]
     InvalidPictureId,
+    #[error("an item takes picture or picture_attachment_id, not both")]
+    TwoPictures,
+    #[error("attachment {0} is not an image attached to this item")]
+    NotAnItemImage(i64),
     #[error("unknown field type")]
     UnknownFieldType,
     #[error("field '{}' must be {expected}", key.as_str())]
