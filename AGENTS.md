@@ -53,6 +53,10 @@ cargo test --workspace --features prince-inventory-server/embed-web
 - `.github/workflows/release.yml` is written by `dist generate`. Change `dist-workspace.toml` instead.
 - No Tailwind, and no `@stylexjs/unplugin` unless the app gets StyleX overrides of its own.
 
+## Merging
+
+`main` takes changes through pull requests only, with its checks green and every review thread resolved. `.github/rulesets/main.json` is a copy of that ruleset, which GitHub does not read: after changing the file, apply it in the repository's ruleset settings, and the other way round. A renamed CI job has to be renamed in both, or no pull request can merge.
+
 ## Release
 
 1. Set the version in `Cargo.toml` and `web/package.json`. Update `web/openapi.json`, which also updates `Cargo.lock`; commit both. Write `THIRD-PARTY-LICENSES.txt` again with the command in `docs/design.md`, "Third-party licenses". Rename `## Unreleased` in `CHANGELOG.md` to `## vX.Y.Z`: that section becomes the text of the release.
