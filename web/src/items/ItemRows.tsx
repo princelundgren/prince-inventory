@@ -23,7 +23,11 @@ export function ItemRows({ items, shownLocation }: ItemRowsProps) {
             key={item.id}
             href={`/items/${item.id}`}
             startContent={
-              <ItemThumbnail attachmentId={item.primary_image_id} picture={item.picture} />
+              <ItemThumbnail
+                attachmentId={item.primary_image_id}
+                picture={item.picture}
+                name={item.name}
+              />
             }
             label={
               <HStack gap={2} vAlign="center" wrap="wrap">

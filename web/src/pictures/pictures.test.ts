@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import library from '../../../pictures/index.json';
 import type { Picture } from '../api/generated/model';
 import { DRAWING_URLS } from './drawings';
-import { drawingUrl, findPictures, pictureCategories } from './pictures';
+import { drawingUrl, findPictures, pictureCategories, suggestPicture } from './pictures';
 
 function picture(id: string, name: string, category: string, words: string[] = []): Picture {
   return { id, name, category, words };
@@ -62,4 +62,16 @@ test('has a separate file for the drawing of every name, never a data: URL', () 
   expect(urls).not.toContain(undefined);
   expect([...DRAWING_URLS.values()].filter((url) => url.startsWith('data:'))).toEqual([]);
   expect(drawingUrl(mallet)).toBe(DRAWING_URLS.get('hammer'));
+});
+
+test('suggests the longest name that the item name holds, the last word included', () => {
+  const plainDrill = picture('drill', 'Drill', 'Power tools');
+  const suggest = (itemName: string) => suggestPicture([plainDrill, drill, hammer], itemName)?.id;
+
+  expect(suggest('Bosch cordless drill')).toBe('cordless-drill');
+  expect(suggest('Hand drill')).toBe('drill');
+  expect(suggest('Old hammers')).toBe('hammer');
+  expect(suggest('Drill charger')).toBeUndefined();
+  expect(suggest('Wallpaper')).toBeUndefined();
+  expect(suggest('')).toBeUndefined();
 });

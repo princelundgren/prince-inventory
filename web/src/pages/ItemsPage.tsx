@@ -50,7 +50,7 @@ const columns = (shownLocation: ShownLocation): TableColumn<PageItemItemsItem>[]
     ...ITEM_COLUMNS.name,
     renderCell: ({ id, name, description, archived, primary_image_id, picture }) => (
       <HStack gap={3} vAlign="center">
-        <ItemThumbnail attachmentId={primary_image_id} picture={picture} />
+        <ItemThumbnail attachmentId={primary_image_id} picture={picture} name={name} />
         <VStack style={{ minWidth: 0 }}>
           <HStack gap={2} vAlign="center" wrap="wrap">
             <Link href={`/items/${id}`} hasUnderline>
