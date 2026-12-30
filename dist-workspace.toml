@@ -16,12 +16,23 @@ targets = [
     "x86_64-unknown-linux-musl",
 ]
 github-attestations = true
+# The self-hosted Mac has no Rust of its own.
+github-build-setup = "../build-setup.yml"
 
 # The default, 22.04, is being retired.
 [dist.github-custom-runners]
 global = "ubuntu-24.04"
 aarch64-unknown-linux-musl = "ubuntu-24.04-arm"
 x86_64-unknown-linux-musl = "ubuntu-24.04"
+
+# Both Mac targets run on a self-hosted Apple silicon Mac, never a GitHub-hosted one.
+[dist.github-custom-runners.aarch64-apple-darwin]
+runner = "prince-inventory-macos"
+host = "aarch64-apple-darwin"
+
+[dist.github-custom-runners.x86_64-apple-darwin]
+runner = "prince-inventory-macos"
+host = "aarch64-apple-darwin"
 
 # The repository refuses actions that are not pinned to a commit.
 [dist.github-action-commits]
