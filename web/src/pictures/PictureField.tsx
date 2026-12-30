@@ -38,7 +38,11 @@ export function PictureField(props: PictureFieldProps) {
   const [isOpen, setIsOpen] = useState(false);
   const chooseButton = useRef<HTMLButtonElement>(null);
   const id = useId();
-  const builtIn = useDrawing(picture || null, picture === '' ? itemName : undefined);
+  const hasPhotos = pictures.length > 0;
+  const builtIn = useDrawing(
+    picture || null,
+    !hasPhotos && picture === '' ? itemName : undefined,
+  );
   const { showImage, onError } = useImageFallback(builtIn.url ?? '');
   const caption =
     picture !== ''
@@ -46,7 +50,13 @@ export function PictureField(props: PictureFieldProps) {
       : builtIn.name === undefined
         ? 'No picture'
         : `Suggested: ${builtIn.name}`;
-  const hasPhotos = pictures.length > 0;
+  const hasSaved = pictures.some(({ file }) => file === undefined);
+  const note = [
+    picture !== '' && 'The built-in picture shows only while there are no photos.',
+    hasSaved && 'Uploaded pictures are removed under Files on the item’s page.',
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   return (
     <Field label="Picture" inputID={`${id}-group`} labelID={`${id}-label`} isGroupLabel>
@@ -120,11 +130,9 @@ export function PictureField(props: PictureFieldProps) {
           value={[]}
           onChange={(files) => onPicturesChange(withFiles(pictures, [files ?? []].flat()))}
         />
-        {hasPhotos && (picture !== '' || (item?.image_ids.length ?? 0) > 0) && (
+        {hasPhotos && note !== '' && (
           <Text type="supporting" color="secondary">
-            {picture !== '' && 'The built-in picture shows only while there are no photos. '}
-            {item && item.image_ids.length > 0 &&
-              'Uploaded pictures are removed under Files on the item’s page.'}
+            {note}
           </Text>
         )}
       </VStack>
