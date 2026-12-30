@@ -48,7 +48,7 @@ web/             React 19, TypeScript, Vite, pnpm, React Router, TanStack Query,
 - **`crates/client`**: Async HTTP client targeting `/api/v1/*` with bearer token support, shared by `pinv` and future native desktop clients.
 - **`crates/server`**: Axum HTTP server backed by SQLite (`sqlx`). Static asset embedding (`rust-embed` + `mime_guess`) is gated behind the optional Cargo feature `embed-web` so backend builds and `cargo test --workspace` succeed without Node.js, pnpm, or a built `web/dist/`.
 - **`crates/cli`**: Standalone `pinv` CLI binary using `crates/client` and `crates/core`.
-- **`web/`**: React 19 + TypeScript + Vite SPA styled exclusively with Astryx (`@astryxdesign/core`, `@astryxdesign/theme-neutral`, and `@astryxdesign/cli`, pinned lockstep). No Tailwind and no `@stylexjs/unplugin` unless custom StyleX overrides are added later.
+- **`web/`**: React 19 + TypeScript + Vite SPA styled exclusively with Astryx (`@astryxdesign/core`, `@astryxdesign/theme-neutral`, and `@astryxdesign/cli`, pinned lockstep). The theme in `web/src/themes/prince-inventory` extends neutral with colours from the logo's purple `#7c5ce6` and ink `#16161d`, in light and dark; its `.css`, `.js` and `.d.ts` files are built from the `.ts` source and committed. No Tailwind and no `@stylexjs/unplugin` unless custom StyleX overrides are added later.
 
 ## Data Model and Storage
 

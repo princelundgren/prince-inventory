@@ -38,6 +38,7 @@ cargo test --workspace --features prince-inventory-server/embed-web
 - **The API or the version:** `cargo run -p prince-inventory-server -- openapi > web/openapi.json`. A test fails until you do. The client in `web/src/api/generated/` is made from it and not committed.
 - **`pinv`:** `crates/cli/SKILL.md` too, which `pinv skill` prints for agents.
 - **The database:** a new file in `crates/server/migrations/`. Released ones never change, since the server refuses a database whose migrations differ.
+- **The theme:** `pnpm --dir web exec astryx theme build src/themes/prince-inventory/princeInventoryTheme.ts`, and commit what it writes. The same after an Astryx upgrade.
 - **A picture in the library:** read `pictures/AGENTS.md` first, which sets the drawing style.
 - **What users notice:** a line under `## Unreleased` at the top of `CHANGELOG.md`; add the heading if it is missing.
 
