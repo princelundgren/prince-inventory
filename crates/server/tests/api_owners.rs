@@ -75,7 +75,7 @@ impl Household {
     }
 
     async fn log_in(&self, code: &str) -> Response {
-        let body = json!({ "password": PASSWORD, "code": code });
+        let body = json!({ "name": "Ann", "password": PASSWORD, "code": code });
         self.post("auth/login", "", body).await
     }
 

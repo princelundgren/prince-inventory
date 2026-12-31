@@ -122,6 +122,8 @@ pub struct SessionState {
     pub state: SignInState,
     /// Whether one can sign in with a passkey at the `Host` asked.
     pub passkeys: bool,
+    /// Whether signing in with a password takes a name: two or more people have one.
+    pub name_needed: bool,
     /// Who is signed in; null unless the state is `signed_in`.
     pub person: Option<Person>,
 }
@@ -376,12 +378,15 @@ pub struct CodesState {
     pub recovery_codes_left: u32,
 }
 
-/// What signing in takes: the password and, while codes are on, a code from the authenticator app
-/// or a recovery code. Read from JSON, an unknown member is refused.
+/// What signing in takes: the password, the name where one is needed (else it is ignored) and,
+/// while codes are on, a code from the authenticator app or a recovery code. Read from JSON, an
+/// unknown member is refused.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LoginRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     pub password: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
@@ -390,6 +395,7 @@ pub struct LoginRequest {
 impl fmt::Debug for LoginRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("LoginRequest")
+            .field("name", &self.name)
             .field("password", &"[REDACTED]")
             .field("code", &"[REDACTED]")
             .finish()
@@ -425,6 +431,7 @@ mod tests {
     fn requests_do_not_print_their_secrets() {
         let secret = "correct horse battery".to_owned();
         let login = LoginRequest {
+            name: Some("Ann".to_owned()),
             password: secret.clone(),
             code: Some(secret.clone()),
         };

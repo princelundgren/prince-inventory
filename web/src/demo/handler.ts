@@ -59,6 +59,7 @@ export async function handleDemoRequest<T>(
     const state: SessionState = {
       state: SignInState.signed_in,
       passkeys: false,
+      name_needed: false,
       person: { id: 1, name: 'admin' },
     };
     return state as T;

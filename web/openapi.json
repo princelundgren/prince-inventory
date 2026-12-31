@@ -575,7 +575,7 @@
     },
     "/api/v1/auth/login": {
       "post": {
-        "summary": "Sign in with the password and, while codes are on, a code",
+        "summary": "Sign in with the password, the name where one is needed and, while codes are on, a code",
         "operationId": "log_in",
         "requestBody": {
           "content": {
@@ -5031,12 +5031,18 @@
       },
       "LoginRequest": {
         "type": "object",
-        "description": "What signing in takes: the password and, while codes are on, a code from the authenticator app\nor a recovery code. Read from JSON, an unknown member is refused.",
+        "description": "What signing in takes: the password, the name where one is needed (else it is ignored) and,\nwhile codes are on, a code from the authenticator app or a recovery code. Read from JSON, an\nunknown member is refused.",
         "required": [
           "password"
         ],
         "properties": {
           "code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
             "type": [
               "string",
               "null"
@@ -5761,9 +5767,14 @@
         "description": "The answer to reading the session.",
         "required": [
           "state",
-          "passkeys"
+          "passkeys",
+          "name_needed"
         ],
         "properties": {
+          "name_needed": {
+            "type": "boolean",
+            "description": "Whether signing in with a password takes a name: two or more people have one."
+          },
           "passkeys": {
             "type": "boolean",
             "description": "Whether one can sign in with a passkey at the `Host` asked."

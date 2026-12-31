@@ -1,3 +1,5 @@
+use std::sync::LazyLock;
+
 use password_auth::VerifyError;
 use prince_inventory_core::{PersonId, validate_name, validate_password};
 use sqlx::SqlitePool;
@@ -7,6 +9,10 @@ use super::{Service, ServiceResult};
 
 /// The person that first-run setup makes, and the one [`reset_password`] is for.
 pub(crate) const FIRST_PERSON: PersonId = PersonId(1);
+
+/// Checked against where there is no hash, so that such a miss takes as long as a wrong password.
+static NO_ONES_HASH: LazyLock<String> =
+    LazyLock::new(|| password_auth::generate_hash("no one's password"));
 
 impl Service {
     pub async fn has_password(&self) -> ServiceResult<bool> {
@@ -63,9 +69,34 @@ impl Service {
         Ok(hash.is_some())
     }
 
-    /// The person with the lowest ID who can sign in.
-    pub(crate) async fn first_person(&self) -> ServiceResult<Option<PersonId>> {
-        first_person(&self.pool).await
+    /// Whether signing in with a password takes a name: two or more people can sign in.
+    pub(crate) async fn name_needed(&self) -> ServiceResult<bool> {
+        let sql = concat!("SELECT COUNT(*) > 1 FROM users WHERE ", can_sign_in!());
+        Ok(sqlx::query_scalar(sql).fetch_one(&self.pool).await?)
+    }
+
+    /// Who `password` signs in, with the stored hash it matched: the only person who can sign in,
+    /// or, where there are more, the one named `name`, ignoring case. Every miss takes as long as
+    /// a wrong password.
+    pub(crate) async fn verify_sign_in(
+        &self,
+        name: Option<&str>,
+        password: &str,
+    ) -> ServiceResult<Option<(PersonId, String)>> {
+        let sql = concat!(
+            "SELECT id, password_hash FROM users WHERE ",
+            can_sign_in!(),
+            " AND (name_key = ? OR (SELECT COUNT(*) FROM users WHERE ",
+            can_sign_in!(),
+            ") = 1)"
+        );
+        let found: Option<(i64, String)> = sqlx::query_as(sql)
+            .bind(name.map(|name| name.trim().to_lowercase()))
+            .fetch_optional(&self.pool)
+            .await?;
+        let (person, hash) = found.unzip();
+        let matched = verify(password, hash).await?;
+        Ok(person.map(PersonId).zip(matched))
     }
 
     /// The stored hash of `person`, if `password` is the one it was made from and they can sign
@@ -83,20 +114,26 @@ impl Service {
             .bind(person.0)
             .fetch_optional(&self.pool)
             .await?;
-        let Some(hash) = hash else {
-            return Ok(None);
-        };
-        let password = password.to_owned();
-        let (verified, hash) = tokio::task::spawn_blocking(move || {
-            (password_auth::verify_password(password, &hash), hash)
-        })
-        .await
-        .map_err(std::io::Error::from)?;
-        match verified {
-            Ok(()) => Ok(Some(hash)),
-            Err(VerifyError::PasswordInvalid) => Ok(None),
-            Err(error) => Err(sqlx::Error::Decode(Box::new(error)).into()),
-        }
+        verify(password, hash).await
+    }
+}
+
+/// `hash`, if `password` is the one it was made from. Without a hash nothing matches, after the
+/// same work.
+async fn verify(password: &str, hash: Option<String>) -> ServiceResult<Option<String>> {
+    let password = password.to_owned();
+    let (verified, hash) = tokio::task::spawn_blocking(move || {
+        // Made ahead of either kind of check, or the first miss alone would wait for it.
+        let no_ones = LazyLock::force(&NO_ONES_HASH);
+        let checked = hash.as_deref().unwrap_or(no_ones);
+        (password_auth::verify_password(password, checked), hash)
+    })
+    .await
+    .map_err(std::io::Error::from)?;
+    match verified {
+        Ok(()) => Ok(hash),
+        Err(VerifyError::PasswordInvalid) => Ok(None),
+        Err(error) => Err(sqlx::Error::Decode(Box::new(error)).into()),
     }
 }
 
@@ -155,4 +192,51 @@ pub(super) async fn hash(password: &str) -> ServiceResult<String> {
         .await
         .map_err(std::io::Error::from)?;
     Ok(hash)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use crate::db;
+    use crate::service::Service;
+
+    // Compares wall-clock times: a password check is many times slower than the lookup alone, so
+    // half of it still tells them apart on a busy machine.
+    #[tokio::test]
+    async fn a_name_nobody_has_takes_a_password_check_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = db::connect_sqlite("sqlite::memory:").await.unwrap();
+        db::migrate(&pool).await.unwrap();
+        let service = Service::open(pool.clone(), dir.path()).unwrap();
+        service
+            .set_first_person("Ann", "the password")
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO users (name, name_key, password_hash) \
+             SELECT 'Bo', 'bo', password_hash FROM users",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let fastest = async |name: &str| {
+            let mut fastest = Duration::MAX;
+            for _ in 0..3 {
+                let started = Instant::now();
+                let found = service.verify_sign_in(Some(name), "a wrong one").await;
+                assert_eq!(found.unwrap(), None);
+                fastest = fastest.min(started.elapsed());
+            }
+            fastest
+        };
+
+        let wrong_password = fastest("Ann").await;
+        let unknown_name = fastest("nobody").await;
+
+        assert!(
+            unknown_name > wrong_password / 2,
+            "{unknown_name:?} {wrong_password:?}"
+        );
+    }
 }

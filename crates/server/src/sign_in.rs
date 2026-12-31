@@ -119,9 +119,11 @@ impl SignIn {
         self.pending.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The token of a new session.
+    /// The token of a new session. `name` says who signs in once two or more people can, and is
+    /// ignored until then.
     pub async fn log_in(
         &self,
+        name: Option<String>,
         password: String,
         code: Option<String>,
     ) -> Result<String, SignInError> {
@@ -130,10 +132,8 @@ impl SignIn {
         }
         let service = self.service.clone();
         self.in_turn(async move {
-            let person = service.first_person().await?;
-            let person = person.ok_or(SignInError::WrongPassword)?;
-            let hash = service.verified_password_hash(person, &password).await?;
-            let hash = hash.ok_or(SignInError::WrongPassword)?;
+            let found = service.verify_sign_in(name.as_deref(), &password).await?;
+            let (person, hash) = found.ok_or(SignInError::WrongPassword)?;
             // A reset or a removal since the check has ended every session, so it gets none.
             let session = service
                 .start_session_for(person, &hash, code.as_deref())
@@ -263,7 +263,11 @@ mod tests {
         let sign_in = SignIn::new(service, None, Arc::default());
         for taken in 1..=3 {
             let guessing = sign_in.clone();
-            let guess = async move { guessing.log_in("incorrect horse".to_owned(), None).await };
+            let guess = async move {
+                guessing
+                    .log_in(None, "incorrect horse".to_owned(), None)
+                    .await
+            };
             let guess = tokio::spawn(guess);
             let taken_in = async {
                 while sign_in.places.available_permits() > PLACES_IN_LINE - taken {
@@ -277,7 +281,10 @@ mod tests {
         }
         let started = Instant::now();
 
-        sign_in.log_in(password.to_owned(), None).await.unwrap();
+        sign_in
+            .log_in(None, password.to_owned(), None)
+            .await
+            .unwrap();
 
         assert!(started.elapsed() >= Duration::from_millis(2500));
     }
