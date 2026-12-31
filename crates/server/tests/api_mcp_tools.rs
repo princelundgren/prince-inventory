@@ -10,6 +10,7 @@ use common::{HeldRequest, define, serve};
 use prince_inventory_core::{
     AttachmentTarget, EntityType, FieldType, ItemDraft, LocationDraft, Scope,
 };
+use prince_inventory_server::db;
 use reqwest::Client;
 use serde_json::{Value, json};
 
@@ -670,5 +671,34 @@ async fn comments_are_added_listed_and_edited_through_mcp() {
         )
         .await,
         "validation"
+    );
+}
+
+#[tokio::test]
+async fn a_comment_added_through_mcp_is_by_the_keys_owner() {
+    let (base, service, dir) = serve().await;
+    let url = format!("sqlite://{}", dir.path().join("inventory.db").display());
+    let pool = db::connect_sqlite(&url).await.unwrap();
+    sqlx::query("INSERT INTO users (id, name, name_key) VALUES (1, 'Ann', 'ann')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let anns_key = key(&service, Scope::Write).await;
+    sqlx::query("UPDATE api_keys SET user_id = 1 WHERE name = 'write'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let item = service.create_item(&ItemDraft::new("drill")).await.unwrap();
+    let arguments = json!({"entity_type": "item", "entity_id": item.id.0, "body": "Oiled"});
+
+    let call = Some(("add_comment", arguments));
+    let answer = ask_current(&base, &anns_key, "tools/call", call).await;
+
+    let (failed, text) = outcome(&answer);
+    assert!(!failed, "{text}");
+    let added: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        added["author"],
+        json!({"id": 1, "name": "Ann", "removed": false})
     );
 }

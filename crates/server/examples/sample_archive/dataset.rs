@@ -342,6 +342,7 @@ fn expand_seed(raw: RawSeedData) -> Result<InventoryDocument, Box<dyn Error>> {
                 body: comment.body,
                 created_at: comment.at,
                 updated_at,
+                author: None,
             })
         })
         .collect::<Result<_, Box<dyn Error>>>()?;

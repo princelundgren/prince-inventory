@@ -1,6 +1,6 @@
 use axum::Json;
 use axum::extract::State;
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use prince_inventory_core::{
     Comment, CommentDraft, CommentId, CommentTarget, ItemId, LocationId, Page, PageRequest,
 };
@@ -8,6 +8,7 @@ use serde::Deserialize;
 use utoipa::IntoParams;
 
 use super::extract::{JsonBody, PathParam, QueryParams};
+use super::gate::credential;
 use super::problem::{ApiError, Problems};
 use super::{Created, created};
 use crate::service::Service;
@@ -33,10 +34,14 @@ async fn list(
 
 async fn create(
     service: &Service,
+    headers: &HeaderMap,
     target: CommentTarget,
     draft: CommentDraft,
 ) -> Result<Created<Comment>, ApiError> {
-    let comment = service.create_comment(target, &draft.body).await?;
+    let author = service.person_of(credential(headers)).await?;
+    let comment = service
+        .create_comment_by(author, target, &draft.body)
+        .await?;
     let path = format!("/api/v1/comments/{}", comment.id.0);
     Ok(created(path, comment))
 }
@@ -56,9 +61,10 @@ async fn create(
 pub(super) async fn create_item_comment(
     State(service): State<Service>,
     PathParam(id): PathParam<i64>,
+    headers: HeaderMap,
     JsonBody(draft): JsonBody<CommentDraft>,
 ) -> Result<Created<Comment>, ApiError> {
-    create(&service, CommentTarget::Item(ItemId(id)), draft).await
+    create(&service, &headers, CommentTarget::Item(ItemId(id)), draft).await
 }
 
 /// List the comments of an item, oldest first
@@ -94,9 +100,16 @@ pub(super) async fn list_item_comments(
 pub(super) async fn create_location_comment(
     State(service): State<Service>,
     PathParam(id): PathParam<i64>,
+    headers: HeaderMap,
     JsonBody(draft): JsonBody<CommentDraft>,
 ) -> Result<Created<Comment>, ApiError> {
-    create(&service, CommentTarget::Location(LocationId(id)), draft).await
+    create(
+        &service,
+        &headers,
+        CommentTarget::Location(LocationId(id)),
+        draft,
+    )
+    .await
 }
 
 /// List the comments of a location, oldest first

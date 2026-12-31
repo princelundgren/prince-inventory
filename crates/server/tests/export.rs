@@ -71,7 +71,9 @@ async fn records(service: &Service) -> Value {
     }
     for id in 1..=2 {
         let id = prince_inventory_core::CommentId(id);
-        comments.push(service.get_comment(id).await.unwrap());
+        let mut archived = json!(service.get_comment(id).await.unwrap());
+        archived.as_object_mut().unwrap().remove("author");
+        comments.push(archived);
     }
     json!({
         "format": "prince-inventory",

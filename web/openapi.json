@@ -4207,9 +4207,21 @@
               "id",
               "body",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "author"
             ],
             "properties": {
+              "author": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CommentAuthor",
+                    "description": "Who wrote it, kept through edits; null if that is not known."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "body": {
                 "type": "string"
               },
@@ -4226,6 +4238,27 @@
           }
         ],
         "description": "A timestamped note on an item or a location. Timestamps are UTC RFC 3339."
+      },
+      "CommentAuthor": {
+        "type": "object",
+        "description": "Who wrote a comment.",
+        "required": [
+          "id",
+          "name",
+          "removed"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/PersonId"
+          },
+          "name": {
+            "type": "string"
+          },
+          "removed": {
+            "type": "boolean",
+            "description": "Whether the person has since been removed."
+          }
+        }
       },
       "CommentDraft": {
         "type": "object",
@@ -5060,9 +5093,21 @@
                     "id",
                     "body",
                     "created_at",
-                    "updated_at"
+                    "updated_at",
+                    "author"
                   ],
                   "properties": {
+                    "author": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/CommentAuthor",
+                          "description": "Who wrote it, kept through edits; null if that is not known."
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "body": {
                       "type": "string"
                     },

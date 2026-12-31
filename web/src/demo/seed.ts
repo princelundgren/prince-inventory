@@ -264,6 +264,7 @@ export function createDemoSeed(): DemoSeed {
     body: comment.body,
     created_at: comment.at,
     updated_at: comment.upd ?? comment.at,
+    author: null,
   }));
 
   const apiKeys: ApiKey[] = data.api_keys.map((key) => ({ ...key }));

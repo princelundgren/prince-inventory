@@ -1102,6 +1102,7 @@ export class DemoStore {
       body,
       created_at: now,
       updated_at: now,
+      author: null,
     };
     this.comments.set(comment.id, comment);
     return clone(comment);

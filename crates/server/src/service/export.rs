@@ -7,10 +7,10 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use prince_inventory_core::{
     ARCHIVE_FORMAT, ARCHIVE_VERSION, ArchiveChecker, ArchiveError, ArchivedAttachment,
-    ArchivedItem, AttachmentId, LastIds, MAX_ARCHIVE_JSON_BYTES, MAX_ARCHIVE_RECORD_BYTES,
-    Sha256Digest,
+    ArchivedItem, AttachmentId, Comment, CommentId, CommentTarget, LastIds, MAX_ARCHIVE_JSON_BYTES,
+    MAX_ARCHIVE_RECORD_BYTES, Sha256Digest,
 };
-use serde::Serialize;
+use serde::{Serialize, Serializer};
 use sha2::{Digest, Sha256};
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
@@ -275,13 +275,47 @@ impl Service {
                 stop,
                 "comment",
                 select_comments!("WHERE id > ? ORDER BY id LIMIT ?"),
-                comment_from_row,
-                |comment| checker.comment(comment),
+                |row| comment_from_row(row).map(ArchivedComment),
+                |archived| checker.comment(&archived.0),
             )
             .await?;
 
         checker.finish()?;
         Ok((inventory.finish(stop).await?, files))
+    }
+}
+
+/// A comment as archive version 4 has it, without its author.
+struct ArchivedComment(Comment);
+
+impl Serialize for ArchivedComment {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        struct Members<'a> {
+            id: CommentId,
+            #[serde(flatten)]
+            target: CommentTarget,
+            body: &'a str,
+            created_at: &'a str,
+            updated_at: &'a str,
+        }
+        // Names every field, so that a new one is not left out unnoticed.
+        let Comment {
+            id,
+            target,
+            body,
+            created_at,
+            updated_at,
+            author: _,
+        } = &self.0;
+        let members = Members {
+            id: *id,
+            target: *target,
+            body,
+            created_at,
+            updated_at,
+        };
+        members.serialize(serializer)
     }
 }
 

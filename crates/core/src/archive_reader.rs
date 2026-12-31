@@ -345,7 +345,12 @@ mod tests {
             ArchiveRecord::Tag(record) => json!(record),
             ArchiveRecord::Item(record) => json!(record),
             ArchiveRecord::Attachment(record) => json!(record),
-            ArchiveRecord::Comment(record) => json!(record),
+            ArchiveRecord::Comment(record) => {
+                assert_eq!(record.author, None);
+                let mut comment = json!(record);
+                comment.as_object_mut().unwrap().remove("author");
+                comment
+            }
         }
     }
 
