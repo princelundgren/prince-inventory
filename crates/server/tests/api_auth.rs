@@ -1,9 +1,12 @@
 //! First-run setup, signing in and signing out over HTTP.
 
+#[path = "common/codes.rs"]
+mod codes;
 mod common;
 
 use std::time::Duration;
 
+use codes::{SECRET, app_code, turn_codes_on};
 use common::{add_person, problem, serve, serve_with};
 use prince_inventory_core::PersonId;
 use prince_inventory_server::service::Service;
@@ -348,12 +351,15 @@ async fn a_full_queue_answers_busy_and_keys_still_work() {
     assert_eq!(right.status(), 204);
 }
 
+const NEW_PASSWORD: &str = "battery staple horse";
+const RECOVERY: &str = "ABCDEFGHIJKLMNOP";
 const ANN: PersonId = PersonId(1);
 
 /// A server where Ann, the first person, and Bo have [`PASSWORD`], and Ann has a session.
 struct TwoPeople {
     base: String,
-    _dir: TempDir,
+    service: Service,
+    dir: TempDir,
     pool: SqlitePool,
     bo: PersonId,
     anns_cookie: String,
@@ -368,7 +374,8 @@ async fn two_people() -> TwoPeople {
     let anns_cookie = session_cookie_of(&service, ANN).await;
     TwoPeople {
         base,
-        _dir: dir,
+        service,
+        dir,
         pool,
         bo,
         anns_cookie,
@@ -381,22 +388,130 @@ async fn session_cookie_of(service: &Service, person: PersonId) -> String {
 }
 
 impl TwoPeople {
+    async fn change_password(&self, body: Value) -> Response {
+        let request = Client::new().post(format!("{}/auth/password", self.base));
+        let request = request.header("cookie", &self.anns_cookie).json(&body);
+        request.send().await.unwrap()
+    }
+
     async fn rename(&self, name: &str) -> Response {
         let request = Client::new().patch(format!("{}/auth/me", self.base));
         let request = request.header("cookie", &self.anns_cookie);
         request.json(&json!({ "name": name })).send().await.unwrap()
     }
+
+    /// Everything about how to sign in that a refused change must leave alone.
+    async fn stored(&self) -> Vec<String> {
+        sqlx::query_scalar(
+            "SELECT 'password ' || id || ' ' || coalesce(password_hash, '') FROM users \
+             UNION ALL SELECT 'session ' || token_hash FROM sessions \
+             UNION ALL SELECT 'codes ' || last_step FROM codes \
+             UNION ALL SELECT 'recovery ' || code_hash FROM recovery_codes",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .unwrap()
+    }
 }
 
 #[tokio::test]
-async fn an_api_key_does_not_rename() {
+async fn changing_the_password_replaces_the_session_and_ends_the_persons_others() {
     let home = two_people().await;
     let base = &home.base;
+    let anns_other = session_cookie_of(&home.service, ANN).await;
+    let bos = session_cookie_of(&home.service, home.bo).await;
+    let request = Client::new().post(format!("{base}/api-keys"));
+    let key = json!({"name": "script", "scope": "read", "password": PASSWORD});
+    let key = request.header("cookie", &home.anns_cookie).json(&key);
+    let key: Value = key.send().await.unwrap().json().await.unwrap();
+    sqlx::query(
+        "INSERT INTO passkeys (user_id, name, host, credential_id, credential) \
+         VALUES (1, 'phone', 'localhost', x'00', '{}')",
+    )
+    .execute(&home.pool)
+    .await
+    .unwrap();
+    turn_codes_on(home.dir.path(), &[RECOVERY]).await;
+    let expires_at: String = sqlx::query_scalar(
+        "UPDATE sessions SET expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+1 day') \
+         WHERE user_id = 1 RETURNING expires_at",
+    )
+    .fetch_one(&home.pool)
+    .await
+    .unwrap();
+    let body = json!({
+        "password": PASSWORD,
+        "new_password": NEW_PASSWORD,
+        "code": app_code(SECRET, 0),
+    });
 
+    let changed = home.change_password(body).await;
+
+    assert_eq!(changed.status(), 204);
+    assert_eq!(items_with(base, &home.anns_cookie).await.status(), 401);
+    assert_eq!(items_with(base, &cookie(&changed)).await.status(), 200);
+    let kept: Vec<String> = sqlx::query_scalar("SELECT expires_at FROM sessions WHERE user_id = 1")
+        .fetch_all(&home.pool)
+        .await
+        .unwrap();
+    assert_eq!(kept, [expires_at]);
+    assert_eq!(items_with(base, &anns_other).await.status(), 401);
+    assert_eq!(items_with(base, &bos).await.status(), 200);
+    let old = log_in(base, PASSWORD).send().await.unwrap();
+    problem(old, 401, "wrong_password").await;
+    let new = json!({"password": NEW_PASSWORD, "code": app_code(SECRET, 1)});
+    let new = Client::new().post(format!("{base}/auth/login")).json(&new);
+    assert_eq!(new.send().await.unwrap().status(), 204);
+    let passkeys: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM passkeys")
+        .fetch_one(&home.pool)
+        .await
+        .unwrap();
+    assert_eq!(passkeys, 1);
+    let codes = home.service.codes_state(ANN).await.unwrap();
+    assert_eq!((codes.on, codes.recovery_codes_left), (true, 1));
+    let with_key = Client::new().get(format!("{base}/items"));
+    let with_key = with_key.bearer_auth(key["token"].as_str().unwrap());
+    assert_eq!(with_key.send().await.unwrap().status(), 200);
+}
+
+#[tokio::test]
+async fn a_refused_password_change_changes_nothing() {
+    let home = two_people().await;
+    session_cookie_of(&home.service, ANN).await;
+    turn_codes_on(home.dir.path(), &[RECOVERY]).await;
+    let before = home.stored().await;
+
+    let wrong = json!({"password": WRONG, "new_password": NEW_PASSWORD, "code": RECOVERY});
+    problem(home.change_password(wrong).await, 401, "wrong_password").await;
+    let no_code = json!({"password": PASSWORD, "new_password": NEW_PASSWORD});
+    problem(home.change_password(no_code).await, 401, "code_required").await;
+    let short = json!({"password": PASSWORD, "new_password": "too short", "code": RECOVERY});
+    problem(home.change_password(short).await, 422, "validation").await;
+    let unreadable = home
+        .change_password(json!({ "password": [PASSWORD] }))
+        .await;
+    assert_eq!(unreadable.status(), 422);
+    let said = unreadable.text().await.unwrap();
+    assert!(!said.contains(PASSWORD), "{said}");
+
+    assert_eq!(home.stored().await, before);
+}
+
+#[tokio::test]
+async fn an_api_key_changes_neither_password_nor_name() {
+    let home = two_people().await;
+    let before = home.stored().await;
+    let base = &home.base;
+    let body = json!({"password": PASSWORD, "new_password": NEW_PASSWORD});
+
+    let password = common::http().post(format!("{base}/auth/password"));
+    let password = password.json(&body).send().await.unwrap();
     let name = common::http().patch(format!("{base}/auth/me"));
     let name = name.json(&json!({"name": "Cy"})).send().await.unwrap();
 
+    problem(password, 403, "insufficient_scope").await;
     problem(name, 403, "insufficient_scope").await;
+    assert_eq!(home.stored().await, before);
     assert_eq!(person(base, &home.anns_cookie).await["name"], "Ann");
 }
 

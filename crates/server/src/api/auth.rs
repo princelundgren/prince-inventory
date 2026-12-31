@@ -1,4 +1,4 @@
-//! First-run setup, signing in and out, and changing your name.
+//! First-run setup, signing in and out, and changing your password and name.
 
 use axum::Extension;
 use axum::extract::State;
@@ -6,7 +6,7 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
 use cookie::time::Duration;
 use prince_inventory_core::{
-    LoginRequest, Person, PersonName, SessionState, SetupRequest, SignInState,
+    LoginRequest, PasswordChange, Person, PersonName, SessionState, SetupRequest, SignInState,
 };
 
 use super::extract::{JsonBody, SecretBody};
@@ -109,6 +109,27 @@ pub(super) async fn log_out(
     }
     let jar = jar.remove(Cookie::build(SESSION_COOKIE).path(COOKIE_PATH));
     Ok((StatusCode::NO_CONTENT, jar))
+}
+
+/// Change your password, which ends your other sessions
+#[utoipa::path(
+    post,
+    path = "/auth/password",
+    request_body = PasswordChange,
+    responses((status = 204, description = "The password is changed, every earlier session has \
+        ended and this browser has a new session cookie"), Problems)
+)]
+pub(super) async fn change_password(
+    Extension(sign_in): Extension<SignIn>,
+    headers: HeaderMap,
+    jar: CookieJar,
+    SecretBody(request): SecretBody<PasswordChange>,
+) -> Result<(StatusCode, CookieJar), ApiError> {
+    let token = sign_in.change_password(session_of(&jar)?, request).await?;
+    Ok((
+        StatusCode::NO_CONTENT,
+        jar.add(session_cookie(token, &headers)),
+    ))
 }
 
 /// Change your name

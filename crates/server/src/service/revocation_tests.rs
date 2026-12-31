@@ -184,6 +184,33 @@ refused_after_a_reset_or_removal!(no_api_key_is_created, |ann| ann
         },
     ));
 
+refused_after_a_reset_or_removal!(no_password_is_changed, |ann| ann.service.change_password(
+    &ann.session,
+    Some(RECOVERY),
+    &ann.hash,
+    "battery staple horse"
+));
+
+#[tokio::test]
+async fn no_password_is_changed_after_another_change() {
+    let ann = checked().await;
+    sqlx::query("UPDATE users SET password_hash = 'replaced since'")
+        .execute(&ann.pool)
+        .await
+        .unwrap();
+    let before = ann.stored().await;
+
+    let outcome = ann.service.change_password(
+        &ann.session,
+        Some(RECOVERY),
+        &ann.hash,
+        "battery staple horse",
+    );
+
+    assert!(matches!(outcome.await.unwrap(), Err(Refusal::Stale)));
+    assert_eq!(ann.stored().await, before);
+}
+
 #[tokio::test]
 async fn nobody_is_renamed_after_a_reset_or_removal() {
     for meanwhile in [Meanwhile::Reset, Meanwhile::Removal] {

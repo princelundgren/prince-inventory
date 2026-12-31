@@ -4,8 +4,8 @@
 use std::time::{Duration, Instant};
 
 use prince_inventory_core::{
-    ApiKeyDraft, ApiKeyRequest, CodeSecret, CodesTurnedOn, Confirmation, NewApiKey, PersonId,
-    RecoveryCodes,
+    ApiKeyDraft, ApiKeyRequest, CodeSecret, CodesTurnedOn, Confirmation, NewApiKey, PasswordChange,
+    PersonId, RecoveryCodes,
 };
 
 use super::{SignIn, SignInError};
@@ -117,6 +117,23 @@ impl SignIn {
         .await
     }
 
+    /// Replaces the password of the session's person and ends their every session; the answer is
+    /// the token of a new one.
+    pub(crate) async fn change_password(
+        &self,
+        session: String,
+        change: PasswordChange,
+    ) -> Result<String, SignInError> {
+        let service = self.service.clone();
+        self.in_turn(async move {
+            let checked = verify(&service, &session, &change.password).await?;
+            let code = change.code.as_deref();
+            let done = service.change_password(&session, code, &checked, &change.new_password);
+            done.await?.map_err(changed)
+        })
+        .await
+    }
+
     /// A new API key, for the person of the session.
     pub(crate) async fn create_api_key(
         &self,
@@ -143,17 +160,18 @@ pub(super) fn changed(refusal: Refusal) -> SignInError {
     SignInError::refused(refusal, SignInError::SessionEnded)
 }
 
-/// Fails unless the session is still valid and `password` is its person's. To be run in a turn:
-/// the session is asked for first, so that an ended one learns nothing about the password.
+/// Fails unless the session is still valid and `password` is its person's, and returns the stored
+/// hash it matched. To be run in a turn: the session is asked for first, so that an ended one
+/// learns nothing about the password.
 pub(super) async fn verify(
     service: &Service,
     session: &str,
     password: &str,
-) -> Result<(), SignInError> {
+) -> Result<String, SignInError> {
     let person = service.session_person(session).await?;
     let person = person.ok_or(SignInError::SessionEnded)?.id;
     let hash = service.verified_password_hash(person, password).await?;
-    hash.map(drop).ok_or(SignInError::WrongPassword)
+    hash.ok_or(SignInError::WrongPassword)
 }
 
 #[cfg(test)]

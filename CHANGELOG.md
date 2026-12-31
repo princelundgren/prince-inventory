@@ -8,7 +8,7 @@ What changes for those who use PrinceInventory. Versions before 0.3.0 are on the
 - First-run setup asks for your name. An existing password, or one set by `PRINCE_INVENTORY_ADMIN_PASSWORD`, belongs to a person named `admin`, and the upgrade signs nobody out.
 - **The API's `POST auth/setup` requires a `name`**, and `GET auth/session` says who is signed in, as `person`.
 - Comments record who wrote them, shown in the web app and `pinv`, and given as `author` in the API and to AI apps. A comment added with an API key is by the key's owner, and existing comments belong to the first person. Exports list the people and keep who wrote each comment; a restore matches people by name and adds the others without a way to sign in.
-- The API changes your name, with `PATCH auth/me`.
+- The API changes your own password, with `POST auth/password`, which signs out your other browsers, and your name, with `PATCH auth/me`.
 - **The backup format changes (archive version 5)**: an older server does not read it. Existing v1 to v4 backups continue to restore, their comments without an author.
 
 ## v0.5.0

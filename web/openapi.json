@@ -898,6 +898,42 @@
         ]
       }
     },
+    "/api/v1/auth/password": {
+      "post": {
+        "summary": "Change your password, which ends your other sessions",
+        "operationId": "change_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The password is changed, every earlier session has ended and this browser has a new session cookie"
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/auth/session": {
       "get": {
         "summary": "Whether the caller is signed in, and as whom, or the server still needs its first person",
@@ -5535,6 +5571,29 @@
             "description": "For `PublicKeyCredential.parseRequestOptionsFromJSON`."
           }
         }
+      },
+      "PasswordChange": {
+        "type": "object",
+        "description": "What changing your password takes: the current one, the new one and, while codes are on, a\ncode from the authenticator app or a recovery code. Read from JSON, an unknown member is\nrefused.",
+        "required": [
+          "password",
+          "new_password"
+        ],
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "new_password": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "Person": {
         "type": "object",

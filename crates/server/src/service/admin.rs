@@ -148,7 +148,7 @@ pub(super) async fn first_person(
 }
 
 /// The Argon2id hash of a password of an accepted length, worked out off the async threads.
-async fn hash(password: &str) -> ServiceResult<String> {
+pub(super) async fn hash(password: &str) -> ServiceResult<String> {
     validate_password(password)?;
     let password = password.to_owned();
     let hash = tokio::task::spawn_blocking(move || password_auth::generate_hash(password))
