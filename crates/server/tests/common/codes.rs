@@ -30,7 +30,7 @@ pub fn wrong_code(secret: &[u8]) -> String {
 pub async fn turn_codes_on(dir: &std::path::Path, recovery_codes: &[&str]) {
     let url = format!("sqlite://{}", dir.join("inventory.db").display());
     let pool = db::connect_sqlite(&url).await.unwrap();
-    sqlx::query("INSERT INTO codes (id, secret, last_step) VALUES (1, ?, 0)")
+    sqlx::query("INSERT INTO codes (user_id, secret, last_step) VALUES (1, ?, 0)")
         .bind(SECRET.as_slice())
         .execute(&pool)
         .await
@@ -40,7 +40,7 @@ pub async fn turn_codes_on(dir: &std::path::Path, recovery_codes: &[&str]) {
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect();
-        sqlx::query("INSERT INTO recovery_codes (code_hash) VALUES (?)")
+        sqlx::query("INSERT INTO recovery_codes (code_hash, user_id) VALUES (?, 1)")
             .bind(digest)
             .execute(&pool)
             .await

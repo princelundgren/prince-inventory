@@ -36,6 +36,7 @@ async fn a_client_initializes_and_is_told_that_stored_text_is_data() {
 #[tokio::test]
 async fn a_request_without_an_api_key_is_refused_a_session_included() {
     let (base, service, _dir) = serve().await;
+    service.set_first_password(common::PASSWORD).await.unwrap();
     let session = service.start_session().await.unwrap();
 
     let nobody = initialize(&Client::new(), &base).await;

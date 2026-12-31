@@ -23,6 +23,7 @@ async fn expire_every_session(pool: &SqlitePool) {
 async fn a_session_is_valid_until_it_is_ended() {
     let (service, _dir) = service().await;
 
+    service.set_first_password(common::PASSWORD).await.unwrap();
     let token = service.start_session().await.unwrap();
     let other = service.start_session().await.unwrap();
 
@@ -39,6 +40,7 @@ async fn a_session_is_valid_until_it_is_ended() {
 #[tokio::test]
 async fn a_session_lasts_30_days() {
     let (service, dir) = service().await;
+    service.set_first_password(common::PASSWORD).await.unwrap();
     let token = service.start_session().await.unwrap();
     let pool = pool(&dir).await;
 
@@ -57,6 +59,7 @@ async fn a_session_lasts_30_days() {
 #[tokio::test]
 async fn starting_a_session_deletes_the_expired_ones() {
     let (service, dir) = service().await;
+    service.set_first_password(common::PASSWORD).await.unwrap();
     service.start_session().await.unwrap();
     let pool = pool(&dir).await;
     expire_every_session(&pool).await;

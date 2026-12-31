@@ -44,8 +44,9 @@ async fn add_session(
 ) -> ServiceResult<String> {
     let token = new_token()?;
     sqlx::query(
-        "INSERT INTO sessions (token_hash, expires_at) \
-         VALUES (?, coalesce(?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+30 days')))",
+        "INSERT INTO sessions (token_hash, expires_at, user_id) \
+         VALUES (?, coalesce(?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+30 days')), \
+         (SELECT min(id) FROM users WHERE password_hash IS NOT NULL))",
     )
     .bind(digest(&token))
     .bind(expires_at)
@@ -72,7 +73,7 @@ pub(super) async fn insert_session_until(
 
 impl Service {
     /// Starts a session of 30 days and returns its token, which is not stored. Deletes the
-    /// expired sessions.
+    /// expired sessions. Fails while nobody has a password.
     pub async fn start_session(&self) -> ServiceResult<String> {
         let mut tx = self.begin_write().await?;
         let token = insert_session(&mut tx).await?;
@@ -88,7 +89,7 @@ impl Service {
         code: Option<&str>,
     ) -> Outcome<String> {
         let mut tx = self.begin_write().await?;
-        let same = sqlx::query("SELECT 1 FROM admin WHERE password_hash = ?")
+        let same = sqlx::query("SELECT 1 FROM users WHERE password_hash = ?")
             .bind(password_hash)
             .fetch_optional(&mut *tx)
             .await?;

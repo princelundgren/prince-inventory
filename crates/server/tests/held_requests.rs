@@ -12,6 +12,7 @@ const UNAUTHENTICATED: &str = "HTTP/1.1 401 Unauthorized";
 
 /// The `Cookie` line of a new session.
 async fn session(service: &Service) -> String {
+    service.set_first_password(common::PASSWORD).await.unwrap();
     let token = service.start_session().await.unwrap();
     format!("Cookie: pinv_session={token}\r\n")
 }

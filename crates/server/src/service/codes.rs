@@ -113,11 +113,14 @@ impl Service {
             return Ok(Err(Refusal::Stale));
         };
         sqlx::query("DELETE FROM codes").execute(&mut *tx).await?;
-        sqlx::query("INSERT INTO codes (id, secret, last_step) VALUES (1, ?, ?)")
-            .bind(secret)
-            .bind(step)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "INSERT INTO codes (user_id, secret, last_step) \
+             VALUES ((SELECT min(id) FROM users WHERE password_hash IS NOT NULL), ?, ?)",
+        )
+        .bind(secret)
+        .bind(step)
+        .execute(&mut *tx)
+        .await?;
         let recovery_codes = new_recovery_codes(&mut tx).await?;
         sqlx::query("DELETE FROM sessions")
             .execute(&mut *tx)
@@ -220,10 +223,13 @@ async fn new_recovery_codes(conn: &mut SqliteConnection) -> ServiceResult<Vec<St
         let mut bytes = [0; 10];
         getrandom::fill(&mut bytes)?;
         let code = Secret::from(bytes.as_slice()).to_base32();
-        sqlx::query("INSERT INTO recovery_codes (code_hash) VALUES (?)")
-            .bind(digest(&code))
-            .execute(&mut *conn)
-            .await?;
+        sqlx::query(
+            "INSERT INTO recovery_codes (code_hash, user_id) \
+             VALUES (?, (SELECT min(id) FROM users WHERE password_hash IS NOT NULL))",
+        )
+        .bind(digest(&code))
+        .execute(&mut *conn)
+        .await?;
         let groups = [&code[..4], &code[4..8], &code[8..12], &code[12..]];
         codes.push(groups.join("-"));
     }
@@ -381,12 +387,12 @@ mod tests {
     }
 
     async fn turn_on(pool: &SqlitePool) {
-        sqlx::query("INSERT INTO codes (id, secret, last_step) VALUES (1, ?, 0)")
+        sqlx::query("INSERT INTO codes (user_id, secret, last_step) VALUES (1, ?, 0)")
             .bind(SECRET)
             .execute(pool)
             .await
             .unwrap();
-        sqlx::query("INSERT INTO recovery_codes (code_hash) VALUES (?)")
+        sqlx::query("INSERT INTO recovery_codes (code_hash, user_id) VALUES (?, 1)")
             .bind(digest(RECOVERY))
             .execute(pool)
             .await

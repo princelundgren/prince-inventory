@@ -120,8 +120,8 @@ impl Service {
         };
         require_room(&mut change.tx, name).await?;
         let user_id: Vec<u8> = sqlx::query_scalar(
-            "UPDATE admin SET passkey_user_id = coalesce(passkey_user_id, ?) \
-             RETURNING passkey_user_id",
+            "UPDATE users SET passkey_user_id = coalesce(passkey_user_id, ?) \
+             WHERE password_hash IS NOT NULL RETURNING passkey_user_id",
         )
         .bind(Uuid::new_v4().as_bytes().as_slice())
         .fetch_one(&mut *change.tx)
@@ -147,7 +147,8 @@ impl Service {
         }
         require_room(&mut tx, name).await?;
         let sql = sqlx::AssertSqlSafe(format!(
-            "INSERT INTO passkeys (name, host, credential_id, credential) VALUES (?, ?, ?, ?) \
+            "INSERT INTO passkeys (user_id, name, host, credential_id, credential) \
+             VALUES ((SELECT min(id) FROM users WHERE password_hash IS NOT NULL), ?, ?, ?, ?) \
              RETURNING {COLUMNS}"
         ));
         let row = sqlx::query(sql)
@@ -318,9 +319,10 @@ mod tests {
         let pool = db::connect_sqlite(&url).await.unwrap();
         db::migrate(&pool).await.unwrap();
         let service = Service::open(pool.clone(), dir.path()).unwrap();
+        service.set_first_password(PASSWORD).await.unwrap();
         sqlx::query(
-            "INSERT INTO passkeys (name, host, credential_id, credential) \
-             VALUES ('phone', 'localhost', x'01', '{}')",
+            "INSERT INTO passkeys (user_id, name, host, credential_id, credential) \
+             VALUES (1, 'phone', 'localhost', x'01', '{}')",
         )
         .execute(&pool)
         .await
@@ -341,9 +343,10 @@ mod tests {
         let pool = db::connect_sqlite(&url).await.unwrap();
         db::migrate(&pool).await.unwrap();
         let service = Service::open(pool.clone(), dir.path()).unwrap();
+        service.set_first_password(PASSWORD).await.unwrap();
         sqlx::query(
-            "INSERT INTO passkeys (name, host, credential_id, credential) \
-             VALUES ('phone', 'localhost', x'01', '{}')",
+            "INSERT INTO passkeys (user_id, name, host, credential_id, credential) \
+             VALUES (1, 'phone', 'localhost', x'01', '{}')",
         )
         .execute(&pool)
         .await

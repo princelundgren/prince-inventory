@@ -21,7 +21,8 @@ impl Service {
     ) -> ServiceResult<Option<String>> {
         let hash = hash(password).await?;
         let inserted = sqlx::query(
-            "INSERT INTO admin (id, password_hash) VALUES (1, ?) ON CONFLICT DO NOTHING",
+            "INSERT INTO users (id, name, name_key, password_hash) \
+             VALUES (1, 'admin', 'admin', ?) ON CONFLICT DO NOTHING",
         )
         .bind(&hash)
         .execute(&self.pool)
@@ -66,7 +67,7 @@ pub async fn reset_password(pool: &SqlitePool, password: &str) -> ServiceResult<
     let hash = hash(password).await?;
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     sqlx::query(
-        "INSERT INTO admin (id, password_hash) VALUES (1, ?) \
+        "INSERT INTO users (id, name, name_key, password_hash) VALUES (1, 'admin', 'admin', ?) \
          ON CONFLICT (id) DO UPDATE SET password_hash = excluded.password_hash",
     )
     .bind(hash)
@@ -88,9 +89,11 @@ pub async fn reset_password(pool: &SqlitePool, password: &str) -> ServiceResult<
 }
 
 async fn stored_hash(pool: &SqlitePool) -> ServiceResult<Option<String>> {
-    Ok(sqlx::query_scalar("SELECT password_hash FROM admin")
-        .fetch_optional(pool)
-        .await?)
+    Ok(
+        sqlx::query_scalar("SELECT password_hash FROM users WHERE password_hash IS NOT NULL")
+            .fetch_optional(pool)
+            .await?,
+    )
 }
 
 /// The Argon2id hash of a password of an accepted length, worked out off the async threads.

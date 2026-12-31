@@ -11,7 +11,7 @@ const PASSWORD: &str = "correct horse battery";
 async fn stored_hash(dir: &TempDir) -> String {
     let url = format!("sqlite://{}", dir.path().join("inventory.db").display());
     let pool = db::connect_sqlite(&url).await.unwrap();
-    sqlx::query_scalar("SELECT password_hash FROM admin")
+    sqlx::query_scalar("SELECT password_hash FROM users")
         .fetch_one(&pool)
         .await
         .unwrap()

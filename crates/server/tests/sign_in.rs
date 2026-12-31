@@ -154,8 +154,8 @@ async fn a_reset_during_setup_leaves_its_setter_without_a_session() {
     let pool = db::connect_sqlite(&url).await.unwrap();
     // Stands in for a reset that lands right after setup has stored its password.
     sqlx::query(
-        "CREATE TRIGGER reset_at_once AFTER INSERT ON admin \
-         BEGIN UPDATE admin SET password_hash = 'replaced'; END",
+        "CREATE TRIGGER reset_at_once AFTER INSERT ON users \
+         BEGIN UPDATE users SET password_hash = 'replaced'; END",
     )
     .execute(&pool)
     .await

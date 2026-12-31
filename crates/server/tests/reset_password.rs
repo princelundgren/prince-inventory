@@ -122,7 +122,7 @@ async fn resets_while_the_server_runs() {
     let (service, dir) = service().await;
     service.set_first_password(OLD).await.unwrap();
     let pool = pool(dir.path()).await;
-    sqlx::query("INSERT INTO sessions (token_hash, expires_at) VALUES ('a', '9999')")
+    sqlx::query("INSERT INTO sessions (token_hash, expires_at, user_id) VALUES ('a', '9999', 1)")
         .execute(&pool)
         .await
         .unwrap();
@@ -400,8 +400,8 @@ async fn a_reset_removes_every_passkey() {
     service.set_first_password(OLD).await.unwrap();
     let pool = pool(dir.path()).await;
     sqlx::query(
-        "INSERT INTO passkeys (name, host, credential_id, credential) \
-         VALUES ('intruder', 'localhost', x'01', '{}')",
+        "INSERT INTO passkeys (user_id, name, host, credential_id, credential) \
+         VALUES (1, 'intruder', 'localhost', x'01', '{}')",
     )
     .execute(&pool)
     .await

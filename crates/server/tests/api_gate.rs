@@ -212,6 +212,7 @@ async fn each_operation_needs_its_scope() {
                 problem(response, 403, "insufficient_scope").await;
             }
         }
+        service.set_first_password(common::PASSWORD).await.unwrap();
         let session = service.start_session().await.unwrap();
         let response =
             request(&http, &base, method, path).header("cookie", format!("pinv_session={session}"));
@@ -301,6 +302,7 @@ async fn a_refused_upload_is_not_read_and_takes_no_slot() {
 #[tokio::test]
 async fn a_bearer_key_is_judged_alone() {
     let (base, service, _dir) = serve().await;
+    service.set_first_password(common::PASSWORD).await.unwrap();
     let session = service.start_session().await.unwrap();
     let read = key(&service, Scope::Read).await;
     let cookie = format!("pinv_session={session}");

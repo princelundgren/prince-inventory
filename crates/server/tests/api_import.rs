@@ -91,6 +91,7 @@ async fn an_archive_over_the_limit_is_refused_whether_or_not_it_says_its_size() 
 #[tokio::test]
 async fn an_archive_from_another_site_is_refused() {
     let (base, service, _dir) = serve().await;
+    service.set_first_password(common::PASSWORD).await.unwrap();
     let session = service.start_session().await.unwrap();
 
     let request = reqwest::Client::new()
@@ -131,6 +132,7 @@ async fn no_export_or_import_starts_until_the_import_has_ended() {
 #[tokio::test]
 async fn an_import_whose_session_was_reset_while_held_open_is_not_unpacked() {
     let (base, service, dir) = serve().await;
+    service.set_first_password(common::PASSWORD).await.unwrap();
     let session = service.start_session().await.unwrap();
     let held = held(&base, &format!("Cookie: pinv_session={session}\r\n")).await;
 

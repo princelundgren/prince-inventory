@@ -48,7 +48,6 @@ async fn migrations_run_twice_and_create_the_tables() {
     assert_eq!(
         tables,
         [
-            "admin",
             "api_keys",
             "attachments",
             "codes",
@@ -62,6 +61,7 @@ async fn migrations_run_twice_and_create_the_tables() {
             "recovery_codes",
             "sessions",
             "tags",
+            "users",
         ]
     );
 }

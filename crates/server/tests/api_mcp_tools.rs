@@ -388,6 +388,7 @@ async fn a_key_revoked_while_the_body_is_held_back_gets_no_data() {
 #[tokio::test]
 async fn a_session_beside_a_wrong_key_opens_no_tool() {
     let (base, service, _dir) = serve().await;
+    service.set_first_password(common::PASSWORD).await.unwrap();
     let session = service.start_session().await.unwrap();
 
     let response = request(&Client::new(), &base, "tools/list", json!({}))

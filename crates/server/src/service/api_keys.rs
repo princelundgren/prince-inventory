@@ -140,6 +140,11 @@ mod tests {
         let pool = db::connect_sqlite(&url).await.unwrap();
         db::migrate(&pool).await.unwrap();
         let service = Service::open(pool.clone(), dir.path()).unwrap();
+        // A session needs a person.
+        service
+            .set_first_password("correct horse battery")
+            .await
+            .unwrap();
         (service, pool, dir)
     }
 
