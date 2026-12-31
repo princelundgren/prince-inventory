@@ -117,7 +117,7 @@ impl SignIn {
         .await
     }
 
-    /// A new API key, for the admin of the session.
+    /// A new API key, for the person of the session.
     pub(crate) async fn create_api_key(
         &self,
         session: String,

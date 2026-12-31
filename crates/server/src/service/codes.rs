@@ -139,9 +139,11 @@ impl Service {
                 .bind(person.0)
                 .fetch_all(&mut *tx)
                 .await?;
-        let api_keys = sqlx::query_scalar("SELECT name FROM api_keys ORDER BY name")
-            .fetch_all(&mut *tx)
-            .await?;
+        let api_keys =
+            sqlx::query_scalar("SELECT name FROM api_keys WHERE user_id = ? ORDER BY name")
+                .bind(person.0)
+                .fetch_all(&mut *tx)
+                .await?;
         tx.commit().await?;
         tracing::info!("codes turned on");
         let on = CodesTurnedOn {

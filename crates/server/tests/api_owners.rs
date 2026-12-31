@@ -1,4 +1,4 @@
-//! Each session, code and passkey belongs to one person.
+//! Each session, code, passkey and API key belongs to one person.
 
 #[path = "common/codes.rs"]
 mod codes;
@@ -94,6 +94,13 @@ impl Household {
         self.post("auth/codes", cookie, body).await
     }
 
+    async fn create_key(&self, cookie: &str, name: &str) -> Value {
+        let body = json!({ "name": name, "scope": "read", "password": PASSWORD });
+        let created = self.post("api-keys", cookie, body).await;
+        assert_eq!(created.status(), 201);
+        created.json().await.unwrap()
+    }
+
     async fn delete(&self, path: String, cookie: &str) -> Response {
         let request = Client::new().delete(format!("{}/{path}", self.base));
         let request = request
@@ -119,6 +126,8 @@ async fn turning_codes_on_touches_only_ones_own() {
     let (base, site) = (&home.base, &home.site);
     add_passkey(base, site, ann, &mut Device::new(), "tablet").await;
     add_passkey(base, site, bo, &mut Device::new(), "laptop").await;
+    home.create_key(ann, "ann script").await;
+    home.create_key(bo, "bo script").await;
     let anns_other = cookie(&home.service, ANN).await;
     let bos_secret = home.start_codes(bo, None).await;
     let anns_secret = home.start_codes(ann, None).await;
@@ -128,6 +137,7 @@ async fn turning_codes_on_touches_only_ones_own() {
     assert_eq!(on.status(), 200);
     let on: Value = on.json().await.unwrap();
     assert_eq!(on["passkeys"], json!(["tablet"]));
+    assert_eq!(on["api_keys"], json!(["ann script"]));
     assert!(!is_signed_in(&home.service, ann).await);
     assert!(!is_signed_in(&home.service, &anns_other).await);
     assert!(is_signed_in(&home.service, bo).await);
@@ -303,6 +313,28 @@ async fn a_passkey_signs_in_its_owner_and_unlocks_their_codes_only() {
     assert_eq!(person, Some(bo));
     assert_eq!(home.wrong_in_a_row(home.bo).await, 0);
     assert_eq!(home.wrong_in_a_row(ANN).await, 10);
+}
+
+#[tokio::test]
+async fn a_key_belongs_to_its_creator_and_anyone_revokes_it() {
+    let home = household().await;
+
+    let created = home.create_key(&home.bos_cookie, "bo script").await;
+
+    let owner: i64 = sqlx::query_scalar("SELECT user_id FROM api_keys WHERE name = 'bo script'")
+        .fetch_one(&home.pool)
+        .await
+        .unwrap();
+    assert_eq!(owner, home.bo.0);
+    let request = Client::new().get(format!("{}/api-keys", home.base));
+    let keys = request
+        .header(header::COOKIE, &home.anns_cookie)
+        .send()
+        .await;
+    let keys: Vec<Value> = keys.unwrap().json().await.unwrap();
+    assert!(keys.iter().any(|key| key["name"] == "bo script"));
+    let path = format!("api-keys/{}", created["key"]["id"]);
+    assert_eq!(home.delete(path, &home.anns_cookie).await.status(), 204);
 }
 
 #[tokio::test]

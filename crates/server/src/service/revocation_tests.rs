@@ -2,7 +2,7 @@
 //! asked for, and the write stops the write.
 //! Over HTTP the gate and the check refuse such a caller first, so only here can it come between.
 
-use prince_inventory_core::{ApiKeyDraft, PasskeyId, Scope};
+use prince_inventory_core::{ApiKeyDraft, ApiKeyId, PasskeyId, Scope};
 use sqlx::SqlitePool;
 use tempfile::TempDir;
 use url::Url;
@@ -200,6 +200,10 @@ refused_after_a_reset_or_removal!(no_passkey_is_added, |ann| ann.service.add_pas
 refused_after_a_reset_or_removal!(no_passkey_is_removed, |ann| ann
     .service
     .remove_passkey(&ann.session, PasskeyId(1)));
+
+refused_after_a_reset_or_removal!(no_api_key_is_revoked, |ann| ann
+    .service
+    .revoke_api_key_for_session(&ann.session, ApiKeyId(1)));
 
 #[tokio::test]
 async fn no_sign_in_with_a_passkey() {
