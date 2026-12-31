@@ -1,3 +1,5 @@
+mod upgrade_copy;
+
 use std::io;
 use std::path::Path;
 use std::str::FromStr;
@@ -6,6 +8,8 @@ use std::time::Duration;
 use sqlx::SqlitePool;
 use sqlx::migrate::MigrateError;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
+
+pub use upgrade_copy::{copy_before_upgrade, lock_upgrade};
 
 /// Opens the database, creating it if it is missing. On Unix its files are made readable by their
 /// owner only, and it fails if that cannot be done.

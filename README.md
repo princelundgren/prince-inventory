@@ -36,7 +36,7 @@ This server answers only on the computer it runs on. To use it from a phone or a
 
 ### Update the server
 
-[Save a backup](#back-up) first: an older version cannot open a database that a newer one has changed. The [changelog](CHANGELOG.md) says what breaks.
+[Save a backup](#back-up) first: an older version cannot open a database that a newer one has changed. The server also copies the database before an upgrade changes it, to [go back](#go-back-to-an-earlier-version) with. The [changelog](CHANGELOG.md) says what breaks.
 
 ```bash
 docker pull ghcr.io/princelundgren/prince-inventory
@@ -45,6 +45,29 @@ docker rm prince-inventory
 ```
 
 Then give the `docker run` command again, with the same `-e` settings if you added any. The data is in the volume `prince-inventory`, which `docker rm` leaves alone.
+
+### Go back to an earlier version
+
+Before a new version changes the database, it copies it to `prince-inventory.db.before-NNNN` beside it and keeps the last 3 copies. If the copy fails, the server does not start and the database stays as it was.
+
+A copy holds the database only. Items changed since it was made are lost, and files attached or removed since then are not undone, and the password, sessions, passkeys, codes and API keys go back to what they were then, signed-out and revoked ones included. It is on the same disk as the database, so it is no [backup](#back-up).
+
+Stop the server and list the copies with their dates:
+
+```bash
+docker stop prince-inventory
+docker rm prince-inventory
+docker run --rm -v prince-inventory:/data busybox sh -c 'ls -l /data/prince-inventory.db.before-*'
+```
+
+Put one in place of the database, with its number for `NNNN`:
+
+```bash
+docker run --rm --user 65532:65532 -v prince-inventory:/data -w /data busybox \
+  sh -c 'cp prince-inventory.db.before-NNNN prince-inventory.db && rm -f prince-inventory.db-wal prince-inventory.db-shm'
+```
+
+Then give the `docker run` command again, with the earlier version after the image's name, such as `ghcr.io/princelundgren/prince-inventory:0.5.0`.
 
 ## Install `pinv`
 
