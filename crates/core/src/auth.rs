@@ -147,6 +147,37 @@ impl fmt::Debug for Confirmation {
     }
 }
 
+/// What changing your password takes: the current one, the new one and, while codes are on, a
+/// code from the authenticator app or a recovery code. Read from JSON, an unknown member is
+/// refused.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PasswordChange {
+    pub password: String,
+    pub new_password: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+}
+
+impl fmt::Debug for PasswordChange {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PasswordChange")
+            .field("password", &"[REDACTED]")
+            .field("new_password", &"[REDACTED]")
+            .field("code", &"[REDACTED]")
+            .finish()
+    }
+}
+
+/// A person's new name. Read from JSON, an unknown member is refused.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PersonName {
+    pub name: String,
+}
+
 /// A new secret for an authenticator app, not yet in use.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -410,7 +441,13 @@ mod tests {
             code: Some(secret.clone()),
         };
 
-        let printed = format!("{login:?}{setup:?}{key:?}");
+        let change = PasswordChange {
+            password: secret.clone(),
+            new_password: secret.clone(),
+            code: Some(secret.clone()),
+        };
+
+        let printed = format!("{login:?}{setup:?}{key:?}{change:?}");
 
         assert!(!printed.contains(&secret), "{printed}");
     }
@@ -423,6 +460,12 @@ mod tests {
         let setup = serde_json::from_str::<SetupRequest>;
         assert!(setup(r#"{"token":"t","name":"Ann","password":"p"}"#).is_ok());
         assert!(setup(r#"{"token":"t","name":"Ann","password":"p","extra":1}"#).is_err());
+        let change = serde_json::from_str::<PasswordChange>;
+        assert!(change(r#"{"password":"p","new_password":"n"}"#).is_ok());
+        assert!(change(r#"{"password":"p","new_password":"n","extra":1}"#).is_err());
+        let name = serde_json::from_str::<PersonName>;
+        assert!(name(r#"{"name":"Ann"}"#).is_ok());
+        assert!(name(r#"{"name":"Ann","extra":1}"#).is_err());
     }
 
     #[test]
