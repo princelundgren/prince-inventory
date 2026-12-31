@@ -467,6 +467,10 @@ mod tests {
     #[tokio::test]
     async fn a_caller_that_ended_while_the_archive_was_unpacked_restores_nothing() {
         let (service, _dir) = service().await;
+        service
+            .set_first_password("correct horse battery")
+            .await
+            .unwrap();
         let session = service.start_session().await.unwrap();
         let draft = ApiKeyDraft {
             name: "backup".to_owned(),

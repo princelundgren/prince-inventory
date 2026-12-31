@@ -55,8 +55,11 @@ pub(super) async fn create_api_key(
 )]
 pub(super) async fn revoke_api_key(
     State(service): State<Service>,
+    jar: CookieJar,
     PathParam(id): PathParam<i64>,
 ) -> Result<StatusCode, ApiError> {
-    service.revoke_api_key(ApiKeyId(id)).await?;
+    let session = session_of(&jar)?;
+    let revoked = service.revoke_api_key_for_session(&session, ApiKeyId(id));
+    revoked.await?.map_err(|_| ApiError::unauthenticated())?;
     Ok(StatusCode::NO_CONTENT)
 }

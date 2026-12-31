@@ -122,7 +122,7 @@ async fn resets_while_the_server_runs() {
     let (service, dir) = service().await;
     service.set_first_password(OLD).await.unwrap();
     let pool = pool(dir.path()).await;
-    sqlx::query("INSERT INTO sessions (token_hash, expires_at) VALUES ('a', '9999')")
+    sqlx::query("INSERT INTO sessions (token_hash, expires_at, user_id) VALUES ('a', '9999', 1)")
         .execute(&pool)
         .await
         .unwrap();
@@ -286,7 +286,7 @@ fn an_empty_or_short_password_variable_stops_the_server() {
 }
 
 #[tokio::test]
-async fn the_password_variable_sets_the_first_password() {
+async fn the_password_variable_makes_a_person_named_admin() {
     let dir = tempfile::tempdir().unwrap();
     let mut command = server(dir.path());
     command.env(VARIABLE, NEW);
@@ -295,6 +295,9 @@ async fn the_password_variable_sets_the_first_password() {
 
     let service = beside_server(dir.path()).await;
     assert!(service.check_password(NEW).await.unwrap());
+    let session = service.start_session().await.unwrap();
+    let person = service.session_person(&session).await.unwrap();
+    assert_eq!(person.unwrap().name, "admin");
 }
 
 #[tokio::test]
@@ -338,7 +341,7 @@ async fn the_setup_token_printed_at_start_sets_the_password() {
         .find(|word| word.starts_with("http"));
     let token = line.split_whitespace().next_back().unwrap();
 
-    let body = serde_json::json!({"token": token, "password": NEW});
+    let body = serde_json::json!({"token": token, "name": "Ann", "password": NEW});
     let setup = reqwest::Client::new().post(url.unwrap()).json(&body);
     let response = setup.send().await.unwrap();
 
@@ -400,8 +403,8 @@ async fn a_reset_removes_every_passkey() {
     service.set_first_password(OLD).await.unwrap();
     let pool = pool(dir.path()).await;
     sqlx::query(
-        "INSERT INTO passkeys (name, host, credential_id, credential) \
-         VALUES ('intruder', 'localhost', x'01', '{}')",
+        "INSERT INTO passkeys (user_id, name, host, credential_id, credential) \
+         VALUES (1, 'intruder', 'localhost', x'01', '{}')",
     )
     .execute(&pool)
     .await

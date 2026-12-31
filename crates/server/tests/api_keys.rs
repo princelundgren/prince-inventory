@@ -101,6 +101,7 @@ async fn revoking_an_unknown_key_is_not_found() {
 #[tokio::test]
 async fn the_database_holds_no_token() {
     let (service, dir) = service().await;
+    service.set_first_password(common::PASSWORD).await.unwrap();
     let session = service.start_session().await.unwrap();
     let key = draft("tablet", Scope::Read);
     let key = service.create_api_key(&key).await.unwrap().token;

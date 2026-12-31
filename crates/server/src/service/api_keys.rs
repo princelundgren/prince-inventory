@@ -1,25 +1,28 @@
-use prince_inventory_core::{ApiKey, ApiKeyDraft, ApiKeyId, NewApiKey, Scope, validate_name};
+use prince_inventory_core::{
+    ApiKey, ApiKeyDraft, ApiKeyId, NewApiKey, PersonId, Scope, validate_name,
+};
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
 
-use super::{Entity, Outcome, Service, ServiceError, ServiceResult};
+use super::{Credential, Entity, Outcome, Refusal, Service, ServiceError, ServiceResult};
 use crate::token::{digest, new_token};
 
 /// Marks a token as an API key of this server, for people and secret scanners.
 const PREFIX: &str = "pinv_";
 
 impl Service {
-    /// Fails with a conflict if a key has the name already. The token is not stored, so the
-    /// answer is the only place it appears.
+    /// Creates a key that belongs to nobody. Fails with a conflict if a key has the name already.
+    /// The token is not stored, so the answer is the only place it appears.
     pub async fn create_api_key(&self, draft: &ApiKeyDraft) -> ServiceResult<NewApiKey> {
         let name = validate_name(&draft.name)?;
         let mut conn = self.pool.acquire().await?;
-        let new = insert_key(&mut conn, &name, draft.scope).await?;
+        let new = insert_key(&mut conn, &name, draft.scope, None).await?;
         log_created(&new.key);
         Ok(new)
     }
 
-    /// As [`Service::create_api_key`], for a change asked for with a session.
+    /// As [`Service::create_api_key`], for a change asked for with a session, whose person the key
+    /// belongs to.
     pub(crate) async fn create_api_key_for_session(
         &self,
         session_token: &str,
@@ -31,7 +34,7 @@ impl Service {
             Ok(change) => change,
             Err(refusal) => return Ok(Err(refusal)),
         };
-        let new = insert_key(&mut change.tx, &name, draft.scope).await?;
+        let new = insert_key(&mut change.tx, &name, draft.scope, Some(change.person)).await?;
         change.commit().await?;
         log_created(&new.key);
         Ok(Ok(new))
@@ -47,18 +50,27 @@ impl Service {
 
     /// Deletes the key, so that its token stops working.
     pub async fn revoke_api_key(&self, id: ApiKeyId) -> ServiceResult<()> {
-        // All rows are fetched, as for a new key.
-        let deleted = sqlx::query("DELETE FROM api_keys WHERE id = ? RETURNING name, scope")
-            .bind(id.0)
-            .fetch_all(&self.pool)
-            .await?;
-        let Some(key) = deleted.first() else {
-            return Err(ServiceError::not_found(Entity::ApiKey, id.0));
-        };
-        let name: String = key.try_get("name")?;
-        let scope: String = key.try_get("scope")?;
-        tracing::info!(id = id.0, ?name, %scope, "API key revoked");
+        let mut conn = self.pool.acquire().await?;
+        let revoked = delete_key(&mut conn, id).await?;
+        log_revoked(id, &revoked);
         Ok(())
+    }
+
+    /// As [`Service::revoke_api_key`], for a change asked for with a session.
+    pub(crate) async fn revoke_api_key_for_session(
+        &self,
+        session_token: &str,
+        id: ApiKeyId,
+    ) -> Outcome<()> {
+        let mut tx = self.begin_write().await?;
+        let session = Credential::Session(session_token.to_owned());
+        if !session.is_valid(&mut tx).await? {
+            return Ok(Err(Refusal::Stale));
+        }
+        let revoked = delete_key(&mut tx, id).await?;
+        tx.commit().await?;
+        log_revoked(id, &revoked);
+        Ok(Ok(()))
     }
 
     /// The scope of the key with this token, if there is one.
@@ -76,16 +88,18 @@ async fn insert_key(
     conn: &mut SqliteConnection,
     name: &str,
     scope: Scope,
+    owner: Option<PersonId>,
 ) -> ServiceResult<NewApiKey> {
     let token = format!("{PREFIX}{}", new_token()?);
     // All rows are fetched, so that the statement ends and a failure to commit is seen.
     let added = sqlx::query(
-        "INSERT INTO api_keys (name, scope, token_hash) VALUES (?, ?, ?) \
+        "INSERT INTO api_keys (name, scope, token_hash, user_id) VALUES (?, ?, ?, ?) \
          RETURNING id, name, scope, created_at",
     )
     .bind(name)
     .bind(scope.as_str())
     .bind(digest(&token))
+    .bind(owner.map(|person| person.0))
     .fetch_all(conn)
     .await
     .map_err(|error| match &error {
@@ -97,6 +111,23 @@ async fn insert_key(
     let key = added.first().map(key_from_row).transpose()?;
     let key = key.ok_or(sqlx::Error::RowNotFound)?;
     Ok(NewApiKey { key, token })
+}
+
+/// Deletes the key and returns what it was.
+async fn delete_key(conn: &mut SqliteConnection, id: ApiKeyId) -> ServiceResult<ApiKey> {
+    // All rows are fetched, as for a new key.
+    let deleted =
+        sqlx::query("DELETE FROM api_keys WHERE id = ? RETURNING id, name, scope, created_at")
+            .bind(id.0)
+            .fetch_all(conn)
+            .await?;
+    let key = deleted.first().map(key_from_row).transpose()?;
+    key.ok_or_else(|| ServiceError::not_found(Entity::ApiKey, id.0))
+}
+
+fn log_revoked(id: ApiKeyId, key: &ApiKey) {
+    // `?` keeps a line break in the name from starting a line of its own.
+    tracing::info!(id = id.0, name = ?key.name, scope = %key.scope.as_str(), "API key revoked");
 }
 
 fn log_created(key: &ApiKey) {
@@ -140,6 +171,11 @@ mod tests {
         let pool = db::connect_sqlite(&url).await.unwrap();
         db::migrate(&pool).await.unwrap();
         let service = Service::open(pool.clone(), dir.path()).unwrap();
+        // A session needs a person.
+        service
+            .set_first_password("correct horse battery")
+            .await
+            .unwrap();
         (service, pool, dir)
     }
 

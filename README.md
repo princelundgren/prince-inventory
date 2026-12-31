@@ -30,7 +30,7 @@ docker run -d --name prince-inventory --restart unless-stopped \
 docker logs prince-inventory
 ```
 
-The log shows a setup token. Open <http://localhost:8080>, enter it and choose a password. Under **Settings → Sign-in**, you can turn on codes from an authenticator app, and add passkeys at `localhost` or an `https` public URL.
+The log shows a setup token. Open <http://localhost:8080>, enter it, your name and a password. Under **Settings → Sign-in**, you can turn on codes from an authenticator app, and add passkeys at `localhost` or an `https` public URL.
 
 This server answers only on the computer it runs on. To use it from a phone or another computer, see [Reach it from other devices](#reach-it-from-other-devices).
 
@@ -202,7 +202,7 @@ Set these with `-e` in `docker run`. Without Docker, they work as environment va
 | `PRINCE_INVENTORY_PUBLIC_URL` | none | The addresses the server answers to, each with `https://` or `http://`, separated by commas. It always answers to `localhost` and IP addresses. Passkeys work at `localhost`, and at an `https://` host name listed here whose port matches the browser's, but not at an IP address |
 | `PRINCE_INVENTORY_MAX_UPLOAD_BYTES` | `104857600` (100 MiB) | The largest file, in bytes |
 | `PRINCE_INVENTORY_MAX_IMPORT_BYTES` | `10737418240` (10 GiB) | The largest archive to restore, in bytes |
-| `PRINCE_INVENTORY_ADMIN_PASSWORD` | none | The first password, instead of the setup token; ignored once one is set. It stays readable in `docker inspect` |
+| `PRINCE_INVENTORY_ADMIN_PASSWORD` | none | The first password, instead of the setup token, for a person named `admin`; ignored once one is set. It stays readable in `docker inspect` |
 | `PRINCE_INVENTORY_BIND` | `0.0.0.0:8080` | The address and port in the container |
 | `PRINCE_INVENTORY_DATABASE_URL` | `sqlite:///data/prince-inventory.db` | The database |
 | `PRINCE_INVENTORY_ATTACHMENTS_DIR` | `/data/attachments` | The folder for files |

@@ -511,6 +511,7 @@ async fn a_file_of_unknown_size_is_limited_as_well() {
 #[tokio::test]
 async fn a_file_whose_session_was_reset_while_it_arrived_is_not_imported() {
     let (base, service, dir) = serve().await;
+    service.set_first_password(common::PASSWORD).await.unwrap();
     let session = service.start_session().await.unwrap();
     let head = format!("Cookie: pinv_session={session}\r\nContent-Type: text/csv\r\n");
     let held = HeldRequest::open(&base, "POST", "import/homebox", &head, FILE).await;

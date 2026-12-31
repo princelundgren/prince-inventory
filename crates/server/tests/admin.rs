@@ -3,16 +3,27 @@ mod common;
 use common::service;
 use prince_inventory_core::ValidationError;
 use prince_inventory_server::db;
-use prince_inventory_server::service::ServiceError;
+use prince_inventory_server::service::{ServiceError, reset_password};
+use sqlx::SqlitePool;
 use tempfile::TempDir;
 
 const PASSWORD: &str = "correct horse battery";
 
-async fn stored_hash(dir: &TempDir) -> String {
+async fn pool(dir: &TempDir) -> SqlitePool {
     let url = format!("sqlite://{}", dir.path().join("inventory.db").display());
-    let pool = db::connect_sqlite(&url).await.unwrap();
-    sqlx::query_scalar("SELECT password_hash FROM admin")
-        .fetch_one(&pool)
+    db::connect_sqlite(&url).await.unwrap()
+}
+
+async fn names(dir: &TempDir) -> Vec<(String, String)> {
+    sqlx::query_as("SELECT name, name_key FROM users")
+        .fetch_all(&pool(dir).await)
+        .await
+        .unwrap()
+}
+
+async fn stored_hash(dir: &TempDir) -> String {
+    sqlx::query_scalar("SELECT password_hash FROM users")
+        .fetch_one(&pool(dir).await)
         .await
         .unwrap()
 }
@@ -63,4 +74,38 @@ async fn a_password_that_breaks_the_length_rule_is_not_set() {
         Err(ServiceError::Validation(ValidationError::PasswordLength))
     ));
     assert!(!service.has_password().await.unwrap());
+}
+
+#[tokio::test]
+async fn the_first_persons_name_is_trimmed_and_keyed_in_lowercase() {
+    let (service, dir) = service().await;
+
+    assert!(service.set_first_person(" Åsa ", PASSWORD).await.unwrap());
+
+    assert_eq!(names(&dir).await, [("Åsa".to_owned(), "åsa".to_owned())]);
+}
+
+#[tokio::test]
+async fn a_reset_keeps_the_persons_name() {
+    let (service, dir) = service().await;
+    service.set_first_person("Ann", PASSWORD).await.unwrap();
+
+    reset_password(&pool(&dir).await, "the new password")
+        .await
+        .unwrap();
+
+    assert_eq!(names(&dir).await, [("Ann".to_owned(), "ann".to_owned())]);
+    assert!(service.check_password("the new password").await.unwrap());
+}
+
+#[tokio::test]
+async fn a_reset_with_nobody_yet_makes_a_person_named_admin() {
+    let (_service, dir) = service().await;
+
+    reset_password(&pool(&dir).await, PASSWORD).await.unwrap();
+
+    assert_eq!(
+        names(&dir).await,
+        [("admin".to_owned(), "admin".to_owned())]
+    );
 }

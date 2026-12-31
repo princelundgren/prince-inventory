@@ -59,8 +59,8 @@ async fn fill_up_to(dir: &TempDir, count: i64) {
     let stored = stored_passkeys(dir).await;
     for n in stored..count {
         sqlx::query(
-            "INSERT INTO passkeys (name, host, credential_id, credential) \
-             VALUES (?, 'other.example.com', ?, '{}')",
+            "INSERT INTO passkeys (user_id, name, host, credential_id, credential) \
+             VALUES (1, ?, 'other.example.com', ?, '{}')",
         )
         .bind(format!("filler {n}"))
         .bind(n.to_le_bytes().as_slice())

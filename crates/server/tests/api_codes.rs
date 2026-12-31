@@ -208,6 +208,8 @@ async fn codes_are_turned_on_with_a_first_code_from_the_new_secret() {
     let other = session(&service).await;
     let off = json!({"on": false, "recovery_codes_left": 0});
     assert_eq!(codes(&base, &cookie).await, off);
+    let key = json!({"name": "script", "scope": "read", "password": PASSWORD});
+    assert_eq!(send(&base, "api-keys", &cookie, key).await.status(), 201);
 
     let body = json!({"password": PASSWORD});
     let started = answer(send(&base, "auth/codes/start", &cookie, body).await).await;
@@ -230,7 +232,7 @@ async fn codes_are_turned_on_with_a_first_code_from_the_new_secret() {
 
     let kept = new_cookie(&on);
     let on = answer(on).await;
-    assert_eq!(on["api_keys"], json!(["test suite"]));
+    assert_eq!(on["api_keys"], json!(["script"]));
     let recovery = recovery_codes(&on);
     assert_eq!(recovery.len(), 10);
     for code in &recovery {

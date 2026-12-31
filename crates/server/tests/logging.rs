@@ -145,7 +145,7 @@ async fn setup_and_sign_ins_are_logged_without_their_secrets() {
     let mut server = Server::start(dir.path());
     let token = server.setup_token();
     let set_up = async |token: &str| {
-        let body = json!({ "token": token, "password": PASSWORD });
+        let body = json!({ "token": token, "name": "Ann", "password": PASSWORD });
         let url = format!("{}/auth/setup", server.base);
         let request = Client::new().post(url).json(&body);
         request.send().await.unwrap().status()

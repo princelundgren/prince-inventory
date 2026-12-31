@@ -1,48 +1,69 @@
 //! The stored passkeys. Adding one is checked and written in one transaction.
 
-use prince_inventory_core::{Passkey, PasskeyId, validate_name};
+use prince_inventory_core::{Passkey, PasskeyId, PersonId, validate_name};
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
 use webauthn_rs::prelude::{AuthenticationResult, Passkey as Credential, Uuid};
 
-use super::sessions::{insert_session, insert_session_until, session_expires_at};
-use super::{Credential as Caller, Entity, Outcome, Refusal, Service, ServiceError, ServiceResult};
+use super::sessions::{insert_session, insert_session_until, live_session};
+use super::{Entity, Outcome, Refusal, Service, ServiceError, ServiceResult};
 
 const MAX_PASSKEYS: i64 = 20;
 const COLUMNS: &str = "id, name, host, created_at, last_used_at";
 
 /// What a new passkey of a host is made with.
 pub(crate) struct Enrollment {
-    /// The same for every passkey.
+    /// The same for every passkey of the person.
     pub(crate) user_id: Uuid,
-    /// Those the host has, so that no device gets a second one.
+    /// The person's, which the device shows.
+    pub(crate) name: String,
+    /// Those the person has at the host, so that no device gets a second one.
     pub(crate) present: Vec<Credential>,
 }
 
 impl Service {
-    /// Every passkey, by name.
-    pub(crate) async fn passkeys(&self) -> ServiceResult<Vec<Passkey>> {
-        let sql = sqlx::AssertSqlSafe(format!("SELECT {COLUMNS} FROM passkeys ORDER BY name"));
-        let rows = sqlx::query(sql).fetch_all(&self.pool).await?;
+    /// `person`'s passkeys, by name.
+    pub async fn passkeys(&self, person: PersonId) -> ServiceResult<Vec<Passkey>> {
+        let sql = sqlx::AssertSqlSafe(format!(
+            "SELECT {COLUMNS} FROM passkeys WHERE user_id = ? ORDER BY name"
+        ));
+        let rows = sqlx::query(sql)
+            .bind(person.0)
+            .fetch_all(&self.pool)
+            .await?;
         Ok(rows
             .iter()
             .map(passkey_from_row)
             .collect::<Result<_, _>>()?)
     }
 
-    /// Whether any passkey was made at `host`.
+    /// Whether any passkey of those who can sign in was made at `host`.
     pub(crate) async fn has_credentials(&self, host: &str) -> ServiceResult<bool> {
-        let has: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM passkeys WHERE host = ?)")
+        let sql = concat!(
+            "SELECT EXISTS (SELECT 1 FROM passkeys JOIN users ON users.id = passkeys.user_id \
+             WHERE host = ? AND ",
+            can_sign_in!(),
+            ")"
+        );
+        let has: bool = sqlx::query_scalar(sql)
             .bind(host)
             .fetch_one(&self.pool)
             .await?;
         Ok(has)
     }
 
-    /// The passkeys made at `host`, as `webauthn-rs` takes them.
+    /// The passkeys made at `host` of those who can sign in, as `webauthn-rs` takes them.
     pub(crate) async fn credentials(&self, host: &str) -> ServiceResult<Vec<Credential>> {
-        let mut conn = self.pool.acquire().await?;
-        credentials_of(&mut conn, host).await
+        let sql = concat!(
+            "SELECT credential FROM passkeys JOIN users ON users.id = passkeys.user_id \
+             WHERE host = ? AND ",
+            can_sign_in!()
+        );
+        let stored = sqlx::query_scalar(sql)
+            .bind(host)
+            .fetch_all(&self.pool)
+            .await?;
+        parse_credentials(stored)
     }
 
     /// The id and name of the passkey with `credential_id`, for warning logs.
@@ -59,18 +80,22 @@ impl Service {
     }
 
     /// Starts the session of a sign-in with a passkey, in one transaction: the passkey is still
-    /// stored and its counter has not been passed. Unlocks codes. `None` if refused.
+    /// stored, its person can sign in and its counter has not been passed. Unlocks their codes.
+    /// `None` if refused.
     pub(crate) async fn start_session_with_passkey(
         &self,
         result: &AuthenticationResult,
     ) -> ServiceResult<Option<String>> {
         let mut tx = self.begin_write().await?;
-        let stored = sqlx::query(
-            "SELECT id, name, credential, counter FROM passkeys WHERE credential_id = ?",
-        )
-        .bind(result.cred_id().as_slice())
-        .fetch_optional(&mut *tx)
-        .await?;
+        let sql = concat!(
+            "SELECT passkeys.id, passkeys.name, credential, counter, user_id FROM passkeys \
+             JOIN users ON users.id = passkeys.user_id WHERE credential_id = ? AND ",
+            can_sign_in!()
+        );
+        let stored = sqlx::query(sql)
+            .bind(result.cred_id().as_slice())
+            .fetch_optional(&mut *tx)
+            .await?;
         let Some(stored) = stored else {
             return Ok(None);
         };
@@ -97,16 +122,19 @@ impl Service {
         .bind(id)
         .execute(&mut *tx)
         .await?;
-        sqlx::query("UPDATE codes SET wrong_in_a_row = 0")
+        let person = PersonId(stored.try_get("user_id")?);
+        sqlx::query("UPDATE codes SET wrong_in_a_row = 0 WHERE user_id = ?")
+            .bind(person.0)
             .execute(&mut *tx)
             .await?;
-        let token = insert_session(&mut tx).await?;
+        let token = insert_session(&mut tx, person).await?;
         tx.commit().await?;
         tracing::info!(id, ?name, "signed in with a passkey");
         Ok(Some(token))
     }
 
-    /// Checks that a passkey named `name` could be added for `host`, and uses up the code.
+    /// Checks that the session's person could add a passkey named `name` for `host`, and uses up
+    /// the code.
     pub(crate) async fn begin_passkey(
         &self,
         session_token: &str,
@@ -118,18 +146,31 @@ impl Service {
             Ok(change) => change,
             Err(refusal) => return Ok(Err(refusal)),
         };
-        require_room(&mut change.tx, name).await?;
-        let user_id: Vec<u8> = sqlx::query_scalar(
-            "UPDATE admin SET passkey_user_id = coalesce(passkey_user_id, ?) \
-             RETURNING passkey_user_id",
+        let person = change.person;
+        require_room(&mut change.tx, person, name).await?;
+        let row = sqlx::query(
+            "UPDATE users SET passkey_user_id = coalesce(passkey_user_id, ?) \
+             WHERE id = ? RETURNING passkey_user_id, name",
         )
         .bind(Uuid::new_v4().as_bytes().as_slice())
+        .bind(person.0)
         .fetch_one(&mut *change.tx)
         .await?;
+        let user_id: Vec<u8> = row.try_get("passkey_user_id")?;
         let user_id = Uuid::from_slice(&user_id).map_err(decode_error)?;
-        let present = credentials_of(&mut change.tx, host).await?;
+        let present =
+            sqlx::query_scalar("SELECT credential FROM passkeys WHERE user_id = ? AND host = ?")
+                .bind(person.0)
+                .bind(host)
+                .fetch_all(&mut *change.tx)
+                .await?;
+        let enrollment = Enrollment {
+            user_id,
+            name: row.try_get("name")?,
+            present: parse_credentials(present)?,
+        };
         change.commit().await?;
-        Ok(Ok(Enrollment { user_id, present }))
+        Ok(Ok(enrollment))
     }
 
     /// Stores a passkey, if the session that asked for it is still valid.
@@ -141,16 +182,17 @@ impl Service {
         credential: &Credential,
     ) -> Outcome<Passkey> {
         let mut tx = self.begin_write().await?;
-        let session = Caller::Session(session_token.to_owned());
-        if !session.is_valid(&mut tx).await? {
+        let Some(session) = live_session(&mut *tx, session_token).await? else {
             return Ok(Err(Refusal::Stale));
-        }
-        require_room(&mut tx, name).await?;
+        };
+        let person = session.person.id;
+        require_room(&mut tx, person, name).await?;
         let sql = sqlx::AssertSqlSafe(format!(
-            "INSERT INTO passkeys (name, host, credential_id, credential) VALUES (?, ?, ?, ?) \
-             RETURNING {COLUMNS}"
+            "INSERT INTO passkeys (user_id, name, host, credential_id, credential) \
+             VALUES (?, ?, ?, ?, ?) RETURNING {COLUMNS}"
         ));
         let row = sqlx::query(sql)
+            .bind(person.0)
             .bind(name)
             .bind(host)
             .bind(credential.cred_id().as_slice())
@@ -171,42 +213,51 @@ impl Service {
         Ok(Ok(added))
     }
 
-    /// Removes a passkey and ends every session; the answer is the token of a new one that ends
-    /// when the old one would have.
+    /// Removes a passkey of the session's person and ends their every session; the answer is the
+    /// token of a new one that ends when the old one would have.
     pub(crate) async fn remove_passkey(
         &self,
         session_token: &str,
         id: PasskeyId,
     ) -> Outcome<String> {
         let mut tx = self.begin_write().await?;
-        let Some(expires_at) = session_expires_at(&mut tx, session_token).await? else {
+        let Some(session) = live_session(&mut *tx, session_token).await? else {
             return Ok(Err(Refusal::Stale));
         };
-        let removed = sqlx::query("DELETE FROM passkeys WHERE id = ? RETURNING name")
-            .bind(id.0)
-            .fetch_all(&mut *tx)
-            .await?;
+        let person = session.person.id;
+        let removed =
+            sqlx::query("DELETE FROM passkeys WHERE id = ? AND user_id = ? RETURNING name")
+                .bind(id.0)
+                .bind(person.0)
+                .fetch_all(&mut *tx)
+                .await?;
         let Some(passkey) = removed.first() else {
             return Err(ServiceError::not_found(Entity::Passkey, id.0));
         };
         let name: String = passkey.try_get("name")?;
-        sqlx::query("DELETE FROM sessions")
+        sqlx::query("DELETE FROM sessions WHERE user_id = ?")
+            .bind(person.0)
             .execute(&mut *tx)
             .await?;
-        let token = insert_session_until(&mut tx, &expires_at).await?;
+        let token = insert_session_until(&mut tx, person, &session.expires_at).await?;
         tx.commit().await?;
         tracing::info!(id = id.0, ?name, "passkey removed");
         Ok(Ok(token))
     }
 }
 
-/// Fails with a conflict if the name is taken or no more are kept.
-async fn require_room(conn: &mut SqliteConnection, name: &str) -> ServiceResult<()> {
+/// Fails with a conflict if `person` has a passkey of the name or may keep no more.
+async fn require_room(
+    conn: &mut SqliteConnection,
+    person: PersonId,
+    name: &str,
+) -> ServiceResult<()> {
     let name = validate_name(name)?;
     let row = sqlx::query(
-        "SELECT (SELECT COUNT(*) FROM passkeys) AS kept, \
-         EXISTS (SELECT 1 FROM passkeys WHERE name = ?) AS taken",
+        "SELECT (SELECT COUNT(*) FROM passkeys WHERE user_id = ?1) AS kept, \
+         EXISTS (SELECT 1 FROM passkeys WHERE user_id = ?1 AND name = ?2) AS taken",
     )
+    .bind(person.0)
     .bind(&name)
     .fetch_one(conn)
     .await?;
@@ -221,12 +272,8 @@ async fn require_room(conn: &mut SqliteConnection, name: &str) -> ServiceResult<
     Ok(())
 }
 
-/// The passkeys made at `host`, as `webauthn-rs` takes them.
-async fn credentials_of(conn: &mut SqliteConnection, host: &str) -> ServiceResult<Vec<Credential>> {
-    let stored: Vec<String> = sqlx::query_scalar("SELECT credential FROM passkeys WHERE host = ?")
-        .bind(host)
-        .fetch_all(conn)
-        .await?;
+/// The stored JSON of passkeys, as `webauthn-rs` takes them.
+fn parse_credentials(stored: Vec<String>) -> ServiceResult<Vec<Credential>> {
     let credentials = stored.iter().map(|json| serde_json::from_str(json));
     Ok(credentials
         .collect::<Result<_, _>>()
@@ -318,9 +365,10 @@ mod tests {
         let pool = db::connect_sqlite(&url).await.unwrap();
         db::migrate(&pool).await.unwrap();
         let service = Service::open(pool.clone(), dir.path()).unwrap();
+        service.set_first_password(PASSWORD).await.unwrap();
         sqlx::query(
-            "INSERT INTO passkeys (name, host, credential_id, credential) \
-             VALUES ('phone', 'localhost', x'01', '{}')",
+            "INSERT INTO passkeys (user_id, name, host, credential_id, credential) \
+             VALUES (1, 'phone', 'localhost', x'01', '{}')",
         )
         .execute(&pool)
         .await
@@ -331,7 +379,7 @@ mod tests {
         let removed = service.remove_passkey(&session, PasskeyId(1)).await;
 
         assert!(matches!(removed, Ok(Err(Refusal::Stale))));
-        assert_eq!(service.passkeys().await.unwrap().len(), 1);
+        assert_eq!(service.passkeys(PersonId(1)).await.unwrap().len(), 1);
     }
 
     #[tokio::test]
@@ -341,9 +389,10 @@ mod tests {
         let pool = db::connect_sqlite(&url).await.unwrap();
         db::migrate(&pool).await.unwrap();
         let service = Service::open(pool.clone(), dir.path()).unwrap();
+        service.set_first_password(PASSWORD).await.unwrap();
         sqlx::query(
-            "INSERT INTO passkeys (name, host, credential_id, credential) \
-             VALUES ('phone', 'localhost', x'01', '{}')",
+            "INSERT INTO passkeys (user_id, name, host, credential_id, credential) \
+             VALUES (1, 'phone', 'localhost', x'01', '{}')",
         )
         .execute(&pool)
         .await

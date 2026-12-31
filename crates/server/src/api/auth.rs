@@ -8,7 +8,7 @@ use cookie::time::Duration;
 use prince_inventory_core::{LoginRequest, SessionState, SetupRequest, SignInState};
 
 use super::extract::SecretBody;
-use super::gate::{SESSION_COOKIE, has_session};
+use super::gate::{SESSION_COOKIE, signed_in_person};
 use super::problem::{ApiError, Problems};
 use crate::service::Service;
 use crate::sign_in::SignIn;
@@ -18,7 +18,7 @@ const SESSION_DAYS: i64 = 30;
 /// The cookie is for the API, not for the pages of the web app.
 const COOKIE_PATH: &str = "/api";
 
-/// Whether the caller is signed in, or the server still needs its password
+/// Whether the caller is signed in, and as whom, or the server still needs its first person
 #[utoipa::path(
     get,
     path = "/auth/session",
@@ -29,12 +29,12 @@ pub(super) async fn session(
     Extension(sign_in): Extension<SignIn>,
     headers: HeaderMap,
 ) -> Result<axum::Json<SessionState>, ApiError> {
-    let state = if !service.has_password().await? {
-        SignInState::SetupRequired
-    } else if has_session(&service, &headers).await? {
-        SignInState::SignedIn
+    let (state, person) = if !service.has_password().await? {
+        (SignInState::SetupRequired, None)
+    } else if let Some(person) = signed_in_person(&service, &headers).await? {
+        (SignInState::SignedIn, Some(person))
     } else {
-        SignInState::SignedOut
+        (SignInState::SignedOut, None)
     };
     let host = headers
         .get(header::HOST)
@@ -43,10 +43,14 @@ pub(super) async fn session(
         Some(host) if state != SignInState::SetupRequired => sign_in.offers_passkeys(host).await?,
         _ => false,
     };
-    Ok(axum::Json(SessionState { state, passkeys }))
+    Ok(axum::Json(SessionState {
+        state,
+        passkeys,
+        person,
+    }))
 }
 
-/// Set the first password with the token the server printed, and sign in
+/// Make the first person with the token the server printed, and sign in
 #[utoipa::path(
     post,
     path = "/auth/setup",
@@ -59,7 +63,9 @@ pub(super) async fn set_up(
     jar: CookieJar,
     SecretBody(request): SecretBody<SetupRequest>,
 ) -> Result<(StatusCode, CookieJar), ApiError> {
-    let token = sign_in.set_up(request.token, request.password).await?;
+    let token = sign_in
+        .set_up(request.token, request.name, request.password)
+        .await?;
     Ok((
         StatusCode::NO_CONTENT,
         jar.add(session_cookie(token, &headers)),

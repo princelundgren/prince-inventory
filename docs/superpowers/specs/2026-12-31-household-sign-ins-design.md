@@ -1,5 +1,17 @@
 ---
-status: approved
+status: building
+verified: 2026-12-31
+governs:
+  - crates/server/migrations/001*
+  - crates/server/src/sign_in.rs
+  - crates/server/src/sign_in/**
+  - crates/server/src/service/{admin,sessions,codes,passkeys,api_keys,people,comments,export,restore,unpack}.rs
+  - crates/server/src/api/{auth,gate,codes,passkeys,api_keys,comments,people}.rs
+  - crates/server/src/main.rs
+  - crates/core/src/{auth,comment,archive,archive_reader}.rs
+  - web/src/{sign-in,people}/**
+  - web/src/SessionGate.tsx
+  - web/src/pages/{Setup,SignIn,SignInSettings,PeopleSettings,Join}Page.tsx
 ---
 
 # Household sign-ins (#206)

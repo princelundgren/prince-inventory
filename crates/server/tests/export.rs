@@ -573,6 +573,7 @@ async fn a_format_is_required_and_no_other_parameter_is_taken() {
 #[tokio::test]
 async fn an_export_for_another_site_is_refused() {
     let (base, service, _dir) = serve().await;
+    service.set_first_password(common::PASSWORD).await.unwrap();
     let session = service.start_session().await.unwrap();
 
     let request = reqwest::Client::new()

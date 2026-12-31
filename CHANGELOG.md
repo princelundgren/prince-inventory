@@ -5,6 +5,8 @@ What changes for those who use PrinceInventory. Versions before 0.3.0 are on the
 ## Unreleased
 
 - Before an upgrade changes the database, the server copies it beside itself and keeps the last 3 copies, to [go back](README.md#go-back-to-an-earlier-version) with. If the copy fails, the server does not start.
+- First-run setup asks for your name. An existing password, or one set by `PRINCE_INVENTORY_ADMIN_PASSWORD`, belongs to a person named `admin`, and the upgrade signs nobody out.
+- **The API's `POST auth/setup` requires a `name`**, and `GET auth/session` says who is signed in, as `person`.
 
 ## v0.5.0
 

@@ -46,7 +46,7 @@ describe('demo handler and store', () => {
 
   test('auth endpoints return signed-in demo state and reject unsupported auth mutations', async () => {
     const session = await handleDemoRequest<SessionState>('/api/v1/auth/session', { method: 'GET' }, store);
-    expect(session).toEqual({ state: 'signed_in', passkeys: false });
+    expect(session).toEqual({ state: 'signed_in', passkeys: false, person: { id: 1, name: 'admin' } });
 
     const codes = await handleDemoRequest<CodesState>('/api/v1/auth/codes', { method: 'GET' }, store);
     expect(codes).toEqual({ on: false, recovery_codes_left: 0 });

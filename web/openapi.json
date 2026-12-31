@@ -857,7 +857,7 @@
     },
     "/api/v1/auth/session": {
       "get": {
-        "summary": "Whether the caller is signed in, or the server still needs its password",
+        "summary": "Whether the caller is signed in, and as whom, or the server still needs its first person",
         "operationId": "session",
         "responses": {
           "200": {
@@ -885,7 +885,7 @@
     },
     "/api/v1/auth/setup": {
       "post": {
-        "summary": "Set the first password with the token the server printed, and sign in",
+        "summary": "Make the first person with the token the server printed, and sign in",
         "operationId": "set_up",
         "requestBody": {
           "content": {
@@ -4018,7 +4018,7 @@
       },
       "ApiKeyRequest": {
         "type": "object",
-        "description": "What asking for a new API key takes: its name and scope, the admin password again and, while\ncodes are on, a code from the authenticator app or a recovery code.\nRead from JSON, an unknown member is refused.",
+        "description": "What asking for a new API key takes: its name and scope, the password again and, while\ncodes are on, a code from the authenticator app or a recovery code.\nRead from JSON, an unknown member is refused.",
         "required": [
           "name",
           "scope",
@@ -4288,7 +4288,7 @@
       },
       "Confirmation": {
         "type": "object",
-        "description": "What a change to how to sign in takes: the admin password again and, while codes are on, a\ncode from the authenticator app or a recovery code. Read from JSON, an unknown member is\nrefused.",
+        "description": "What a change to how to sign in takes: the password again and, while codes are on, a\ncode from the authenticator app or a recovery code. Read from JSON, an unknown member is\nrefused.",
         "required": [
           "password"
         ],
@@ -5390,7 +5390,7 @@
       },
       "PasskeyRequest": {
         "type": "object",
-        "description": "What adding a passkey starts with: its name, the admin password again and, while codes are\non, a code from the authenticator app or a recovery code. Read from JSON, an unknown member is\nrefused.",
+        "description": "What adding a passkey starts with: its name, the password again and, while codes are\non, a code from the authenticator app or a recovery code. Read from JSON, an unknown member is\nrefused.",
         "required": [
           "name",
           "password"
@@ -5447,6 +5447,27 @@
             "description": "For `PublicKeyCredential.parseRequestOptionsFromJSON`."
           }
         }
+      },
+      "Person": {
+        "type": "object",
+        "description": "Someone who signs in.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/PersonId"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "PersonId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "Identifies a person; never reused."
       },
       "Picture": {
         "type": "object",
@@ -5587,6 +5608,17 @@
             "type": "boolean",
             "description": "Whether one can sign in with a passkey at the `Host` asked."
           },
+          "person": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Person",
+                "description": "Who is signed in; null unless the state is `signed_in`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "state": {
             "$ref": "#/components/schemas/SignInState"
           }
@@ -5594,12 +5626,16 @@
       },
       "SetupRequest": {
         "type": "object",
-        "description": "What first-run setup takes: the token the server printed, and the password to set.",
+        "description": "What first-run setup takes: the token the server printed, and the first person's name and\npassword.",
         "required": [
           "token",
+          "name",
           "password"
         ],
         "properties": {
+          "name": {
+            "type": "string"
+          },
           "password": {
             "type": "string"
           },

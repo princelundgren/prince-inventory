@@ -60,8 +60,11 @@ async fn signing_in_before_a_password_is_set_is_answered_at_once() {
     let (sign_in, _service, _dir) = first_run().await;
     // Holds the turn for a second.
     let guessing = sign_in.clone();
-    let guess =
-        tokio::spawn(async move { guessing.set_up(WRONG.to_owned(), PASSWORD.to_owned()).await });
+    let guess = tokio::spawn(async move {
+        guessing
+            .set_up(WRONG.to_owned(), "Ann".to_owned(), PASSWORD.to_owned())
+            .await
+    });
     tokio::time::sleep(Duration::from_millis(100)).await;
     let started = Instant::now();
 
@@ -75,13 +78,15 @@ async fn signing_in_before_a_password_is_set_is_answered_at_once() {
 #[tokio::test]
 async fn setup_takes_the_token_and_only_while_no_password_is_set() {
     let (sign_in, service, _dir) = first_run().await;
-    let set = |token: &str| sign_in.set_up(token.to_owned(), PASSWORD.to_owned());
+    let set = |token: &str| sign_in.set_up(token.to_owned(), "Ann".to_owned(), PASSWORD.to_owned());
 
     let started = Instant::now();
     let wrong = set(WRONG).await;
     assert!(matches!(wrong, Err(SignInError::WrongSetupToken)));
     assert!(started.elapsed() >= Duration::from_secs(1));
-    let short = sign_in.set_up(TOKEN.to_owned(), "short".to_owned()).await;
+    let short = sign_in
+        .set_up(TOKEN.to_owned(), "Ann".to_owned(), "short".to_owned())
+        .await;
     assert!(matches!(
         short,
         Err(SignInError::Service(ServiceError::Validation(
@@ -101,7 +106,8 @@ async fn setup_takes_the_token_and_only_while_no_password_is_set() {
 #[tokio::test]
 async fn of_two_setups_at_once_one_loses() {
     let (sign_in, _service, _dir) = first_run().await;
-    let set = |password: &str| sign_in.set_up(TOKEN.to_owned(), password.to_owned());
+    let set =
+        |password: &str| sign_in.set_up(TOKEN.to_owned(), "Ann".to_owned(), password.to_owned());
 
     let outcomes = tokio::join!(set("the first password"), set("the second password"));
 
@@ -119,7 +125,9 @@ async fn without_a_setup_token_setup_is_refused() {
     let (service, _dir) = service().await;
     let sign_in = SignIn::new(service, None, Default::default());
 
-    let refused = sign_in.set_up(String::new(), PASSWORD.to_owned()).await;
+    let refused = sign_in
+        .set_up(String::new(), "Ann".to_owned(), PASSWORD.to_owned())
+        .await;
 
     assert!(matches!(refused, Err(SignInError::WrongSetupToken)));
 }
@@ -154,14 +162,16 @@ async fn a_reset_during_setup_leaves_its_setter_without_a_session() {
     let pool = db::connect_sqlite(&url).await.unwrap();
     // Stands in for a reset that lands right after setup has stored its password.
     sqlx::query(
-        "CREATE TRIGGER reset_at_once AFTER INSERT ON admin \
-         BEGIN UPDATE admin SET password_hash = 'replaced'; END",
+        "CREATE TRIGGER reset_at_once AFTER INSERT ON users \
+         BEGIN UPDATE users SET password_hash = 'replaced'; END",
     )
     .execute(&pool)
     .await
     .unwrap();
 
-    let refused = sign_in.set_up(TOKEN.to_owned(), PASSWORD.to_owned()).await;
+    let refused = sign_in
+        .set_up(TOKEN.to_owned(), "Ann".to_owned(), PASSWORD.to_owned())
+        .await;
 
     assert!(
         matches!(refused, Err(SignInError::AlreadySetUp)),
