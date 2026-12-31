@@ -1,5 +1,5 @@
-//! People: listing and adding them, what one changes about themselves, finding one by name and
-//! removing one.
+//! People: listing and adding them, joining by a link, what one changes about themselves, finding
+//! one by name and removing one.
 
 use prince_inventory_core::{JoinLink, Person, PersonId, PersonSummary, validate_name};
 use sqlx::SqlitePool;
@@ -7,7 +7,7 @@ use sqlx::sqlite::SqliteConnection;
 
 use super::admin::hash;
 use super::codes::Outcome;
-use super::sessions::{insert_session_until, live_session};
+use super::sessions::{insert_session, insert_session_until, live_session};
 use super::{Entity, Refusal, Service, ServiceError, ServiceResult};
 use crate::token::{digest, new_token};
 
@@ -144,6 +144,51 @@ impl Service {
         .fetch_optional(&self.pool)
         .await?;
         Ok(name)
+    }
+
+    /// Uses up the link of `token`, makes `password` its person's, ends `old_session` and returns
+    /// the token of a new session of theirs. `None`, with nothing changed, if the link no longer
+    /// works.
+    pub(crate) async fn join(
+        &self,
+        token: &str,
+        password: &str,
+        old_session: Option<&str>,
+    ) -> ServiceResult<Option<String>> {
+        // Before the transaction: it takes a while, and a refused password must leave the link.
+        let hash = hash(password).await?;
+        let mut tx = self.begin_write().await?;
+        let person: Option<i64> = sqlx::query_scalar(
+            "DELETE FROM join_links WHERE token_hash = ? \
+             AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now') RETURNING user_id",
+        )
+        .bind(digest(token))
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(person) = person.map(PersonId) else {
+            return Ok(None);
+        };
+        let joined = sqlx::query(
+            "UPDATE users SET password_hash = ? \
+             WHERE id = ? AND password_hash IS NULL AND removed_at IS NULL",
+        )
+        .bind(hash)
+        .bind(person.0)
+        .execute(&mut *tx)
+        .await?;
+        if joined.rows_affected() == 0 {
+            return Ok(None);
+        }
+        if let Some(old_session) = old_session {
+            sqlx::query("DELETE FROM sessions WHERE token_hash = ?")
+                .bind(digest(old_session))
+                .execute(&mut *tx)
+                .await?;
+        }
+        let session = insert_session(&mut tx, person).await?;
+        tx.commit().await?;
+        tracing::info!(id = person.0, "joined by a link");
+        Ok(Some(session))
     }
 
     /// A new link for `person`, which ends the one they had. `code`, while the codes of the

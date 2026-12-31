@@ -77,6 +77,14 @@ impl Household {
         request.json(&body).send().await.unwrap()
     }
 
+    /// Joins from a browser that holds `cookie`.
+    async fn join(&self, token: &str, password: &str, cookie: &str) -> Response {
+        let request = Client::new().post(format!("{}/auth/join", self.base));
+        let request = request.header(header::COOKIE, cookie);
+        let body = json!({ "token": token, "password": password });
+        request.json(&body).send().await.unwrap()
+    }
+
     async fn links(&self) -> i64 {
         sqlx::query_scalar("SELECT COUNT(*) FROM join_links")
             .fetch_one(&self.pool)
@@ -259,4 +267,72 @@ async fn an_unknown_expired_or_replaced_link_names_nobody() {
     assert_eq!(refused(&replaced).await, unknown);
     home.expire_links().await;
     assert_eq!(refused(current).await, unknown);
+}
+
+const BOS_PASSWORD: &str = "battery staple horse";
+
+#[tokio::test]
+async fn joining_signs_in_as_that_person_and_ends_the_session_the_browser_had() {
+    let home = household().await;
+    let token = home.link_of("Bo").await;
+
+    let joined = home.join(&token, BOS_PASSWORD, &home.cookie).await;
+
+    assert_eq!(joined.status(), 204);
+    let cookie = joined.headers()[header::SET_COOKIE].to_str().unwrap();
+    let (_, session) = cookie.split(';').next().unwrap().split_once('=').unwrap();
+    let person = home.service.session_person(session).await.unwrap();
+    assert_eq!(person.unwrap().name, "Bo");
+    let (_, old) = home.cookie.split_once('=').unwrap();
+    assert!(!home.service.session_is_valid(old).await.unwrap());
+    let log_in = json!({ "name": "Bo", "password": BOS_PASSWORD });
+    assert_eq!(home.post("auth/login", log_in).await.status(), 204);
+    let again = home.join(&token, "another password", "").await;
+    problem(again, 401, "join_link_invalid").await;
+}
+
+#[tokio::test]
+async fn an_expired_or_replaced_link_does_not_join() {
+    let home = household().await;
+    let replaced = home.link_of("Bo").await;
+    let again = json!({ "password": PASSWORD });
+    let again = home.post("people/2/join-link", again).await;
+    let current = again.json::<Value>().await.unwrap()["token"].clone();
+    let current = current.as_str().unwrap();
+
+    let refused = home.join(&replaced, BOS_PASSWORD, "").await;
+    problem(refused, 401, "join_link_invalid").await;
+    home.expire_links().await;
+    let refused = home.join(current, BOS_PASSWORD, "").await;
+    problem(refused, 401, "join_link_invalid").await;
+
+    assert_eq!(home.people().await[1]["joined"], false);
+}
+
+#[tokio::test]
+async fn a_refused_password_leaves_the_link_usable() {
+    let home = household().await;
+    let token = home.link_of("Bo").await;
+
+    let short = home.join(&token, "too short", "").await;
+    problem(short, 422, "validation").await;
+    let large = home.join(&token, &"a".repeat(8 * 1024), "").await;
+    problem(large, 413, "payload_too_large").await;
+
+    assert_eq!(home.join(&token, BOS_PASSWORD, "").await.status(), 204);
+}
+
+#[tokio::test]
+async fn a_link_joins_once_when_used_twice_at_the_same_moment() {
+    let home = household().await;
+    let token = home.link_of("Bo").await;
+
+    let (first, second) = tokio::join!(
+        home.join(&token, BOS_PASSWORD, ""),
+        home.join(&token, "another password", ""),
+    );
+
+    let mut statuses = [first.status().as_u16(), second.status().as_u16()];
+    statuses.sort_unstable();
+    assert_eq!(statuses, [204, 401]);
 }

@@ -1,6 +1,6 @@
-//! Signing in, first-run setup and changes to how to sign in. Passwords, codes and setup tokens
-//! are checked one at a time, a wrong one holds its turn for a second, and only a few can be
-//! waiting.
+//! Signing in, first-run setup, joining and changes to how to sign in. Passwords, codes and setup
+//! tokens are checked one at a time, a wrong one holds its turn for a second, and only a few can
+//! be waiting. Joining takes its turn too, to hash the new password.
 
 mod changes;
 mod passkeys;
@@ -184,6 +184,24 @@ impl SignIn {
     pub(crate) async fn join_name(&self, token: &str) -> Result<String, SignInError> {
         let name = self.service.joining_name(token).await?;
         name.ok_or(SignInError::JoinLinkInvalid)
+    }
+
+    /// Sets the password of the person `token` is for and returns the token of a new session,
+    /// which replaces `old_session`.
+    pub(crate) async fn join(
+        &self,
+        token: String,
+        password: String,
+        old_session: Option<String>,
+    ) -> Result<String, SignInError> {
+        // Asked first, so that a dead link takes no turn and nothing is hashed for it.
+        self.join_name(&token).await?;
+        let service = self.service.clone();
+        self.in_turn(async move {
+            let session = service.join(&token, &password, old_session.as_deref());
+            session.await?.ok_or(SignInError::JoinLinkInvalid)
+        })
+        .await
     }
 
     async fn in_turn<T: Send + 'static>(

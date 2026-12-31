@@ -573,6 +573,37 @@
         ]
       }
     },
+    "/api/v1/auth/join": {
+      "post": {
+        "summary": "Choose a password with a join link, and sign in",
+        "operationId": "join",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Joined and signed in, with a session cookie"
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/join/name": {
       "post": {
         "summary": "Whose join link this is",
@@ -5089,6 +5120,23 @@
             "type": "string"
           }
         }
+      },
+      "JoinRequest": {
+        "type": "object",
+        "description": "What joining takes: the token of the link and the password to sign in with. Read from JSON,\nan unknown member is refused.",
+        "required": [
+          "token",
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "JoinToken": {
         "type": "object",

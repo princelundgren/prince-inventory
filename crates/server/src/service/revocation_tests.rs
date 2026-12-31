@@ -2,7 +2,7 @@
 //! asked for, and the write stops the write.
 //! Over HTTP the gate and the check refuse such a caller first, so only here can it come between.
 
-use prince_inventory_core::{ApiKeyDraft, ApiKeyId, PasskeyId, Scope};
+use prince_inventory_core::{ApiKeyDraft, ApiKeyId, PasskeyId, PersonId, Scope};
 use sqlx::SqlitePool;
 use tempfile::TempDir;
 use url::Url;
@@ -155,11 +155,7 @@ macro_rules! refused_after_a_reset_or_removal {
 
 refused_after_a_reset_or_removal!(no_sign_in_with_the_password, |ann| ann
     .service
-    .start_session_for(
-        prince_inventory_core::PersonId(1),
-        &ann.hash,
-        Some(RECOVERY)
-    ));
+    .start_session_for(PersonId(1), &ann.hash, Some(RECOVERY)));
 
 refused_after_a_reset_or_removal!(no_code_is_used_for_a_new_secret, |ann| ann
     .service
@@ -206,8 +202,38 @@ refused_after_a_reset_or_removal!(no_person_is_added, |ann| ann.service.add_pers
 refused_after_a_reset_or_removal!(no_join_link_is_made, |ann| ann.service.new_join_link(
     &ann.session,
     Some(RECOVERY),
-    prince_inventory_core::PersonId(2)
+    PersonId(2)
 ));
+
+#[tokio::test]
+async fn nobody_joins_after_a_reset_or_removal_or_once_joined() {
+    for meanwhile in [
+        "a reset",
+        "UPDATE users SET removed_at = '2030-01-01T00:00:00.000Z'",
+        "UPDATE users SET password_hash = 'set since'",
+        "UPDATE join_links SET expires_at = '2000-01-01T00:00:00.000Z'",
+    ] {
+        let ann = checked().await;
+        let link = ann
+            .service
+            .new_join_link(&ann.session, Some(RECOVERY), PersonId(2))
+            .await
+            .unwrap()
+            .unwrap();
+        match meanwhile {
+            "a reset" => ann.then(Meanwhile::Reset).await,
+            by_hand => {
+                sqlx::query(by_hand).execute(&ann.pool).await.unwrap();
+            }
+        }
+        let before = ann.stored().await;
+
+        let joined = ann.service.join(&link.token, "battery staple horse", None);
+
+        assert_eq!(joined.await.unwrap(), None, "{meanwhile} did not stop it");
+        assert_eq!(ann.stored().await, before, "{meanwhile}");
+    }
+}
 
 #[tokio::test]
 async fn no_password_is_changed_after_another_change() {

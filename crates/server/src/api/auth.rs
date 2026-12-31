@@ -6,8 +6,8 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
 use cookie::time::Duration;
 use prince_inventory_core::{
-    JoinName, JoinToken, LoginRequest, PasswordChange, Person, PersonName, SessionState,
-    SetupRequest, SignInState,
+    JoinName, JoinRequest, JoinToken, LoginRequest, PasswordChange, Person, PersonName,
+    SessionState, SetupRequest, SignInState,
 };
 
 use super::extract::{JsonBody, SecretBody};
@@ -90,6 +90,31 @@ pub(super) async fn join_name(
 ) -> Result<axum::Json<JoinName>, ApiError> {
     let name = sign_in.join_name(&request.token).await?;
     Ok(axum::Json(JoinName { name }))
+}
+
+/// Choose a password with a join link, and sign in
+#[utoipa::path(
+    post,
+    path = "/auth/join",
+    request_body = JoinRequest,
+    responses((status = 204, description = "Joined and signed in, with a session cookie"), Problems)
+)]
+pub(super) async fn join(
+    Extension(sign_in): Extension<SignIn>,
+    headers: HeaderMap,
+    jar: CookieJar,
+    SecretBody(request): SecretBody<JoinRequest>,
+) -> Result<(StatusCode, CookieJar), ApiError> {
+    let old_session = jar
+        .get(SESSION_COOKIE)
+        .map(|cookie| cookie.value().to_owned());
+    let token = sign_in
+        .join(request.token, request.password, old_session)
+        .await?;
+    Ok((
+        StatusCode::NO_CONTENT,
+        jar.add(session_cookie(token, &headers)),
+    ))
 }
 
 /// Sign in with the password, the name where one is needed and, while codes are on, a code

@@ -121,6 +121,25 @@ pub struct JoinName {
     pub name: String,
 }
 
+/// What joining takes: the token of the link and the password to sign in with. Read from JSON,
+/// an unknown member is refused.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JoinRequest {
+    pub token: String,
+    pub password: String,
+}
+
+impl fmt::Debug for JoinRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("JoinRequest")
+            .field("token", &"[REDACTED]")
+            .field("password", &"[REDACTED]")
+            .finish()
+    }
+}
+
 /// What is known about an API key, its token aside. The timestamp is UTC RFC 3339.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -557,9 +576,13 @@ mod tests {
                 expires_at: "2030-01-01T00:00:00.000Z".to_owned(),
             },
         ) + &format!(
-            "{:?}",
+            "{:?}{:?}",
             JoinToken {
                 token: secret.clone(),
+            },
+            JoinRequest {
+                token: secret.clone(),
+                password: secret.clone(),
             },
         );
 
@@ -583,6 +606,9 @@ mod tests {
         let token = serde_json::from_str::<JoinToken>;
         assert!(token(r#"{"token":"t"}"#).is_ok());
         assert!(token(r#"{"token":"t","extra":1}"#).is_err());
+        let join = serde_json::from_str::<JoinRequest>;
+        assert!(join(r#"{"token":"t","password":"p"}"#).is_ok());
+        assert!(join(r#"{"token":"t","password":"p","extra":1}"#).is_err());
         let name = serde_json::from_str::<PersonName>;
         assert!(name(r#"{"name":"Ann"}"#).is_ok());
         assert!(name(r#"{"name":"Ann","extra":1}"#).is_err());
