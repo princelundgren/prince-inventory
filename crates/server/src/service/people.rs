@@ -1,6 +1,7 @@
-//! What a person changes about themselves.
+//! People: what one changes about themselves, finding one by name and removing one.
 
 use prince_inventory_core::{Person, PersonId, validate_name};
+use sqlx::SqlitePool;
 use sqlx::sqlite::SqliteConnection;
 
 use super::admin::hash;
@@ -71,6 +72,68 @@ impl Service {
         tx.commit().await?;
         Ok(Person { id, name })
     }
+}
+
+/// Removes the person named `name`, ignoring case, as [`remove_person`] does, and returns the name
+/// as stored.
+pub async fn remove_person_named(pool: &SqlitePool, name: &str) -> ServiceResult<String> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let (person, stored) = person_named(&mut tx, name).await?;
+    remove_person(&mut tx, person).await?;
+    tx.commit().await?;
+    Ok(stored)
+}
+
+/// Deletes the person's password, codes, passkeys, sessions and API keys and keeps their name.
+/// One who never joined and wrote no comment is deleted outright. Fails with a conflict for one
+/// already removed and for the only person who can sign in. `conn` must be in a write
+/// transaction.
+pub(crate) async fn remove_person(
+    conn: &mut SqliteConnection,
+    person: PersonId,
+) -> ServiceResult<()> {
+    let sql = concat!(
+        "SELECT name, removed_at IS NOT NULL, password_hash IS NOT NULL, \
+         EXISTS (SELECT 1 FROM users WHERE id != ?1 AND ",
+        can_sign_in!(),
+        ") FROM users WHERE id = ?1"
+    );
+    let (name, removed, joined, others_can_sign_in): (String, bool, bool, bool) =
+        sqlx::query_as(sql)
+            .bind(person.0)
+            .fetch_one(&mut *conn)
+            .await?;
+    // A removed person has no password, so a second removal would take them for one never joined.
+    if removed {
+        let detail = format!("{name} has already been removed");
+        return Err(ServiceError::Conflict(detail));
+    }
+    if joined && !others_can_sign_in {
+        let detail = format!("{name} is the only person who can sign in, so is not removed");
+        return Err(ServiceError::Conflict(detail));
+    }
+    for sql in [
+        "DELETE FROM sessions WHERE user_id = ?",
+        "DELETE FROM codes WHERE user_id = ?",
+        "DELETE FROM recovery_codes WHERE user_id = ?",
+        "DELETE FROM passkeys WHERE user_id = ?",
+        "DELETE FROM api_keys WHERE user_id = ?",
+    ] {
+        sqlx::query(sql).bind(person.0).execute(&mut *conn).await?;
+    }
+    let wrote: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM comments WHERE author_id = ?)")
+            .bind(person.0)
+            .fetch_one(&mut *conn)
+            .await?;
+    let sql = if joined || wrote {
+        "UPDATE users SET password_hash = NULL, \
+         removed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"
+    } else {
+        "DELETE FROM users WHERE id = ?"
+    };
+    sqlx::query(sql).bind(person.0).execute(conn).await?;
+    Ok(())
 }
 
 /// The person named `name`, ignoring case, removed ones included, with the name as stored.

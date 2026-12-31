@@ -195,6 +195,14 @@ This asks for a new password, turns your authenticator codes off, removes your p
 
 Once two or more people can sign in, add your name after `reset-password`. It also brings back a person who was removed.
 
+To remove someone, such as a person you do not know:
+
+```bash
+docker exec -it prince-inventory prince-inventory remove-person <name>
+```
+
+It deletes their password, codes, passkeys and API keys and signs them out. It does not remove the only person who can sign in.
+
 ## Settings
 
 Set these with `-e` in `docker run`. Without Docker, they work as environment variables too, and all but the password are also options, some with other defaults: see `prince-inventory --help`.

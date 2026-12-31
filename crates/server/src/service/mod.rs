@@ -47,6 +47,7 @@ pub use admin::{PasswordReset, person_to_reset, reset_password};
 pub(crate) use codes::{Outcome, Refusal, code_secret, new_secret, step_of};
 pub(crate) use details::{ItemDetails, LocationDetails};
 pub use export::Export;
+pub use people::remove_person_named;
 pub use restore::IncomingArchive;
 pub(crate) use sessions::Credential;
 

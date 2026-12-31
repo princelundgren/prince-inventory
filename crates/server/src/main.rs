@@ -84,6 +84,8 @@ enum Command {
         /// Who it is for; may be left out while only one person can sign in.
         name: Option<String>,
     },
+    /// Remove a person: their password, codes, passkeys, sessions and API keys are deleted.
+    RemovePerson { name: String },
 }
 
 #[tokio::main]
@@ -96,6 +98,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Some(Command::ResetPassword { name }) => {
             return reset_password(&args.database_url, name.as_deref()).await;
+        }
+        Some(Command::RemovePerson { name }) => {
+            return remove_person(&args.database_url, &name).await;
         }
         None => {}
     }
@@ -241,6 +246,16 @@ async fn reset_password(
     for name in reset.people {
         println!("  {}", visible(&name));
     }
+    Ok(())
+}
+
+async fn remove_person(database_url: &str, name: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let pool = open_database(database_url).await?;
+    let removed = service::remove_person_named(&pool, name)
+        .await
+        .map_err(|error| error.to_string())?;
+    pool.close().await;
+    println!("{} is removed.", visible(&removed));
     Ok(())
 }
 

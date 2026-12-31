@@ -1,4 +1,4 @@
-//! The `reset-password` command and the first password from the environment, on the real binary.
+//! The `reset-password` and `remove-person` commands and the first password from the environment, on the real binary.
 
 #[path = "common/codes.rs"]
 mod codes;
@@ -291,6 +291,91 @@ async fn a_removed_person_is_brought_back_also_past_twenty() {
     let able = "SELECT name FROM users \
                 WHERE password_hash IS NOT NULL AND removed_at IS NULL ORDER BY name";
     assert_eq!(strings(dir.path(), able).await, ["Ann", "Bo"]);
+}
+
+fn remove(dir: &Path, name: &str) -> Output {
+    let url = database_url(dir);
+    let args = ["--database-url", &url, "remove-person", name];
+    reset_with(dir, &args, "")
+}
+
+/// Every person, as `name`, with what they are.
+async fn people(dir: &Path) -> Vec<String> {
+    strings(
+        dir,
+        "SELECT name || IIF(password_hash IS NULL, '', ', password') \
+             || IIF(removed_at IS NULL, '', ', removed') FROM users ORDER BY id",
+    )
+    .await
+}
+
+#[tokio::test]
+async fn removing_a_person_deletes_their_ways_in_and_keeps_their_name() {
+    let (_service, dir, bo) = two_people().await;
+    give_both_every_way_in(dir.path(), bo).await;
+
+    let output = remove(dir.path(), " BO ");
+
+    assert!(output.status.success(), "{output:?}");
+    let said = String::from_utf8(output.stdout).unwrap();
+    assert!(said.contains("Bo is removed"), "{said}");
+    assert_eq!(
+        ways_in(dir.path()).await,
+        [
+            "codes of Ann",
+            "key of Ann",
+            "passkey of Ann",
+            "recovery code of Ann",
+            "session of Ann"
+        ]
+    );
+    assert_eq!(people(dir.path()).await, ["Ann, password", "Bo, removed"]);
+}
+
+#[tokio::test]
+async fn one_who_never_joined_and_wrote_nothing_is_gone() {
+    let (service, dir) = service().await;
+    service.set_first_person("Ann", OLD).await.unwrap();
+    run_sql(
+        dir.path(),
+        "INSERT INTO users (name, name_key) VALUES ('Cy', 'cy'), ('Di', 'di'); \
+         INSERT INTO comments (entity_type, entity_id, body, author_id) \
+             SELECT 'item', 1, 'mine', id FROM users WHERE name = 'Di'",
+    )
+    .await;
+
+    for name in ["Cy", "Di"] {
+        let output = remove(dir.path(), name);
+        assert!(output.status.success(), "{output:?}");
+    }
+
+    assert_eq!(people(dir.path()).await, ["Ann, password", "Di, removed"]);
+}
+
+#[tokio::test]
+async fn a_removal_that_cannot_be_done_changes_nothing() {
+    let (service, dir) = service().await;
+    service.set_first_person("Ann", OLD).await.unwrap();
+    run_sql(
+        dir.path(),
+        "INSERT INTO users (name, name_key) VALUES ('Cy', 'cy'); \
+         INSERT INTO users (name, name_key, removed_at) VALUES ('Bo', 'bo', '2030-01-01')",
+    )
+    .await;
+    let before = people(dir.path()).await;
+
+    for (name, why) in [
+        ("ann", "only person who can sign in"),
+        ("Bo", "already been removed"),
+        ("Di", "no person named 'Di'"),
+    ] {
+        let output = remove(dir.path(), name);
+
+        assert!(!output.status.success(), "{name}: {output:?}");
+        let said = String::from_utf8(output.stderr).unwrap();
+        assert!(said.contains(why), "{name}: {said}");
+    }
+    assert_eq!(people(dir.path()).await, before);
 }
 
 #[tokio::test]
