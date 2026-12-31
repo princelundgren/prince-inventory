@@ -86,7 +86,8 @@ interface ProblemProps {
   action: ReactNode;
 }
 
-function Problem({ title, description, action }: ProblemProps) {
+/** Says what is wrong in place of a page, and takes the focus if what had it is gone. */
+export function Problem({ title, description, action }: ProblemProps) {
   const problem = useRef<HTMLDivElement>(null);
   useFocusIfLost(problem);
 

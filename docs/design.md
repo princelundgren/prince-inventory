@@ -413,11 +413,14 @@ The first version signs in, browses, searches and filters. What [Changing things
 
 **Signing in**: `GET auth/session` chooses between first-run setup, sign-in and the app. None of the three has an address of its own, so a link to an item still opens that item after signing in. The sign-in page shows a name field only while `name_needed`, and asks again after a refused password, in case a second person has joined since. The top bar has a way to sign out. Signing out, or an `unauthenticated` answer to any request, drops the data the app holds and then asks for the session again, which brings back the sign-in page. So do `setup_required` and `already_set_up`, the answers to a sign-in or setup page that is out of date. When the session cannot be read, the app says why and offers to try again.
 
+**Joining**: `/join#{token}`, where a join link leads, is a page outside the app's frame that works signed in or out. It says whom the link is for, with the name in a read-only `username` field for a password manager to save, takes the password twice, signs the browser in and replaces the history entry with `/`, so that going back does not return to the used link.
+
 **Addresses**
 
 | Address | Page |
 | --- | --- |
 | `/` | Items, with search, filters and pages |
+| `/join#{token}` | Choosing a password with a join link |
 | `/items/{id}` | One item |
 | `/labels` | Labels to print, for every item of the list with the same filters |
 | `/items/{id}/label` | The label of one item |

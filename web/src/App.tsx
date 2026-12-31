@@ -4,6 +4,7 @@ import { LinkProvider } from '@astryxdesign/core/Link';
 import { Theme } from '@astryxdesign/core/theme';
 import { TopNav, TopNavHeading } from '@astryxdesign/core/TopNav';
 import { QueryClientProvider } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
 import { createBrowserRouter, createHashRouter, Link, Outlet, ScrollRestoration } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { createQueryClient } from './api/query-client';
@@ -18,6 +19,7 @@ import { FieldSettingsPage } from './pages/FieldSettingsPage';
 import { EditItemPage, NewItemPage } from './pages/ItemFormPage';
 import { ItemPage } from './pages/ItemPage';
 import { ItemsPage } from './pages/ItemsPage';
+import { JoinPage } from './pages/JoinPage';
 import { ItemLabelPage, LabelsPage } from './pages/LabelsPage';
 import { EditLocationPage, NewLocationPage } from './pages/LocationFormPage';
 import { LocationPage } from './pages/LocationPage';
@@ -28,16 +30,24 @@ import { TopBarActions } from './TopBarActions';
 
 const queryClient = createQueryClient();
 
-function Frame() {
+function Themed({ children }: { children: ReactNode }) {
   return (
     <LinkProvider component={Link}>
       <Theme theme={themes[defaultThemeSlug]}>
-        <SessionGate>
-          <Outlet />
-        </SessionGate>
+        {children}
         <ScrollRestoration />
       </Theme>
     </LinkProvider>
+  );
+}
+
+function Frame() {
+  return (
+    <Themed>
+      <SessionGate>
+        <Outlet />
+      </SessionGate>
+    </Themed>
   );
 }
 
@@ -94,6 +104,15 @@ const createRouter =
   import.meta.env.VITE_DEMO === '1' ? createHashRouter : createBrowserRouter;
 
 const router = createRouter([
+  // Outside the frame, whose gate would show the sign-in page to whoever has no session yet.
+  {
+    path: '/join',
+    element: (
+      <Themed>
+        <JoinPage />
+      </Themed>
+    ),
+  },
   {
     element: <Frame />,
     children: [
