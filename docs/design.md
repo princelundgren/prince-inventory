@@ -103,7 +103,7 @@ One person signs in browsers, with a passkey or with a password and, once turned
 | `read` | every `GET` not listed in another row, export | session, any key |
 | `write` | create, change and delete items, locations, tags, attachments and comments | session, `write` or `manage` key |
 | `manage` | create, change and delete custom fields, apply presets, import | session, `manage` key |
-| admin | `POST auth/logout`, `GET` and `POST api-keys`, `DELETE api-keys/{id}`, everything under `auth/codes` and `auth/passkeys` | session only |
+| admin | `POST auth/logout`, `PATCH auth/me`, `GET` and `POST api-keys`, `DELETE api-keys/{id}`, everything under `auth/codes` and `auth/passkeys` | session only |
 | any key | `POST mcp` | any key, not a session |
 
 - **Scopes**: A key has one scope, and each includes the one before it. Scopes are not per resource, so an attachment and its content always need the same scope as its item or location.
@@ -141,6 +141,7 @@ A code from an authenticator app is a second step after the password. A passkey 
 **Changes to how to sign in**
 
 - **They take the person's password again**, and a code while their codes are on, so that a browser left open, or a stolen session, cannot add a way in. That covers starting codes, new recovery codes, turning codes off, starting to add a passkey and creating an API key. The request that stores the passkey takes only the session and the challenge. Removing a passkey and revoking a key take the session only, since they open nothing; the transaction that deletes still checks that the session stands and its person can sign in.
+- **Renaming yourself** (`PATCH auth/me`) takes the session only, since it opens nothing, and answers `409` (`conflict`) for another person's name, a removed one's too.
 - **The turn, the wait and the limits** are those of signing in, and so is the body limit of 8 KiB. The session is checked again once the turn has come, and the transaction that writes checks that it still stands and its person can still sign in: has a password and is not removed.
 - **Turning codes on, and removing a passkey, end every session of that person**, and this browser gets a new one, which ends when the old one would have. Its cookie is `Secure` by the same rule as at sign-in. A thief may have a copy of its cookie, and a lost phone may still be signed in.
 - **Turning codes on** answers with the recovery codes, and with the names of that person's passkeys and API keys that still work, for the page to ask about any that are unknown. Someone who knew the password may have added one.

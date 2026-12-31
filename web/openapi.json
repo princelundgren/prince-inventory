@@ -689,6 +689,49 @@
         ]
       }
     },
+    "/api/v1/auth/me": {
+      "patch": {
+        "summary": "Change your name",
+        "operationId": "rename_me",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PersonName"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The renamed person",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Person"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/auth/passkeys": {
       "get": {
         "summary": "List passkeys by name",
@@ -5513,6 +5556,19 @@
         "type": "integer",
         "format": "int64",
         "description": "Identifies a person; never reused."
+      },
+      "PersonName": {
+        "type": "object",
+        "description": "A person's new name. Read from JSON, an unknown member is refused.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "Picture": {
         "type": "object",

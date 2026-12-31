@@ -147,6 +147,14 @@ impl fmt::Debug for Confirmation {
     }
 }
 
+/// A person's new name. Read from JSON, an unknown member is refused.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PersonName {
+    pub name: String,
+}
+
 /// A new secret for an authenticator app, not yet in use.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -423,6 +431,9 @@ mod tests {
         let setup = serde_json::from_str::<SetupRequest>;
         assert!(setup(r#"{"token":"t","name":"Ann","password":"p"}"#).is_ok());
         assert!(setup(r#"{"token":"t","name":"Ann","password":"p","extra":1}"#).is_err());
+        let name = serde_json::from_str::<PersonName>;
+        assert!(name(r#"{"name":"Ann"}"#).is_ok());
+        assert!(name(r#"{"name":"Ann","extra":1}"#).is_err());
     }
 
     #[test]

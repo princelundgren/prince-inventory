@@ -1,14 +1,16 @@
-//! First-run setup, signing in and signing out.
+//! First-run setup, signing in and out, and changing your name.
 
 use axum::Extension;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
 use cookie::time::Duration;
-use prince_inventory_core::{LoginRequest, SessionState, SetupRequest, SignInState};
+use prince_inventory_core::{
+    LoginRequest, Person, PersonName, SessionState, SetupRequest, SignInState,
+};
 
-use super::extract::SecretBody;
-use super::gate::{SESSION_COOKIE, signed_in_person};
+use super::extract::{JsonBody, SecretBody};
+use super::gate::{SESSION_COOKIE, session_of, signed_in_person};
 use super::problem::{ApiError, Problems};
 use crate::service::Service;
 use crate::sign_in::SignIn;
@@ -107,6 +109,22 @@ pub(super) async fn log_out(
     }
     let jar = jar.remove(Cookie::build(SESSION_COOKIE).path(COOKIE_PATH));
     Ok((StatusCode::NO_CONTENT, jar))
+}
+
+/// Change your name
+#[utoipa::path(
+    patch,
+    path = "/auth/me",
+    request_body = PersonName,
+    responses((status = 200, description = "The renamed person", body = Person), Problems)
+)]
+pub(super) async fn rename_me(
+    State(service): State<Service>,
+    jar: CookieJar,
+    JsonBody(request): JsonBody<PersonName>,
+) -> Result<axum::Json<Person>, ApiError> {
+    let person = service.rename(&session_of(&jar)?, &request.name).await?;
+    Ok(axum::Json(person))
 }
 
 /// `Secure` only for a page served over HTTPS, since a browser drops it otherwise. The

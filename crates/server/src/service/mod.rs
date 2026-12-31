@@ -21,6 +21,7 @@ mod item_filter;
 mod items;
 mod locations;
 mod passkeys;
+mod people;
 mod restore;
 #[cfg(test)]
 mod revocation_tests;

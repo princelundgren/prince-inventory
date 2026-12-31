@@ -4,11 +4,13 @@ mod common;
 
 use std::time::Duration;
 
-use common::{problem, serve, serve_with};
-use prince_inventory_server::ServerOptions;
+use common::{add_person, problem, serve, serve_with};
+use prince_inventory_core::PersonId;
 use prince_inventory_server::service::Service;
+use prince_inventory_server::{ServerOptions, db};
 use reqwest::{Client, RequestBuilder, Response};
 use serde_json::{Value, json};
+use sqlx::SqlitePool;
 use tempfile::TempDir;
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
@@ -344,4 +346,86 @@ async fn a_full_queue_answers_busy_and_keys_still_work() {
     assert_eq!(refused_at_once, 3);
     let right = log_in(&base, PASSWORD).send().await.unwrap();
     assert_eq!(right.status(), 204);
+}
+
+const ANN: PersonId = PersonId(1);
+
+/// A server where Ann, the first person, and Bo have [`PASSWORD`], and Ann has a session.
+struct TwoPeople {
+    base: String,
+    _dir: TempDir,
+    pool: SqlitePool,
+    bo: PersonId,
+    anns_cookie: String,
+}
+
+async fn two_people() -> TwoPeople {
+    let (base, service, dir) = serve().await;
+    service.set_first_person("Ann", PASSWORD).await.unwrap();
+    let bo = add_person(dir.path(), "Bo").await;
+    let url = format!("sqlite://{}", dir.path().join("inventory.db").display());
+    let pool = db::connect_sqlite(&url).await.unwrap();
+    let anns_cookie = session_cookie_of(&service, ANN).await;
+    TwoPeople {
+        base,
+        _dir: dir,
+        pool,
+        bo,
+        anns_cookie,
+    }
+}
+
+async fn session_cookie_of(service: &Service, person: PersonId) -> String {
+    let token = service.start_session_of(person).await.unwrap();
+    format!("pinv_session={token}")
+}
+
+impl TwoPeople {
+    async fn rename(&self, name: &str) -> Response {
+        let request = Client::new().patch(format!("{}/auth/me", self.base));
+        let request = request.header("cookie", &self.anns_cookie);
+        request.json(&json!({ "name": name })).send().await.unwrap()
+    }
+}
+
+#[tokio::test]
+async fn an_api_key_does_not_rename() {
+    let home = two_people().await;
+    let base = &home.base;
+
+    let name = common::http().patch(format!("{base}/auth/me"));
+    let name = name.json(&json!({"name": "Cy"})).send().await.unwrap();
+
+    problem(name, 403, "insufficient_scope").await;
+    assert_eq!(person(base, &home.anns_cookie).await["name"], "Ann");
+}
+
+#[tokio::test]
+async fn a_person_renames_themselves() {
+    let home = two_people().await;
+
+    let renamed = home.rename(" Annie ").await;
+
+    assert_eq!(renamed.status(), 200);
+    let renamed: Value = renamed.json().await.unwrap();
+    assert_eq!(renamed, json!({"id": 1, "name": "Annie"}));
+    assert_eq!(person(&home.base, &home.anns_cookie).await, renamed);
+    let case_only = home.rename("ANNIE").await;
+    assert_eq!(case_only.status(), 200);
+}
+
+#[tokio::test]
+async fn a_name_of_another_person_is_taken_also_once_they_are_removed() {
+    let home = two_people().await;
+
+    problem(home.rename("bo").await, 409, "conflict").await;
+    sqlx::query("UPDATE users SET removed_at = '2030-01-01T00:00:00.000Z' WHERE id = ?")
+        .bind(home.bo.0)
+        .execute(&home.pool)
+        .await
+        .unwrap();
+    problem(home.rename("BO").await, 409, "conflict").await;
+    problem(home.rename("  ").await, 422, "validation").await;
+
+    assert_eq!(person(&home.base, &home.anns_cookie).await["name"], "Ann");
 }
