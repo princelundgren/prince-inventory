@@ -32,6 +32,8 @@ docker logs prince-inventory
 
 The log shows a setup token. Open <http://localhost:8080>, enter it, your name and a password. Under **Settings → Sign-in**, you can change your name and password, turn on codes from an authenticator app, and add passkeys at `localhost` or an `https` public URL.
 
+To let others in, open **Settings → People**, choose **Add person** and send them the link, or let them scan its QR code. It works once, for 24 hours, and they choose their own password. Everyone has the same access. The link holds the address you have the app open at, so open it at one that reaches the server from their device.
+
 This server answers only on the computer it runs on. To use it from a phone or another computer, see [Reach it from other devices](#reach-it-from-other-devices).
 
 ### Update the server

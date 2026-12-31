@@ -65,6 +65,9 @@ describe('demo handler and store', () => {
       ['POST', '/api/v1/auth/password', { password: 'demo', new_password: 'another password' }],
       ['PATCH', '/api/v1/auth/me', { name: 'Ann' }],
       ['POST', '/api/v1/export?format=json', undefined],
+      ['POST', '/api/v1/people', { name: 'Ann', password: 'demo' }],
+      ['POST', '/api/v1/people/2/join-link', { password: 'demo' }],
+      ['POST', '/api/v1/people/2/remove', { password: 'demo' }],
     ] as const) {
       await expect(handleDemoRequest(path, jsonInit(method, body), store)).rejects.toMatchObject({
         name: 'ApiError',

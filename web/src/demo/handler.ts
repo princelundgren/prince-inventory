@@ -79,6 +79,7 @@ export async function handleDemoRequest<T>(
   }
   if (
     path.startsWith('/api/v1/auth/') ||
+    path.startsWith('/api/v1/people') ||
     path === '/api/v1/export' ||
     path.startsWith('/api/v1/import/')
   ) {
