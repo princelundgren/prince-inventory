@@ -169,3 +169,40 @@ async fn a_password_reset_ends_every_link() {
 
     assert_eq!(home.links().await, 0);
 }
+
+#[tokio::test]
+async fn a_new_link_takes_the_password_again_and_replaces_the_old_one() {
+    let home = household().await;
+    let first: Value = home.add("Bo").await.json().await.unwrap();
+    let wrong = json!({ "password": "incorrect horse" });
+    let refused = home.post("people/2/join-link", wrong).await;
+    problem(refused, 401, "wrong_password").await;
+
+    let again = home
+        .post("people/2/join-link", json!({ "password": PASSWORD }))
+        .await;
+
+    assert_eq!(again.status(), 200);
+    let again: Value = again.json().await.unwrap();
+    assert_eq!(again["person"], first["person"]);
+    assert_ne!(again["token"], first["token"]);
+    assert_eq!(home.links().await, 1);
+}
+
+#[tokio::test]
+async fn nobody_who_has_joined_or_been_removed_gets_a_link() {
+    let home = household().await;
+    add_person(home.dir.path(), "Bo").await;
+    add_person(home.dir.path(), "Cleo").await;
+    remove_person_named(&home.pool, "Cleo").await.unwrap();
+    let link = |id: i64| format!("people/{id}/join-link");
+
+    for id in [1, 2, 3] {
+        let refused = home.post(&link(id), json!({ "password": PASSWORD })).await;
+        problem(refused, 409, "conflict").await;
+    }
+    let unknown = home.post(&link(4), json!({ "password": PASSWORD })).await;
+    problem(unknown, 404, "not_found").await;
+
+    assert_eq!(home.links().await, 0);
+}

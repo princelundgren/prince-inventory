@@ -53,6 +53,7 @@ fn openapi_prints_every_route_and_creates_no_files() {
         "patch /api/v1/auth/me",
         "get /api/v1/people",
         "post /api/v1/people",
+        "post /api/v1/people/{id}/join-link",
         "get /api/v1/api-keys",
         "post /api/v1/api-keys",
         "delete /api/v1/api-keys/{id}",

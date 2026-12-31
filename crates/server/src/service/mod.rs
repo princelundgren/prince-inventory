@@ -61,6 +61,7 @@ pub enum Entity {
     Comment,
     ApiKey,
     Passkey,
+    Person,
 }
 
 impl fmt::Display for Entity {
@@ -73,6 +74,7 @@ impl fmt::Display for Entity {
             Self::Comment => "comment",
             Self::ApiKey => "API key",
             Self::Passkey => "passkey",
+            Self::Person => "person",
         })
     }
 }
@@ -212,6 +214,7 @@ async fn require(conn: &mut SqliteConnection, entity: Entity, id: i64) -> Servic
         Entity::Comment => "SELECT 1 FROM comments WHERE id = ?",
         Entity::ApiKey => "SELECT 1 FROM api_keys WHERE id = ?",
         Entity::Passkey => "SELECT 1 FROM passkeys WHERE id = ?",
+        Entity::Person => "SELECT 1 FROM users WHERE id = ?",
     };
     match sqlx::query(sql).bind(id).fetch_optional(conn).await? {
         Some(_) => Ok(()),

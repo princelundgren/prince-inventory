@@ -1,11 +1,11 @@
-//! The people of the household, and adding one.
+//! The people of the household, adding one and making them a new join link.
 
 use axum::extract::State;
 use axum::{Extension, Json};
 use axum_extra::extract::cookie::CookieJar;
-use prince_inventory_core::{JoinLink, NewPerson, PersonSummary};
+use prince_inventory_core::{Confirmation, JoinLink, NewPerson, PersonId, PersonSummary};
 
-use super::extract::SecretBody;
+use super::extract::{PathParam, SecretBody};
 use super::gate::session_of;
 use super::problem::{ApiError, Problems};
 use super::{Created, created};
@@ -45,4 +45,22 @@ pub(super) async fn add_person(
         format!("/api/v1/people/{}", link.person.id.0),
         link,
     ))
+}
+
+/// Make a new join link for a person who has not joined, which ends their old one
+#[utoipa::path(
+    post,
+    path = "/people/{id}/join-link",
+    params(("id" = i64, Path, description = "The person")),
+    request_body = Confirmation,
+    responses((status = 200, description = "The person's new link", body = JoinLink), Problems)
+)]
+pub(super) async fn new_join_link(
+    Extension(sign_in): Extension<SignIn>,
+    jar: CookieJar,
+    PathParam(id): PathParam<i64>,
+    SecretBody(request): SecretBody<Confirmation>,
+) -> Result<Json<JoinLink>, ApiError> {
+    let link = sign_in.new_join_link(session_of(&jar)?, PersonId(id), request);
+    Ok(Json(link.await?))
 }

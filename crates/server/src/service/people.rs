@@ -8,7 +8,7 @@ use sqlx::sqlite::SqliteConnection;
 use super::admin::hash;
 use super::codes::Outcome;
 use super::sessions::{insert_session_until, live_session};
-use super::{Refusal, Service, ServiceError, ServiceResult};
+use super::{Entity, Refusal, Service, ServiceError, ServiceResult};
 use crate::token::{digest, new_token};
 
 /// No more people are added while this many are not removed.
@@ -128,6 +128,38 @@ impl Service {
         change.commit().await?;
         // `?` keeps a line break in the name from starting a line of its own.
         tracing::info!(id = link.person.id.0, name = ?link.person.name, "person added");
+        Ok(Ok(link))
+    }
+
+    /// A new link for `person`, which ends the one they had. `code`, while the codes of the
+    /// session's person are on, is used up. Fails with a conflict once `person` has joined or
+    /// been removed.
+    pub(crate) async fn new_join_link(
+        &self,
+        session_token: &str,
+        code: Option<&str>,
+        person: PersonId,
+    ) -> Outcome<JoinLink> {
+        let mut change = match self.begin_change(session_token, code).await? {
+            Ok(change) => change,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        let found: Option<(String, bool)> = sqlx::query_as(
+            "SELECT name, password_hash IS NOT NULL OR removed_at IS NOT NULL \
+             FROM users WHERE id = ?",
+        )
+        .bind(person.0)
+        .fetch_optional(&mut *change.tx)
+        .await?;
+        let (name, settled) = found.ok_or(ServiceError::not_found(Entity::Person, person.0))?;
+        if settled {
+            let detail = format!("{name} has joined or been removed, so gets no link");
+            return Err(ServiceError::Conflict(detail));
+        }
+        let person = Person { id: person, name };
+        let link = make_join_link(&mut change.tx, person, change.person).await?;
+        change.commit().await?;
+        tracing::info!(id = link.person.id.0, name = ?link.person.name, "join link made");
         Ok(Ok(link))
     }
 }

@@ -150,6 +150,23 @@ impl SignIn {
         .await
     }
 
+    /// A new link for a person who has not joined, which ends their old one.
+    pub(crate) async fn new_join_link(
+        &self,
+        session: String,
+        person: PersonId,
+        confirmation: Confirmation,
+    ) -> Result<JoinLink, SignInError> {
+        let service = self.service.clone();
+        self.in_turn(async move {
+            verify(&service, &session, &confirmation.password).await?;
+            let code = confirmation.code.as_deref();
+            let link = service.new_join_link(&session, code, person);
+            link.await?.map_err(changed)
+        })
+        .await
+    }
+
     /// A new API key, for the person of the session.
     pub(crate) async fn create_api_key(
         &self,

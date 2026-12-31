@@ -145,6 +145,7 @@ fn documented_routes() -> OpenApiRouter<Service> {
         .routes(routes!(auth::change_password))
         .routes(routes!(auth::rename_me))
         .routes(routes!(people::list_people, people::add_person))
+        .routes(routes!(people::new_join_link))
         .route_layer(DefaultBodyLimit::max(MAX_SIGN_IN_BODY_BYTES));
     let admin = OpenApiRouter::new()
         .routes(routes!(auth::log_out))

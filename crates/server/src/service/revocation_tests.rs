@@ -44,6 +44,11 @@ async fn checked() -> Checked {
     db::migrate(&pool).await.unwrap();
     let service = Service::open(pool.clone(), dir.path()).unwrap();
     service.set_first_password(PASSWORD).await.unwrap();
+    // Has not joined, so can be given a link.
+    sqlx::query("INSERT INTO users (id, name, name_key) VALUES (2, 'Cleo', 'cleo')")
+        .execute(&pool)
+        .await
+        .unwrap();
     let session = service.start_session().await.unwrap();
     let (stored, stored_id) = passkey();
     let added = service.add_passkey(&session, "phone", "localhost", &stored);
@@ -196,6 +201,12 @@ refused_after_a_reset_or_removal!(no_person_is_added, |ann| ann.service.add_pers
     &ann.session,
     Some(RECOVERY),
     "Bo"
+));
+
+refused_after_a_reset_or_removal!(no_join_link_is_made, |ann| ann.service.new_join_link(
+    &ann.session,
+    Some(RECOVERY),
+    prince_inventory_core::PersonId(2)
 ));
 
 #[tokio::test]
