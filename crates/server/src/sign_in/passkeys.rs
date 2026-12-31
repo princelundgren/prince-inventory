@@ -29,9 +29,6 @@ use crate::token::{digest, new_token};
 const CHALLENGE_FOR: Duration = Duration::from_secs(5 * 60);
 /// The most challenges to sign in that wait at once, since anyone can ask for one.
 const SIGN_INS_WAITING: usize = 4_096;
-/// The one user every passkey is for, as the device's own list shows it.
-const USER_NAME: &str = "admin";
-
 /// What checks the passkeys of one host, at the origin the caller is at.
 struct RelyingParty {
     host: String,
@@ -212,8 +209,8 @@ impl SignIn {
                 .webauthn
                 .start_passkey_registration(
                     enrollment.user_id,
-                    USER_NAME,
-                    USER_NAME,
+                    &enrollment.name,
+                    &enrollment.name,
                     Some(present.collect()),
                 )
                 .map_err(failed)?;
@@ -303,7 +300,7 @@ mod tests {
         let webauthn = WebauthnBuilder::new("localhost", &origin).unwrap();
         let webauthn = webauthn.build().unwrap();
         let (options, state) = webauthn
-            .start_passkey_registration(Uuid::new_v4(), USER_NAME, USER_NAME, None)
+            .start_passkey_registration(Uuid::new_v4(), "Ann", "Ann", None)
             .unwrap();
         let mut device = SoftPasskey::new(true);
         let made = device.do_registration(origin, options).unwrap();

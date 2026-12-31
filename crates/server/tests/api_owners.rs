@@ -1,4 +1,4 @@
-//! Each session and code belongs to one person.
+//! Each session, code and passkey belongs to one person.
 
 #[path = "common/codes.rs"]
 mod codes;
@@ -8,8 +8,11 @@ mod passkeys;
 
 use codes::{SECRET, app_code, turn_codes_on, turn_codes_on_for, wrong_code};
 use common::{PASSWORD, add_person, problem};
-use passkeys::{Site, post, send, serve};
-use prince_inventory_core::PersonId;
+use passkeys::{
+    Device, Site, add_passkey, options, passkeys as listed, post, send, serve, sign_in,
+    start_adding,
+};
+use prince_inventory_core::{Person, PersonId};
 use prince_inventory_server::db;
 use prince_inventory_server::service::Service;
 use reqwest::{Client, Response, header};
@@ -91,6 +94,15 @@ impl Household {
         self.post("auth/codes", cookie, body).await
     }
 
+    async fn delete(&self, path: String, cookie: &str) -> Response {
+        let request = Client::new().delete(format!("{}/{path}", self.base));
+        let request = request
+            .header(header::HOST, &self.site.host)
+            .header(header::ORIGIN, &self.site.origin)
+            .header(header::COOKIE, cookie);
+        request.send().await.unwrap()
+    }
+
     async fn wrong_in_a_row(&self, person: PersonId) -> i64 {
         sqlx::query_scalar("SELECT wrong_in_a_row FROM codes WHERE user_id = ?")
             .bind(person.0)
@@ -104,6 +116,9 @@ impl Household {
 async fn turning_codes_on_touches_only_ones_own() {
     let home = household().await;
     let (ann, bo) = (&home.anns_cookie, &home.bos_cookie);
+    let (base, site) = (&home.base, &home.site);
+    add_passkey(base, site, ann, &mut Device::new(), "tablet").await;
+    add_passkey(base, site, bo, &mut Device::new(), "laptop").await;
     let anns_other = cookie(&home.service, ANN).await;
     let bos_secret = home.start_codes(bo, None).await;
     let anns_secret = home.start_codes(ann, None).await;
@@ -111,6 +126,8 @@ async fn turning_codes_on_touches_only_ones_own() {
     let on = home.confirm_codes(ann, &anns_secret).await;
 
     assert_eq!(on.status(), 200);
+    let on: Value = on.json().await.unwrap();
+    assert_eq!(on["passkeys"], json!(["tablet"]));
     assert!(!is_signed_in(&home.service, ann).await);
     assert!(!is_signed_in(&home.service, &anns_other).await);
     assert!(is_signed_in(&home.service, bo).await);
@@ -187,6 +204,108 @@ async fn the_authenticator_app_names_the_account_after_the_person() {
 }
 
 #[tokio::test]
+async fn passkeys_and_their_names_are_each_persons_own() {
+    let home = household().await;
+    let (base, site) = (&home.base, &home.site);
+    let (ann, bo) = (&home.anns_cookie, &home.bos_cookie);
+    let anns = add_passkey(base, site, ann, &mut Device::new(), "phone").await;
+    let bos = add_passkey(base, site, bo, &mut Device::new(), "phone").await;
+    assert_eq!(listed(base, ann).await, std::slice::from_ref(&anns));
+    assert_eq!(listed(base, bo).await, std::slice::from_ref(&bos));
+
+    let bos_path = format!("auth/passkeys/{}", bos["id"]);
+    problem(home.delete(bos_path, ann).await, 404, "not_found").await;
+    assert!(is_signed_in(&home.service, ann).await);
+    let anns_path = format!("auth/passkeys/{}", anns["id"]);
+    let removed = home.delete(anns_path, ann).await;
+
+    assert_eq!(removed.status(), 204);
+    assert!(is_signed_in(&home.service, bo).await);
+    assert_eq!(listed(base, bo).await, [bos]);
+}
+
+#[tokio::test]
+async fn each_person_has_room_for_20_passkeys() {
+    let home = household().await;
+    for n in 0..20_i64 {
+        sqlx::query(
+            "INSERT INTO passkeys (user_id, name, host, credential_id, credential) \
+             VALUES (1, ?, 'other.example.com', ?, '{}')",
+        )
+        .bind(format!("filler {n}"))
+        .bind(n.to_le_bytes().as_slice())
+        .execute(&home.pool)
+        .await
+        .unwrap();
+    }
+
+    let full = start_adding(&home.base, &home.site, &home.anns_cookie, "one more", None).await;
+    let room = start_adding(&home.base, &home.site, &home.bos_cookie, "filler 0", None).await;
+
+    problem(full, 409, "conflict").await;
+    assert_eq!(room.status(), 200);
+}
+
+#[tokio::test]
+async fn a_device_is_asked_for_the_persons_own_passkey() {
+    let home = household().await;
+    let (base, site) = (&home.base, &home.site);
+    let mut device = Device::new();
+    add_passkey(base, site, &home.anns_cookie, &mut device, "tablet").await;
+
+    let anns = options(start_adding(base, site, &home.anns_cookie, "two", None).await).await;
+    let bos = options(start_adding(base, site, &home.bos_cookie, "two", None).await).await;
+
+    assert_eq!(
+        (&anns["user"]["name"], &bos["user"]["name"]),
+        (&json!("Ann"), &json!("Bo"))
+    );
+    assert_eq!(bos["user"]["displayName"], "Bo");
+    assert_ne!(anns["user"]["id"], bos["user"]["id"]);
+    assert_eq!(anns["excludeCredentials"].as_array().unwrap().len(), 1);
+    assert!(
+        bos["excludeCredentials"]
+            .as_array()
+            .is_none_or(Vec::is_empty)
+    );
+}
+
+#[tokio::test]
+async fn a_passkey_signs_in_its_owner_and_unlocks_their_codes_only() {
+    let home = household().await;
+    let mut device = Device::new();
+    add_passkey(
+        &home.base,
+        &home.site,
+        &home.bos_cookie,
+        &mut device,
+        "phone",
+    )
+    .await;
+    turn_codes_on(home.dir.path(), &[]).await;
+    turn_codes_on_for(home.dir.path(), home.bo, &[]).await;
+    sqlx::query("UPDATE codes SET wrong_in_a_row = 10")
+        .execute(&home.pool)
+        .await
+        .unwrap();
+
+    let signed_in = sign_in(&home.base, &home.site, &mut device).await;
+
+    assert_eq!(signed_in.status(), 204);
+    let cookie = signed_in.headers()["set-cookie"].to_str().unwrap();
+    let cookie = cookie.split(';').next().unwrap();
+    let token = cookie.strip_prefix("pinv_session=").unwrap();
+    let person = home.service.session_person(token).await.unwrap();
+    let bo = Person {
+        id: home.bo,
+        name: "Bo".to_owned(),
+    };
+    assert_eq!(person, Some(bo));
+    assert_eq!(home.wrong_in_a_row(home.bo).await, 0);
+    assert_eq!(home.wrong_in_a_row(ANN).await, 10);
+}
+
+#[tokio::test]
 async fn another_persons_password_confirms_nothing() {
     let home = household().await;
     let hash = password_auth::generate_hash("another horse battery");
@@ -205,14 +324,17 @@ async fn another_persons_password_confirms_nothing() {
 }
 
 #[tokio::test]
-async fn a_reset_password_leaves_others_codes() {
+async fn a_reset_password_leaves_others_codes_and_passkeys() {
     let home = household().await;
+    let (base, site) = (&home.base, &home.site);
+    add_passkey(base, site, &home.bos_cookie, &mut Device::new(), "phone").await;
     turn_codes_on_for(home.dir.path(), home.bo, &[BOS_RECOVERY]).await;
 
     prince_inventory_server::service::reset_password(&home.pool, "the new password")
         .await
         .unwrap();
 
+    assert_eq!(home.service.passkeys(home.bo).await.unwrap().len(), 1);
     assert!(home.service.codes_state(home.bo).await.unwrap().on);
     assert!(!is_signed_in(&home.service, &home.bos_cookie).await);
 }

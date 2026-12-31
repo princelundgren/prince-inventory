@@ -224,3 +224,14 @@ async fn no_sign_in_with_a_passkey() {
         assert_eq!(ann.stored().await, before, "{meanwhile:?}");
     }
 }
+
+#[tokio::test]
+async fn a_removed_persons_passkey_is_not_offered() {
+    let ann = checked().await;
+    ann.then(Meanwhile::Removal).await;
+
+    let offered = ann.service.credentials("localhost").await.unwrap();
+
+    assert!(offered.is_empty(), "{} offered", offered.len());
+    assert!(!ann.service.has_credentials("localhost").await.unwrap());
+}

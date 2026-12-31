@@ -134,9 +134,11 @@ impl Service {
             .execute(&mut *tx)
             .await?;
         let token = insert_session_until(&mut tx, person, &session.expires_at).await?;
-        let passkeys = sqlx::query_scalar("SELECT name FROM passkeys ORDER BY name")
-            .fetch_all(&mut *tx)
-            .await?;
+        let passkeys =
+            sqlx::query_scalar("SELECT name FROM passkeys WHERE user_id = ? ORDER BY name")
+                .bind(person.0)
+                .fetch_all(&mut *tx)
+                .await?;
         let api_keys = sqlx::query_scalar("SELECT name FROM api_keys ORDER BY name")
             .fetch_all(&mut *tx)
             .await?;

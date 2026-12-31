@@ -142,8 +142,8 @@ A code from an authenticator app is a second step after the password. A passkey 
 
 - **They take the person's password again**, and a code while their codes are on, so that a browser left open, or a stolen session, cannot add a way in. That covers starting codes, new recovery codes, turning codes off, starting to add a passkey and creating an API key. The request that stores the passkey takes only the session and the challenge. Removing a passkey and revoking a key take the session only, since they open nothing.
 - **The turn, the wait and the limits** are those of signing in, and so is the body limit of 8 KiB. The session is checked again once the turn has come, and the transaction that writes checks that it still stands and its person can still sign in: has a password and is not removed.
-- **Turning codes on, and removing a passkey, end every session**, and this browser gets a new one, which ends when the old one would have. Its cookie is `Secure` by the same rule as at sign-in. A thief may have a copy of its cookie, and a lost phone may still be signed in.
-- **Turning codes on** answers with the recovery codes, and with the names of the passkeys and API keys that still work, for the page to ask about any that are unknown. Someone who knew the password may have added one.
+- **Turning codes on, and removing a passkey, end every session of that person**, and this browser gets a new one, which ends when the old one would have. Its cookie is `Secure` by the same rule as at sign-in. A thief may have a copy of its cookie, and a lost phone may still be signed in.
+- **Turning codes on** answers with the recovery codes, and with the names of that person's passkeys and of the API keys that still work, for the page to ask about any that are unknown. Someone who knew the password may have added one.
 
 **Codes**
 
@@ -161,8 +161,8 @@ A code from an authenticator app is a second step after the password. A passkey 
 - **Challenges** are kept in memory, for 5 minutes, each for one use and known by a random ID. At most 4096 are open for signing in, and a new one takes the place of the oldest, so a stranger who keeps asking can get in the way of passkeys, as with passwords. A session has one for adding a passkey, the newest.
 - **Nothing outlives a removal or a reset**: the transaction that starts a session requires that the passkey is still stored, that its person can still sign in and that the counter is above the stored one, unless both are 0, and saves its counter and last use. The one that adds a passkey requires the session that asked. The library checks a copy of the passkey made with the challenge, and `reset-password` is another process, so neither would notice by itself.
 - **What a stranger sees**: whether there are passkeys for the host, how many, and their credential IDs, which open nothing. Hiding them needs passkeys that the device can find by itself, for which security keys have few places.
-- **Names** are unique and follow the rules for item names. At most 20 passkeys are kept. Both are checked before the browser is asked to make one, and again when it is stored.
-- **The device's own list** shows the passkey under the user name `admin` at PrinceInventory. All of them have the same random user ID, stored with the password.
+- **Names** are unique among a person's passkeys and follow the rules for item names. At most 20 are kept for each person. Both are checked before the browser is asked to make one, and again when it is stored.
+- **The device's own list** shows the passkey under the person's name at PrinceInventory. A person's passkeys all have the same random user ID, stored with their password, and a device is kept from making a second one only for the same person.
 - **Limits**: both sign-in requests take at most 8 KiB. They take no turn, so that wrong passwords cannot block them. An answer whose challenge is unknown or used is refused before any signature is checked.
 - **A refused passkey** is a `401` (`passkey_refused`), whatever the reason.
 

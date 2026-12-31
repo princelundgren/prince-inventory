@@ -1,5 +1,5 @@
-//! Passkeys: signing in with one, which anyone may try, and managing them, which only the admin's
-//! session may.
+//! Passkeys: signing in with one, which anyone may try, and managing them, which only a session
+//! may, each person its own.
 
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
@@ -12,7 +12,7 @@ use prince_inventory_core::{
 
 use super::auth::session_cookie;
 use super::extract::{PathParam, SecretBody};
-use super::gate::session_of;
+use super::gate::{person_of, session_of};
 use super::problem::{ApiError, Problems};
 use super::{Created, created};
 use crate::service::Service;
@@ -70,8 +70,10 @@ pub(super) async fn finish_sign_in(
 )]
 pub(super) async fn list_passkeys(
     State(service): State<Service>,
+    jar: CookieJar,
 ) -> Result<Json<Vec<Passkey>>, ApiError> {
-    Ok(Json(service.passkeys().await?))
+    let person = person_of(&service, &jar).await?;
+    Ok(Json(service.passkeys(person).await?))
 }
 
 /// Start adding a passkey at the address the page is on
