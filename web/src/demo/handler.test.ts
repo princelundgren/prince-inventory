@@ -54,6 +54,9 @@ describe('demo handler and store', () => {
     const passkeys = await handleDemoRequest<Passkey[]>('/api/v1/auth/passkeys', { method: 'GET' }, store);
     expect(passkeys).toEqual([]);
 
+    const people = await handleDemoRequest('/api/v1/people', { method: 'GET' }, store);
+    expect(people).toEqual([{ id: 1, name: 'admin', joined: true }]);
+
     for (const [method, path, body] of [
       ['POST', '/api/v1/auth/logout', undefined],
       ['POST', '/api/v1/auth/codes/start', { password: 'demo' }],

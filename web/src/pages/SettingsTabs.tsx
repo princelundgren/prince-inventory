@@ -1,6 +1,11 @@
 import { Tab, TabList } from '@astryxdesign/core/TabList';
 
-const PAGES = { fields: 'Custom fields', 'api-keys': 'API keys', 'sign-in': 'Sign-in' };
+const PAGES = {
+  fields: 'Custom fields',
+  'api-keys': 'API keys',
+  people: 'People',
+  'sign-in': 'Sign-in',
+};
 
 /** Links between the pages of the settings. */
 export function SettingsTabs({ page }: { page: keyof typeof PAGES }) {

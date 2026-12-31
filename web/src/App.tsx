@@ -24,6 +24,7 @@ import { ItemLabelPage, LabelsPage } from './pages/LabelsPage';
 import { EditLocationPage, NewLocationPage } from './pages/LocationFormPage';
 import { LocationPage } from './pages/LocationPage';
 import { PageTitle } from './pages/PageTitle';
+import { PeopleSettingsPage } from './pages/PeopleSettingsPage';
 import { SignInSettingsPage } from './pages/SignInSettingsPage';
 import { SessionGate } from './SessionGate';
 import { TopBarActions } from './TopBarActions';
@@ -128,6 +129,7 @@ const router = createRouter([
           { path: '/locations/:id/edit', element: <EditLocationPage /> },
           { path: '/settings/api-keys', element: <ApiKeysPage /> },
           { path: '/settings/fields', element: <FieldSettingsPage /> },
+          { path: '/settings/people', element: <PeopleSettingsPage /> },
           { path: '/settings/sign-in', element: <SignInSettingsPage /> },
           ...(['item', 'location'] as const).flatMap((entityType) => [
             {

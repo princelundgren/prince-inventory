@@ -15,6 +15,7 @@ import type {
   LocationDraft,
   LocationPatch,
   Passkey,
+  PersonSummary,
   PresetRequest,
   QuantityAdjustment,
   SessionState,
@@ -71,6 +72,10 @@ export async function handleDemoRequest<T>(
   if (path === '/api/v1/auth/passkeys' && method === 'GET') {
     const passkeys: Passkey[] = [];
     return passkeys as T;
+  }
+  if (path === '/api/v1/people' && method === 'GET') {
+    const people: PersonSummary[] = [{ id: 1, name: 'admin', joined: true }];
+    return people as T;
   }
   if (
     path.startsWith('/api/v1/auth/') ||
