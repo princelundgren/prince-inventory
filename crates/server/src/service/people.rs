@@ -1,6 +1,7 @@
-//! People: listing them, what one changes about themselves, finding one by name and removing one.
+//! People: listing and adding them, what one changes about themselves, finding one by name and
+//! removing one.
 
-use prince_inventory_core::{Person, PersonId, PersonSummary, validate_name};
+use prince_inventory_core::{JoinLink, Person, PersonId, PersonSummary, validate_name};
 use sqlx::SqlitePool;
 use sqlx::sqlite::SqliteConnection;
 
@@ -8,6 +9,10 @@ use super::admin::hash;
 use super::codes::Outcome;
 use super::sessions::{insert_session_until, live_session};
 use super::{Refusal, Service, ServiceError, ServiceResult};
+use crate::token::{digest, new_token};
+
+/// No more people are added while this many are not removed.
+const MAX_PEOPLE: i64 = 20;
 
 impl Service {
     /// Stores `new_password` for the session's person and ends their every session, if the
@@ -63,12 +68,7 @@ impl Service {
             .bind(id.0)
             .execute(&mut *tx)
             .await
-            .map_err(|error| match error {
-                sqlx::Error::Database(db) if db.is_unique_violation() => {
-                    ServiceError::Conflict(format!("a person named '{name}' already exists"))
-                }
-                error => error.into(),
-            })?;
+            .map_err(|error| name_taken(error, &name))?;
         tx.commit().await?;
         Ok(Person { id, name })
     }
@@ -90,6 +90,82 @@ impl Service {
             })
             .collect())
     }
+
+    /// Adds a person named `name`, who cannot sign in until they use the link this returns.
+    /// `code`, while the codes of the session's person are on, is used up. Fails with a conflict
+    /// if anyone has the name, ignoring case, removed people included, or if 20 people are not
+    /// removed.
+    pub(crate) async fn add_person(
+        &self,
+        session_token: &str,
+        code: Option<&str>,
+        name: &str,
+    ) -> Outcome<JoinLink> {
+        let name = validate_name(name)?;
+        let mut change = match self.begin_change(session_token, code).await? {
+            Ok(change) => change,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        let people: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE removed_at IS NULL")
+            .fetch_one(&mut *change.tx)
+            .await?;
+        if people >= MAX_PEOPLE {
+            let detail = format!("at most {MAX_PEOPLE} people can be added");
+            return Err(ServiceError::Conflict(detail));
+        }
+        let id =
+            sqlx::query_scalar("INSERT INTO users (name, name_key) VALUES (?, ?) RETURNING id")
+                .bind(&name)
+                .bind(name.to_lowercase())
+                .fetch_one(&mut *change.tx)
+                .await
+                .map_err(|error| name_taken(error, &name))?;
+        let person = Person {
+            id: PersonId(id),
+            name,
+        };
+        let link = make_join_link(&mut change.tx, person, change.person).await?;
+        change.commit().await?;
+        // `?` keeps a line break in the name from starting a line of its own.
+        tracing::info!(id = link.person.id.0, name = ?link.person.name, "person added");
+        Ok(Ok(link))
+    }
+}
+
+/// The error of writing `name`, which is unique among all people.
+fn name_taken(error: sqlx::Error, name: &str) -> ServiceError {
+    match error {
+        sqlx::Error::Database(db) if db.is_unique_violation() => {
+            ServiceError::Conflict(format!("a person named '{name}' already exists"))
+        }
+        error => error.into(),
+    }
+}
+
+/// Stores a new link for `person`, which ends the one they had. It works for 24 hours.
+async fn make_join_link(
+    conn: &mut SqliteConnection,
+    person: Person,
+    created_by: PersonId,
+) -> ServiceResult<JoinLink> {
+    let token = new_token()?;
+    let expires_at = sqlx::query_scalar(
+        "INSERT INTO join_links (user_id, token_hash, expires_at, created_by) \
+         VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+24 hours'), ?) \
+         ON CONFLICT (user_id) DO UPDATE SET token_hash = excluded.token_hash, \
+         expires_at = excluded.expires_at, created_by = excluded.created_by \
+         RETURNING expires_at",
+    )
+    .bind(person.id.0)
+    .bind(digest(&token))
+    .bind(created_by.0)
+    .fetch_one(conn)
+    .await?;
+    Ok(JoinLink {
+        person,
+        token,
+        expires_at,
+    })
 }
 
 /// Removes the person named `name`, ignoring case, as [`remove_person`] does, and returns the name
@@ -102,7 +178,8 @@ pub async fn remove_person_named(pool: &SqlitePool, name: &str) -> ServiceResult
     Ok(stored)
 }
 
-/// Deletes the person's password, codes, passkeys, sessions and API keys and keeps their name.
+/// Deletes the person's password, codes, passkeys, sessions, API keys, join link and the links
+/// they made, and keeps their name.
 /// One who never joined and wrote no comment is deleted outright. Fails with a conflict for one
 /// already removed and for the only person who can sign in. `conn` must be in a write
 /// transaction.
@@ -139,6 +216,10 @@ pub(crate) async fn remove_person(
     ] {
         sqlx::query(sql).bind(person.0).execute(&mut *conn).await?;
     }
+    sqlx::query("DELETE FROM join_links WHERE user_id = ?1 OR created_by = ?1")
+        .bind(person.0)
+        .execute(&mut *conn)
+        .await?;
     let wrote: bool =
         sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM comments WHERE author_id = ?)")
             .bind(person.0)

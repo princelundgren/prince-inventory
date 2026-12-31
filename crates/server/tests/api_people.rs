@@ -1,39 +1,171 @@
-//! Listing people over HTTP.
+//! Adding people over HTTP, and the one-time link they join by.
 
+#[path = "common/codes.rs"]
+mod codes;
 mod common;
 
-use common::{PASSWORD, add_person, serve};
+use codes::{SECRET, app_code, turn_codes_on, wrong_code};
+use common::{PASSWORD, add_person, problem, serve};
 use prince_inventory_server::db;
-use prince_inventory_server::service::remove_person_named;
-use reqwest::{Client, header};
+use prince_inventory_server::service::{Service, remove_person_named, reset_password};
+use reqwest::{Client, Response, header};
 use serde_json::{Value, json};
+use sqlx::SqlitePool;
+use tempfile::TempDir;
 
-#[tokio::test]
-async fn those_not_removed_are_listed_by_name_saying_who_has_joined() {
+/// A server of Ann, with a session.
+struct Household {
+    base: String,
+    service: Service,
+    dir: TempDir,
+    pool: SqlitePool,
+    cookie: String,
+}
+
+async fn household() -> Household {
     let (base, service, dir) = serve().await;
     service.set_first_person("Ann", PASSWORD).await.unwrap();
     let url = format!("sqlite://{}", dir.path().join("inventory.db").display());
     let pool = db::connect_sqlite(&url).await.unwrap();
-    add_person(dir.path(), "Cleo").await;
-    add_person(dir.path(), "Dee").await;
-    remove_person_named(&pool, "Dee").await.unwrap();
-    sqlx::query("INSERT INTO users (name, name_key) VALUES ('Bo', 'bo')")
-        .execute(&pool)
-        .await
-        .unwrap();
     let cookie = format!("pinv_session={}", service.start_session().await.unwrap());
+    Household {
+        base,
+        service,
+        dir,
+        pool,
+        cookie,
+    }
+}
 
-    let request = Client::new().get(format!("{base}/people"));
-    let listed = request.header(header::COOKIE, cookie).send().await.unwrap();
+impl Household {
+    async fn post(&self, path: &str, body: Value) -> Response {
+        let request = Client::new().post(format!("{}/{path}", self.base));
+        let request = request.header(header::COOKIE, &self.cookie);
+        request.json(&body).send().await.unwrap()
+    }
 
-    assert_eq!(listed.status(), 200);
-    let listed: Value = listed.json().await.unwrap();
+    async fn add(&self, name: &str) -> Response {
+        let body = json!({ "name": name, "password": PASSWORD });
+        self.post("people", body).await
+    }
+
+    async fn people(&self) -> Value {
+        let request = Client::new().get(format!("{}/people", self.base));
+        let listed = request.header(header::COOKIE, &self.cookie).send().await;
+        let listed = listed.unwrap();
+        assert_eq!(listed.status(), 200);
+        listed.json().await.unwrap()
+    }
+
+    async fn links(&self) -> i64 {
+        sqlx::query_scalar("SELECT COUNT(*) FROM join_links")
+            .fetch_one(&self.pool)
+            .await
+            .unwrap()
+    }
+}
+
+#[tokio::test]
+async fn an_added_person_is_listed_as_not_joined_and_gets_a_link_for_a_day() {
+    let home = household().await;
+
+    let added = home.add("  Bo ").await;
+
+    assert_eq!(added.status(), 201);
+    assert_eq!(added.headers()[header::LOCATION], "/api/v1/people/2");
+    let link: Value = added.json().await.unwrap();
+    assert_eq!(link["person"], json!({ "id": 2, "name": "Bo" }));
+    assert_eq!(link["token"].as_str().unwrap().len(), 64);
+    let (stored, hours): (String, f64) = sqlx::query_as(
+        "SELECT token_hash, (julianday(expires_at) - julianday('now')) * 24 FROM join_links",
+    )
+    .fetch_one(&home.pool)
+    .await
+    .unwrap();
+    assert_ne!(stored, link["token"].as_str().unwrap());
+    assert!(hours > 23.9 && hours <= 24.0, "{hours}");
     assert_eq!(
-        listed,
+        home.people().await,
         json!([
             { "id": 1, "name": "Ann", "joined": true },
-            { "id": 4, "name": "Bo", "joined": false },
-            { "id": 2, "name": "Cleo", "joined": true },
+            { "id": 2, "name": "Bo", "joined": false },
         ])
     );
+}
+
+#[tokio::test]
+async fn adding_takes_the_password_and_while_codes_are_on_a_code() {
+    let home = household().await;
+    let wrong = json!({ "name": "Bo", "password": "incorrect horse" });
+    problem(home.post("people", wrong).await, 401, "wrong_password").await;
+    turn_codes_on(home.dir.path(), &[]).await;
+    problem(home.add("Bo").await, 401, "code_required").await;
+    let body = |code: String| json!({ "name": "Bo", "password": PASSWORD, "code": code });
+    let refused = home.post("people", body(wrong_code(SECRET))).await;
+    problem(refused, 401, "wrong_code").await;
+    assert_eq!(home.people().await.as_array().unwrap().len(), 1);
+    assert_eq!(home.links().await, 0);
+
+    let added = home.post("people", body(app_code(SECRET, 0))).await;
+
+    assert_eq!(added.status(), 201);
+}
+
+#[tokio::test]
+async fn a_name_is_taken_also_by_a_removed_person() {
+    let home = household().await;
+    add_person(home.dir.path(), "Cleo").await;
+    remove_person_named(&home.pool, "Cleo").await.unwrap();
+
+    for name in ["ann", "CLEO"] {
+        problem(home.add(name).await, 409, "conflict").await;
+    }
+    problem(home.add("  ").await, 422, "validation").await;
+
+    assert_eq!(home.people().await.as_array().unwrap().len(), 1);
+    assert_eq!(home.links().await, 0);
+}
+
+#[tokio::test]
+async fn a_21st_person_who_is_not_removed_is_refused() {
+    let home = household().await;
+    for number in 2..=19 {
+        add_person(home.dir.path(), &format!("Person {number}")).await;
+    }
+    assert_eq!(home.add("Bo").await.status(), 201);
+
+    problem(home.add("Cleo").await, 409, "conflict").await;
+    remove_person_named(&home.pool, "Person 2").await.unwrap();
+
+    assert_eq!(home.add("Cleo").await.status(), 201);
+}
+
+#[tokio::test]
+async fn removing_a_person_ends_their_link_and_those_they_made() {
+    let home = household().await;
+    assert_eq!(home.add("Bo").await.status(), 201);
+    let cleo = add_person(home.dir.path(), "Cleo").await;
+    let token = home.service.start_session_of(cleo).await.unwrap();
+    let request = Client::new().post(format!("{}/people", home.base));
+    let request = request.header(header::COOKIE, format!("pinv_session={token}"));
+    let body = json!({ "name": "Dee", "password": PASSWORD });
+    assert_eq!(request.json(&body).send().await.unwrap().status(), 201);
+
+    remove_person_named(&home.pool, "Cleo").await.unwrap();
+    assert_eq!(home.links().await, 1);
+    remove_person_named(&home.pool, "Bo").await.unwrap();
+
+    assert_eq!(home.links().await, 0);
+}
+
+#[tokio::test]
+async fn a_password_reset_ends_every_link() {
+    let home = household().await;
+    assert_eq!(home.add("Bo").await.status(), 201);
+
+    reset_password(&home.pool, Some("Ann"), PASSWORD)
+        .await
+        .unwrap();
+
+    assert_eq!(home.links().await, 0);
 }

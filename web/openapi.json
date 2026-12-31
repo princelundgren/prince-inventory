@@ -3479,6 +3479,55 @@
             "session": []
           }
         ]
+      },
+      "post": {
+        "summary": "Add a person, who joins by the link in this answer",
+        "operationId": "add_person",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPerson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The person's link",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The path of the person"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinLink"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
       }
     },
     "/api/v1/pictures": {
@@ -4914,6 +4963,28 @@
         },
         "additionalProperties": false
       },
+      "JoinLink": {
+        "type": "object",
+        "description": "The link a person joins by, whose token is in this answer only.",
+        "required": [
+          "person",
+          "token",
+          "expires_at"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "string",
+            "description": "UTC RFC 3339."
+          },
+          "person": {
+            "$ref": "#/components/schemas/Person"
+          },
+          "token": {
+            "type": "string",
+            "description": "Works once, at `<origin>/join#<token>`."
+          }
+        }
+      },
       "Location": {
         "type": "object",
         "description": "A stored location. Timestamps are UTC RFC 3339.",
@@ -5120,6 +5191,29 @@
           "credential": {
             "type": "object",
             "description": "The `toJSON()` of the credential."
+          }
+        },
+        "additionalProperties": false
+      },
+      "NewPerson": {
+        "type": "object",
+        "description": "What adding a person takes: their name, your password again and, while your codes are on, a\ncode from the authenticator app or a recovery code. Read from JSON, an unknown member is\nrefused.",
+        "required": [
+          "name",
+          "password"
+        ],
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
           }
         },
         "additionalProperties": false

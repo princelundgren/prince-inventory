@@ -112,7 +112,8 @@ impl Checked {
     async fn stored(&self) -> Vec<String> {
         sqlx::query_scalar(
             "SELECT 'session ' || token_hash FROM sessions \
-             UNION ALL SELECT 'password ' || password_hash || ' ' || name FROM users \
+             UNION ALL SELECT 'link ' || token_hash FROM join_links \
+             UNION ALL SELECT 'password ' || coalesce(password_hash, '-') || ' ' || name FROM users \
              UNION ALL SELECT 'codes ' || last_step || ' ' || wrong_in_a_row FROM codes \
              UNION ALL SELECT 'recovery ' || code_hash FROM recovery_codes \
              UNION ALL SELECT 'passkey ' || name || ' ' || counter FROM passkeys \
@@ -189,6 +190,12 @@ refused_after_a_reset_or_removal!(no_password_is_changed, |ann| ann.service.chan
     Some(RECOVERY),
     &ann.hash,
     "battery staple horse"
+));
+
+refused_after_a_reset_or_removal!(no_person_is_added, |ann| ann.service.add_person(
+    &ann.session,
+    Some(RECOVERY),
+    "Bo"
 ));
 
 #[tokio::test]

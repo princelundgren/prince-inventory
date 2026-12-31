@@ -161,8 +161,9 @@ pub async fn person_to_reset(
 }
 
 /// Sets the password of the person named `name`, ignoring case, turns their codes off, removes
-/// their passkeys, brings them back if they were removed and ends every session. The name may be
-/// left out while only one person can sign in. With no person yet, makes one named `admin`.
+/// their passkeys, brings them back if they were removed and ends every session and join link.
+/// The name may be left out while only one person can sign in. With no person yet, makes one named
+/// `admin`.
 pub async fn reset_password(
     pool: &SqlitePool,
     name: Option<&str>,
@@ -191,9 +192,9 @@ pub async fn reset_password(
             (FIRST_PERSON, "admin".to_owned())
         }
     };
-    sqlx::query("DELETE FROM sessions")
-        .execute(&mut *tx)
-        .await?;
+    for sql in ["DELETE FROM sessions", "DELETE FROM join_links"] {
+        sqlx::query(sql).execute(&mut *tx).await?;
+    }
     for sql in [
         "DELETE FROM codes WHERE user_id = ?",
         "DELETE FROM recovery_codes WHERE user_id = ?",
