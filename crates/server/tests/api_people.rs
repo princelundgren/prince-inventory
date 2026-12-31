@@ -6,6 +6,7 @@ mod common;
 
 use codes::{SECRET, app_code, turn_codes_on, wrong_code};
 use common::{PASSWORD, add_person, problem, serve};
+use prince_inventory_core::MAX_ARCHIVE_PEOPLE;
 use prince_inventory_server::db;
 use prince_inventory_server::service::{Service, remove_person_named, reset_password};
 use reqwest::{Client, Response, header};
@@ -166,6 +167,26 @@ async fn a_21st_person_who_is_not_removed_is_refused() {
     remove_person_named(&home.pool, "Person 2").await.unwrap();
 
     assert_eq!(home.add("Cleo").await.status(), 201);
+}
+
+#[tokio::test]
+async fn nobody_is_added_past_what_an_export_can_list_removed_people_included() {
+    let home = household().await;
+    // Ann and these make one person less than an export can list.
+    sqlx::query(
+        "WITH RECURSIVE n(i) AS (SELECT 2 UNION ALL SELECT i + 1 FROM n WHERE i < ? - 1) \
+         INSERT INTO users (name, name_key, removed_at) \
+         SELECT 'Gone ' || i, 'gone ' || i, '2030-01-01T00:00:00.000Z' FROM n",
+    )
+    .bind(MAX_ARCHIVE_PEOPLE as i64)
+    .execute(&home.pool)
+    .await
+    .unwrap();
+    assert_eq!(home.add("Bo").await.status(), 201);
+
+    problem(home.add("Cleo").await, 409, "conflict").await;
+
+    assert_eq!(home.links().await, 1);
 }
 
 #[tokio::test]

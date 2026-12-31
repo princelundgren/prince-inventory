@@ -43,7 +43,7 @@ A `users` table replaces `admin`: ID (never reused), name, password hash (none u
 
 - A name follows the rules for item names and is unique ignoring case, removed people included.
 - Each person renames only themselves.
-- At most 20 people who are not removed can be added.
+- At most 20 people who are not removed can be added, and none once there are 10,000, removed ones included, the most an archive can list.
 
 `sessions`, `codes`, `recovery_codes`, `passkeys` and `api_keys` each belong to one person. Codes are turned on, locked and reset per person, and turning them on or removing a passkey ends only that person's sessions. Passkey names are unique per person, and the limit of 20 is per person. API key names stay unique across the server.
 

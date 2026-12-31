@@ -1,7 +1,9 @@
 //! People: listing and adding them, joining by a link, what one changes about themselves, finding
 //! one by name and removing one.
 
-use prince_inventory_core::{JoinLink, Person, PersonId, PersonSummary, validate_name};
+use prince_inventory_core::{
+    JoinLink, MAX_ARCHIVE_PEOPLE, Person, PersonId, PersonSummary, validate_name,
+};
 use sqlx::SqlitePool;
 use sqlx::sqlite::SqliteConnection;
 
@@ -93,8 +95,8 @@ impl Service {
 
     /// Adds a person named `name`, who cannot sign in until they use the link this returns.
     /// `code`, while the codes of the session's person are on, is used up. Fails with a conflict
-    /// if anyone has the name, ignoring case, removed people included, or if 20 people are not
-    /// removed.
+    /// if anyone has the name, ignoring case, removed people included, if 20 people are not
+    /// removed, or if there are as many people, removed ones included, as an export can list.
     pub(crate) async fn add_person(
         &self,
         session_token: &str,
@@ -106,11 +108,20 @@ impl Service {
             Ok(change) => change,
             Err(refusal) => return Ok(Err(refusal)),
         };
-        let people: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE removed_at IS NULL")
-            .fetch_one(&mut *change.tx)
-            .await?;
-        if people >= MAX_PEOPLE {
+        let (all, present): (i64, i64) = sqlx::query_as(
+            "SELECT COUNT(*), COUNT(*) FILTER (WHERE removed_at IS NULL) FROM users",
+        )
+        .fetch_one(&mut *change.tx)
+        .await?;
+        if present >= MAX_PEOPLE {
             let detail = format!("at most {MAX_PEOPLE} people can be added");
+            return Err(ServiceError::Conflict(detail));
+        }
+        if all >= MAX_ARCHIVE_PEOPLE as i64 {
+            let detail = format!(
+                "nobody is added once there are {MAX_ARCHIVE_PEOPLE} people, removed ones \
+                 included, since an export could not list more"
+            );
             return Err(ServiceError::Conflict(detail));
         }
         let id =
