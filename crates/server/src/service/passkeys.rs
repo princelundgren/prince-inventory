@@ -1,11 +1,11 @@
 //! The stored passkeys. Adding one is checked and written in one transaction.
 
-use prince_inventory_core::{Passkey, PasskeyId, validate_name};
+use prince_inventory_core::{Passkey, PasskeyId, PersonId, validate_name};
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
 use webauthn_rs::prelude::{AuthenticationResult, Passkey as Credential, Uuid};
 
-use super::sessions::{insert_session, insert_session_until, session_expires_at};
+use super::sessions::{insert_session, insert_session_until, live_session};
 use super::{Credential as Caller, Entity, Outcome, Refusal, Service, ServiceError, ServiceResult};
 
 const MAX_PASSKEYS: i64 = 20;
@@ -59,18 +59,22 @@ impl Service {
     }
 
     /// Starts the session of a sign-in with a passkey, in one transaction: the passkey is still
-    /// stored and its counter has not been passed. Unlocks codes. `None` if refused.
+    /// stored, its person can sign in and its counter has not been passed. Unlocks codes.
+    /// `None` if refused.
     pub(crate) async fn start_session_with_passkey(
         &self,
         result: &AuthenticationResult,
     ) -> ServiceResult<Option<String>> {
         let mut tx = self.begin_write().await?;
-        let stored = sqlx::query(
-            "SELECT id, name, credential, counter FROM passkeys WHERE credential_id = ?",
-        )
-        .bind(result.cred_id().as_slice())
-        .fetch_optional(&mut *tx)
-        .await?;
+        let sql = concat!(
+            "SELECT passkeys.id, passkeys.name, credential, counter, user_id FROM passkeys \
+             JOIN users ON users.id = passkeys.user_id WHERE credential_id = ? AND ",
+            can_sign_in!()
+        );
+        let stored = sqlx::query(sql)
+            .bind(result.cred_id().as_slice())
+            .fetch_optional(&mut *tx)
+            .await?;
         let Some(stored) = stored else {
             return Ok(None);
         };
@@ -100,7 +104,8 @@ impl Service {
         sqlx::query("UPDATE codes SET wrong_in_a_row = 0")
             .execute(&mut *tx)
             .await?;
-        let token = insert_session(&mut tx).await?;
+        let person = PersonId(stored.try_get("user_id")?);
+        let token = insert_session(&mut tx, person).await?;
         tx.commit().await?;
         tracing::info!(id, ?name, "signed in with a passkey");
         Ok(Some(token))
@@ -180,7 +185,7 @@ impl Service {
         id: PasskeyId,
     ) -> Outcome<String> {
         let mut tx = self.begin_write().await?;
-        let Some(expires_at) = session_expires_at(&mut tx, session_token).await? else {
+        let Some(session) = live_session(&mut *tx, session_token).await? else {
             return Ok(Err(Refusal::Stale));
         };
         let removed = sqlx::query("DELETE FROM passkeys WHERE id = ? RETURNING name")
@@ -194,7 +199,8 @@ impl Service {
         sqlx::query("DELETE FROM sessions")
             .execute(&mut *tx)
             .await?;
-        let token = insert_session_until(&mut tx, &expires_at).await?;
+        let person = session.person.id;
+        let token = insert_session_until(&mut tx, person, &session.expires_at).await?;
         tx.commit().await?;
         tracing::info!(id = id.0, ?name, "passkey removed");
         Ok(Ok(token))

@@ -1,5 +1,12 @@
 //! The operations on the inventory, shared by every front end.
 
+/// The SQL condition on `users` for a person who can sign in: has a password and is not removed.
+macro_rules! can_sign_in {
+    () => {
+        "users.password_hash IS NOT NULL AND users.removed_at IS NULL"
+    };
+}
+
 mod admin;
 mod api_keys;
 mod attachments;
@@ -15,6 +22,8 @@ mod items;
 mod locations;
 mod passkeys;
 mod restore;
+#[cfg(test)]
+mod revocation_tests;
 mod search;
 mod sessions;
 mod tags;
@@ -32,6 +41,7 @@ use crate::blob::BlobStore;
 use crate::thumbnails::ThumbnailCache;
 
 pub use crate::thumbnails::Thumbnail;
+pub(crate) use admin::FIRST_PERSON;
 pub use admin::reset_password;
 pub(crate) use codes::{Outcome, Refusal, code_secret, new_secret, step_of};
 pub(crate) use details::{ItemDetails, LocationDetails};

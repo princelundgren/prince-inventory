@@ -1,4 +1,4 @@
-//! Changes to how to sign in, which take the admin password again, and a code while codes are on,
+//! Changes to how to sign in, which take the password of the session's person again, and a code while codes are on,
 //! so that a browser left open, or a stolen session, cannot add a way in.
 
 use std::time::{Duration, Instant};
@@ -132,17 +132,16 @@ pub(super) fn changed(refusal: Refusal) -> SignInError {
     SignInError::refused(refusal, SignInError::SessionEnded)
 }
 
-/// Fails unless the session is still valid and `password` is the admin's. To be run in a turn:
+/// Fails unless the session is still valid and `password` is its person's. To be run in a turn:
 /// the session is asked for first, so that an ended one learns nothing about the password.
 pub(super) async fn verify(
     service: &Service,
     session: &str,
     password: &str,
 ) -> Result<(), SignInError> {
-    if !service.session_is_valid(session).await? {
-        return Err(SignInError::SessionEnded);
-    }
-    let hash = service.verified_password_hash(password).await?;
+    let person = service.session_person(session).await?;
+    let person = person.ok_or(SignInError::SessionEnded)?.id;
+    let hash = service.verified_password_hash(person, password).await?;
     hash.map(drop).ok_or(SignInError::WrongPassword)
 }
 

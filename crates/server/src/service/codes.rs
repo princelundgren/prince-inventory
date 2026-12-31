@@ -6,7 +6,7 @@ use sqlx::sqlite::SqliteConnection;
 use sqlx::{Row, Sqlite, Transaction};
 use totp_rs::{Builder, Secret, Totp};
 
-use super::sessions::{insert_session_until, session_expires_at};
+use super::sessions::{insert_session_until, live_session};
 use super::{Credential, Service, ServiceError, ServiceResult};
 use crate::token::digest;
 
@@ -61,8 +61,8 @@ pub(super) enum Purpose {
 }
 
 impl Service {
-    /// The write transaction of a change to how to sign in: the session is still valid, and the
-    /// code, while codes are on, is used up.
+    /// The write transaction of a change to how to sign in: the session is still valid and its
+    /// person can sign in, and the code, while codes are on, is used up.
     pub(super) async fn begin_change(
         &self,
         session_token: &str,
@@ -109,7 +109,7 @@ impl Service {
         step: i64,
     ) -> Outcome<(CodesTurnedOn, String)> {
         let mut tx = self.begin_write().await?;
-        let Some(expires_at) = session_expires_at(&mut tx, session_token).await? else {
+        let Some(session) = live_session(&mut *tx, session_token).await? else {
             return Ok(Err(Refusal::Stale));
         };
         sqlx::query("DELETE FROM codes").execute(&mut *tx).await?;
@@ -125,7 +125,7 @@ impl Service {
         sqlx::query("DELETE FROM sessions")
             .execute(&mut *tx)
             .await?;
-        let token = insert_session_until(&mut tx, &expires_at).await?;
+        let token = insert_session_until(&mut tx, session.person.id, &session.expires_at).await?;
         let passkeys = sqlx::query_scalar("SELECT name FROM passkeys ORDER BY name")
             .fetch_all(&mut *tx)
             .await?;
@@ -359,6 +359,8 @@ mod tests {
     use sqlx::SqlitePool;
     use tempfile::TempDir;
 
+    use prince_inventory_core::PersonId;
+
     use super::*;
     use crate::db;
     use crate::service::reset_password;
@@ -524,10 +526,13 @@ mod tests {
         // The count is stored, so a restart does not clear it.
         drop(service);
         let service = Service::open(pool.clone(), dir.path()).unwrap();
-        let hash = service.verified_password_hash(PASSWORD).await.unwrap();
+        let hash = service
+            .verified_password_hash(PersonId(1), PASSWORD)
+            .await
+            .unwrap();
         let right = at(now().unwrap());
         let outcome = service
-            .start_session_for(&hash.unwrap(), Some(&right))
+            .start_session_for(PersonId(1), &hash.unwrap(), Some(&right))
             .await
             .unwrap();
 
@@ -605,10 +610,15 @@ mod tests {
             pool,
             dir: _dir,
         } = fixture().await;
-        let hash = service.verified_password_hash(PASSWORD).await.unwrap();
+        let hash = service
+            .verified_password_hash(PersonId(1), PASSWORD)
+            .await
+            .unwrap();
         turn_on(&pool).await;
 
-        let outcome = service.start_session_for(&hash.unwrap(), None).await;
+        let outcome = service
+            .start_session_for(PersonId(1), &hash.unwrap(), None)
+            .await;
 
         assert_eq!(outcome.unwrap(), Err(Refusal::CodeRequired));
         assert_eq!(sessions(&pool).await, 0);
@@ -621,12 +631,15 @@ mod tests {
             pool,
             dir: _dir,
         } = codes_on().await;
-        let hash = service.verified_password_hash(PASSWORD).await.unwrap();
+        let hash = service
+            .verified_password_hash(PersonId(1), PASSWORD)
+            .await
+            .unwrap();
         reset_password(&pool, "the new password").await.unwrap();
         turn_on(&pool).await;
 
         let outcome = service
-            .start_session_for(&hash.unwrap(), Some(RECOVERY))
+            .start_session_for(PersonId(1), &hash.unwrap(), Some(RECOVERY))
             .await;
 
         assert_eq!(outcome.unwrap(), Err(Refusal::Stale));
@@ -643,12 +656,15 @@ mod tests {
                 pool,
                 dir: _dir,
             } = codes_on().await;
-            let hash = service.verified_password_hash(PASSWORD).await.unwrap();
+            let hash = service
+                .verified_password_hash(PersonId(1), PASSWORD)
+                .await
+                .unwrap();
             let hash = hash.unwrap();
 
             let (one, other) = tokio::join!(
-                service.start_session_for(&hash, Some(code)),
-                service.start_session_for(&hash, Some(code)),
+                service.start_session_for(PersonId(1), &hash, Some(code)),
+                service.start_session_for(PersonId(1), &hash, Some(code)),
             );
 
             let outcomes = [one.unwrap(), other.unwrap()];

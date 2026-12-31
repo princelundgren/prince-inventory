@@ -1,12 +1,21 @@
 use password_auth::VerifyError;
-use prince_inventory_core::validate_password;
+use prince_inventory_core::{PersonId, validate_password};
 use sqlx::SqlitePool;
+use sqlx::sqlite::SqliteExecutor;
 
 use super::{Service, ServiceResult};
 
+/// The person that first-run setup makes, and the one [`reset_password`] is for.
+pub(crate) const FIRST_PERSON: PersonId = PersonId(1);
+
 impl Service {
     pub async fn has_password(&self) -> ServiceResult<bool> {
-        Ok(stored_hash(&self.pool).await?.is_some())
+        let has = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM users WHERE password_hash IS NOT NULL)",
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(has)
     }
 
     /// Sets the password unless one is set already, and says whether it did.
@@ -22,8 +31,9 @@ impl Service {
         let hash = hash(password).await?;
         let inserted = sqlx::query(
             "INSERT INTO users (id, name, name_key, password_hash) \
-             VALUES (1, 'admin', 'admin', ?) ON CONFLICT DO NOTHING",
+             VALUES (?, 'admin', 'admin', ?) ON CONFLICT DO NOTHING",
         )
+        .bind(FIRST_PERSON.0)
         .bind(&hash)
         .execute(&self.pool)
         .await?;
@@ -34,17 +44,37 @@ impl Service {
         Ok(stored.then_some(hash))
     }
 
-    /// Whether `password` is the admin password; `false` while none is set.
+    /// Whether `password` is that of the person with the lowest ID who can sign in; `false` while
+    /// nobody can.
     pub async fn check_password(&self, password: &str) -> ServiceResult<bool> {
-        Ok(self.verified_password_hash(password).await?.is_some())
+        let Some(person) = first_person(&self.pool).await? else {
+            return Ok(false);
+        };
+        let hash = self.verified_password_hash(person, password).await?;
+        Ok(hash.is_some())
     }
 
-    /// The stored hash, if `password` is the one it was made from.
+    /// The person with the lowest ID who can sign in.
+    pub(crate) async fn first_person(&self) -> ServiceResult<Option<PersonId>> {
+        first_person(&self.pool).await
+    }
+
+    /// The stored hash of `person`, if `password` is the one it was made from and they can sign
+    /// in.
     pub(crate) async fn verified_password_hash(
         &self,
+        person: PersonId,
         password: &str,
     ) -> ServiceResult<Option<String>> {
-        let Some(hash) = stored_hash(&self.pool).await? else {
+        let sql = concat!(
+            "SELECT password_hash FROM users WHERE id = ? AND ",
+            can_sign_in!()
+        );
+        let hash: Option<String> = sqlx::query_scalar(sql)
+            .bind(person.0)
+            .fetch_optional(&self.pool)
+            .await?;
+        let Some(hash) = hash else {
             return Ok(None);
         };
         let password = password.to_owned();
@@ -61,15 +91,16 @@ impl Service {
     }
 }
 
-/// Replaces the admin password, turns codes off, removes every passkey and ends every session.
-/// Returns the names of the API keys, which stay valid.
+/// Replaces the first person's password, turns codes off, removes every passkey and ends every
+/// session. Returns the names of the API keys, which stay valid.
 pub async fn reset_password(pool: &SqlitePool, password: &str) -> ServiceResult<Vec<String>> {
     let hash = hash(password).await?;
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     sqlx::query(
-        "INSERT INTO users (id, name, name_key, password_hash) VALUES (1, 'admin', 'admin', ?) \
+        "INSERT INTO users (id, name, name_key, password_hash) VALUES (?, 'admin', 'admin', ?) \
          ON CONFLICT (id) DO UPDATE SET password_hash = excluded.password_hash",
     )
+    .bind(FIRST_PERSON.0)
     .bind(hash)
     .execute(&mut *tx)
     .await?;
@@ -88,12 +119,17 @@ pub async fn reset_password(pool: &SqlitePool, password: &str) -> ServiceResult<
     Ok(keys)
 }
 
-async fn stored_hash(pool: &SqlitePool) -> ServiceResult<Option<String>> {
-    Ok(
-        sqlx::query_scalar("SELECT password_hash FROM users WHERE password_hash IS NOT NULL")
-            .fetch_optional(pool)
-            .await?,
-    )
+/// The person with the lowest ID who can sign in.
+pub(super) async fn first_person(
+    executor: impl SqliteExecutor<'_>,
+) -> ServiceResult<Option<PersonId>> {
+    let sql = concat!(
+        "SELECT id FROM users WHERE ",
+        can_sign_in!(),
+        " ORDER BY id LIMIT 1"
+    );
+    let id: Option<i64> = sqlx::query_scalar(sql).fetch_optional(executor).await?;
+    Ok(id.map(PersonId))
 }
 
 /// The Argon2id hash of a password of an accepted length, worked out off the async threads.
