@@ -57,6 +57,26 @@ impl Household {
         listed.json().await.unwrap()
     }
 
+    /// The token of a new person's link.
+    async fn link_of(&self, name: &str) -> String {
+        let link: Value = self.add(name).await.json().await.unwrap();
+        link["token"].as_str().unwrap().to_owned()
+    }
+
+    async fn expire_links(&self) {
+        sqlx::query("UPDATE join_links SET expires_at = '2000-01-01T00:00:00.000Z'")
+            .execute(&self.pool)
+            .await
+            .unwrap();
+    }
+
+    /// As the join page asks, with no session.
+    async fn join_name(&self, token: &str) -> Response {
+        let request = Client::new().post(format!("{}/auth/join/name", self.base));
+        let body = json!({ "token": token });
+        request.json(&body).send().await.unwrap()
+    }
+
     async fn links(&self) -> i64 {
         sqlx::query_scalar("SELECT COUNT(*) FROM join_links")
             .fetch_one(&self.pool)
@@ -205,4 +225,38 @@ async fn nobody_who_has_joined_or_been_removed_gets_a_link() {
     problem(unknown, 404, "not_found").await;
 
     assert_eq!(home.links().await, 0);
+}
+
+#[tokio::test]
+async fn a_working_link_names_its_person_and_stays_usable() {
+    let home = household().await;
+    let token = home.link_of("Bo").await;
+
+    for _ in 0..2 {
+        let answer = home.join_name(&token).await;
+        assert_eq!(answer.status(), 200);
+        assert_eq!(
+            answer.json::<Value>().await.unwrap(),
+            json!({ "name": "Bo" })
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_unknown_expired_or_replaced_link_names_nobody() {
+    let home = household().await;
+    let replaced = home.link_of("Bo").await;
+    let again = json!({ "password": PASSWORD });
+    let again = home.post("people/2/join-link", again).await;
+    let current = again.json::<Value>().await.unwrap()["token"].clone();
+    let current = current.as_str().unwrap();
+    let refused = async |token: &str| {
+        let answer = home.join_name(token).await;
+        problem(answer, 401, "join_link_invalid").await.detail
+    };
+
+    let unknown = refused("not a token").await;
+    assert_eq!(refused(&replaced).await, unknown);
+    home.expire_links().await;
+    assert_eq!(refused(current).await, unknown);
 }

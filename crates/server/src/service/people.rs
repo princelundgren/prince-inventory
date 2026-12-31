@@ -131,6 +131,21 @@ impl Service {
         Ok(Ok(link))
     }
 
+    /// Whose link `token` is, if it still works: not used, expired or replaced, and its person has
+    /// not joined and is not removed.
+    pub(crate) async fn joining_name(&self, token: &str) -> ServiceResult<Option<String>> {
+        let name = sqlx::query_scalar(
+            "SELECT users.name FROM join_links JOIN users ON users.id = join_links.user_id \
+             WHERE join_links.token_hash = ? \
+             AND join_links.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now') \
+             AND users.password_hash IS NULL AND users.removed_at IS NULL",
+        )
+        .bind(digest(token))
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(name)
+    }
+
     /// A new link for `person`, which ends the one they had. `code`, while the codes of the
     /// session's person are on, is used up. Fails with a conflict once `person` has joined or
     /// been removed.

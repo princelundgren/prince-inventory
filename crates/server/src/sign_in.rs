@@ -31,6 +31,8 @@ pub enum SignInError {
     WrongPassword,
     #[error("the setup token is wrong")]
     WrongSetupToken,
+    #[error("this join link is wrong, used or expired; ask for a new one")]
+    JoinLinkInvalid,
     #[error("no password is set yet; finish the first-run setup")]
     SetupRequired,
     #[error("a password is set already")]
@@ -176,6 +178,12 @@ impl SignIn {
             Ok(session)
         })
         .await
+    }
+
+    /// Whose join link `token` is. Takes no turn: a token is too long to be guessed.
+    pub(crate) async fn join_name(&self, token: &str) -> Result<String, SignInError> {
+        let name = self.service.joining_name(token).await?;
+        name.ok_or(SignInError::JoinLinkInvalid)
     }
 
     async fn in_turn<T: Send + 'static>(

@@ -1,4 +1,4 @@
-//! First-run setup, signing in and out, and changing your password and name.
+//! First-run setup, joining, signing in and out, and changing your password and name.
 
 use axum::Extension;
 use axum::extract::State;
@@ -6,7 +6,8 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
 use cookie::time::Duration;
 use prince_inventory_core::{
-    LoginRequest, PasswordChange, Person, PersonName, SessionState, SetupRequest, SignInState,
+    JoinName, JoinToken, LoginRequest, PasswordChange, Person, PersonName, SessionState,
+    SetupRequest, SignInState,
 };
 
 use super::extract::{JsonBody, SecretBody};
@@ -73,6 +74,22 @@ pub(super) async fn set_up(
         StatusCode::NO_CONTENT,
         jar.add(session_cookie(token, &headers)),
     ))
+}
+
+/// Whose join link this is
+#[utoipa::path(
+    post,
+    path = "/auth/join/name",
+    request_body = JoinToken,
+    responses((status = 200, description = "The name of the person the link is for", body = JoinName),
+        Problems)
+)]
+pub(super) async fn join_name(
+    Extension(sign_in): Extension<SignIn>,
+    SecretBody(request): SecretBody<JoinToken>,
+) -> Result<axum::Json<JoinName>, ApiError> {
+    let name = sign_in.join_name(&request.token).await?;
+    Ok(axum::Json(JoinName { name }))
 }
 
 /// Sign in with the password, the name where one is needed and, while codes are on, a code

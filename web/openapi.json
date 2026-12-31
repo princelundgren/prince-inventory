@@ -573,6 +573,44 @@
         ]
       }
     },
+    "/api/v1/auth/join/name": {
+      "post": {
+        "summary": "Whose join link this is",
+        "operationId": "join_name",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinToken"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The name of the person the link is for",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinName"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/login": {
       "post": {
         "summary": "Sign in with the password, the name where one is needed and, while codes are on, a code",
@@ -5039,6 +5077,31 @@
             "description": "Works once, at `<origin>/join#<token>`."
           }
         }
+      },
+      "JoinName": {
+        "type": "object",
+        "description": "Whose join link it is.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "JoinToken": {
+        "type": "object",
+        "description": "The token of a join link, to ask whose it is. Read from JSON, an unknown member is refused.",
+        "required": [
+          "token"
+        ],
+        "properties": {
+          "token": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "Location": {
         "type": "object",

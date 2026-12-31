@@ -75,6 +75,7 @@ fn documented_routes() -> OpenApiRouter<Service> {
     let sign_in = OpenApiRouter::new()
         .routes(routes!(auth::set_up))
         .routes(routes!(auth::log_in))
+        .routes(routes!(auth::join_name))
         .routes(routes!(passkeys::start_sign_in))
         .routes(routes!(passkeys::finish_sign_in))
         .route_layer(DefaultBodyLimit::max(MAX_SIGN_IN_BODY_BYTES));

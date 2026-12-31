@@ -186,6 +186,7 @@ impl From<SignInError> for ApiError {
             E::Busy => (StatusCode::SERVICE_UNAVAILABLE, "busy"),
             E::WrongPassword => (StatusCode::UNAUTHORIZED, "wrong_password"),
             E::WrongSetupToken => (StatusCode::UNAUTHORIZED, "wrong_setup_token"),
+            E::JoinLinkInvalid => (StatusCode::UNAUTHORIZED, "join_link_invalid"),
             E::SetupRequired => (StatusCode::CONFLICT, "setup_required"),
             E::AlreadySetUp => (StatusCode::CONFLICT, "already_set_up"),
             E::SessionEnded => return Self::unauthenticated(),
