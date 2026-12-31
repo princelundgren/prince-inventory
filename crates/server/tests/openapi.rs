@@ -56,6 +56,7 @@ fn openapi_prints_every_route_and_creates_no_files() {
         "get /api/v1/people",
         "post /api/v1/people",
         "post /api/v1/people/{id}/join-link",
+        "post /api/v1/people/{id}/remove",
         "get /api/v1/api-keys",
         "post /api/v1/api-keys",
         "delete /api/v1/api-keys/{id}",

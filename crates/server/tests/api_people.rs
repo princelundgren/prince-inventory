@@ -6,7 +6,7 @@ mod common;
 
 use codes::{SECRET, app_code, turn_codes_on, wrong_code};
 use common::{PASSWORD, add_person, problem, serve};
-use prince_inventory_core::MAX_ARCHIVE_PEOPLE;
+use prince_inventory_core::{ItemDraft, MAX_ARCHIVE_PEOPLE};
 use prince_inventory_server::db;
 use prince_inventory_server::service::{Service, remove_person_named, reset_password};
 use reqwest::{Client, Response, header};
@@ -189,22 +189,151 @@ async fn nobody_is_added_past_what_an_export_can_list_removed_people_included() 
     assert_eq!(home.links().await, 1);
 }
 
+/// Asks `home` to remove the person `id`, as the session of `cookie`.
+async fn remove(home: &Household, cookie: &str, id: i64) -> Response {
+    let request = Client::new().post(format!("{}/people/{id}/remove", home.base));
+    let request = request.header(header::COOKIE, cookie);
+    let body = json!({ "password": PASSWORD });
+    request.json(&body).send().await.unwrap()
+}
+
+/// Bo, who signs in with Ann's password, and the cookie of a session of theirs.
+async fn joined_bo(home: &Household) -> String {
+    let bo = add_person(home.dir.path(), "Bo").await;
+    let token = home.service.start_session_of(bo).await.unwrap();
+    format!("pinv_session={token}")
+}
+
+#[tokio::test]
+async fn removing_takes_the_password_again_and_while_codes_are_on_a_code() {
+    let home = household().await;
+    joined_bo(&home).await;
+    let wrong = json!({ "password": "incorrect horse" });
+    let refused = home.post("people/2/remove", wrong).await;
+    problem(refused, 401, "wrong_password").await;
+    turn_codes_on(home.dir.path(), &[]).await;
+    let refused = remove(&home, &home.cookie, 2).await;
+    problem(refused, 401, "code_required").await;
+    assert_eq!(home.people().await.as_array().unwrap().len(), 2);
+
+    let body = json!({ "password": PASSWORD, "code": app_code(SECRET, 0) });
+    let removed = home.post("people/2/remove", body).await;
+
+    assert_eq!(removed.status(), 204);
+    assert_eq!(home.people().await.as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn nobody_removes_themselves_and_only_a_person_there_is_removed() {
+    let home = household().await;
+    joined_bo(&home).await;
+
+    problem(remove(&home, &home.cookie, 1).await, 409, "conflict").await;
+    problem(remove(&home, &home.cookie, 3).await, 404, "not_found").await;
+    assert_eq!(remove(&home, &home.cookie, 2).await.status(), 204);
+    problem(remove(&home, &home.cookie, 2).await, 409, "conflict").await;
+
+    assert_eq!(home.people().await.as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn two_who_remove_each_other_at_the_same_moment_leave_one() {
+    let home = household().await;
+    let bo = joined_bo(&home).await;
+
+    let (by_ann, by_bo) = tokio::join!(remove(&home, &home.cookie, 2), remove(&home, &bo, 1));
+
+    let mut statuses = [by_ann.status().as_u16(), by_bo.status().as_u16()];
+    statuses.sort_unstable();
+    assert_eq!(statuses, [204, 401]);
+    let left = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM users WHERE removed_at IS NULL")
+        .fetch_one(&home.pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 1);
+}
+
+#[tokio::test]
+async fn a_removed_persons_session_and_api_key_stop_at_once() {
+    let home = household().await;
+    let bo = joined_bo(&home).await;
+    let request = Client::new().post(format!("{}/api-keys", home.base));
+    let body = json!({ "name": "script", "scope": "read", "password": PASSWORD });
+    let request = request.header(header::COOKIE, &bo).json(&body);
+    let key: Value = request.send().await.unwrap().json().await.unwrap();
+    let items = || Client::new().get(format!("{}/items", home.base));
+    let by_session = || items().header(header::COOKIE, &bo);
+    let by_key = || items().bearer_auth(key["token"].as_str().unwrap());
+    assert_eq!(by_session().send().await.unwrap().status(), 200);
+    assert_eq!(by_key().send().await.unwrap().status(), 200);
+
+    assert_eq!(remove(&home, &home.cookie, 2).await.status(), 204);
+
+    assert_eq!(by_session().send().await.unwrap().status(), 401);
+    assert_eq!(by_key().send().await.unwrap().status(), 401);
+}
+
+#[tokio::test]
+async fn the_comments_of_a_removed_person_say_they_are_removed() {
+    let home = household().await;
+    let bo = joined_bo(&home).await;
+    let item = home.service.create_item(&ItemDraft::new("Drill")).await;
+    let path = format!("items/{}/comments", item.unwrap().id.0);
+    let request = Client::new().post(format!("{}/{path}", home.base));
+    let request = request.header(header::COOKIE, &bo);
+    let added = request.json(&json!({ "body": "New chuck" })).send().await;
+    assert_eq!(added.unwrap().status(), 201);
+
+    assert_eq!(remove(&home, &home.cookie, 2).await.status(), 204);
+
+    let request = Client::new().get(format!("{}/{path}", home.base));
+    let listed = request.header(header::COOKIE, &home.cookie).send().await;
+    let listed: Value = listed.unwrap().json().await.unwrap();
+    assert_eq!(
+        listed["items"][0]["author"],
+        json!({ "id": 2, "name": "Bo", "removed": true })
+    );
+}
+
+#[tokio::test]
+async fn a_removed_person_who_never_joined_or_wrote_is_gone() {
+    let home = household().await;
+    assert_eq!(home.add("Bo").await.status(), 201);
+
+    assert_eq!(remove(&home, &home.cookie, 2).await.status(), 204);
+
+    let stored = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM users")
+        .fetch_one(&home.pool)
+        .await
+        .unwrap();
+    assert_eq!(stored, 1);
+    assert_eq!(home.add("Bo").await.status(), 201);
+}
+
 #[tokio::test]
 async fn removing_a_person_ends_their_link_and_those_they_made() {
     let home = household().await;
-    assert_eq!(home.add("Bo").await.status(), 201);
+    let bos = home.link_of("Bo").await;
     let cleo = add_person(home.dir.path(), "Cleo").await;
     let token = home.service.start_session_of(cleo).await.unwrap();
     let request = Client::new().post(format!("{}/people", home.base));
     let request = request.header(header::COOKIE, format!("pinv_session={token}"));
     let body = json!({ "name": "Dee", "password": PASSWORD });
-    assert_eq!(request.json(&body).send().await.unwrap().status(), 201);
+    let dees: Value = request
+        .json(&body)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
 
-    remove_person_named(&home.pool, "Cleo").await.unwrap();
-    assert_eq!(home.links().await, 1);
-    remove_person_named(&home.pool, "Bo").await.unwrap();
+    assert_eq!(remove(&home, &home.cookie, cleo.0).await.status(), 204);
+    let dees = home.join(dees["token"].as_str().unwrap(), BOS_PASSWORD, "");
+    problem(dees.await, 401, "join_link_invalid").await;
+    assert_eq!(remove(&home, &home.cookie, 2).await.status(), 204);
 
-    assert_eq!(home.links().await, 0);
+    problem(home.join_name(&bos).await, 401, "join_link_invalid").await;
 }
 
 #[tokio::test]

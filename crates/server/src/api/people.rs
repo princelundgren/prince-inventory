@@ -1,6 +1,7 @@
-//! The people of the household, adding one and making them a new join link.
+//! The people of the household: listing, adding and removing them, and new join links.
 
 use axum::extract::State;
+use axum::http::StatusCode;
 use axum::{Extension, Json};
 use axum_extra::extract::cookie::CookieJar;
 use prince_inventory_core::{Confirmation, JoinLink, NewPerson, PersonId, PersonSummary};
@@ -63,4 +64,23 @@ pub(super) async fn new_join_link(
 ) -> Result<Json<JoinLink>, ApiError> {
     let link = sign_in.new_join_link(session_of(&jar)?, PersonId(id), request);
     Ok(Json(link.await?))
+}
+
+/// Remove another person, whose sessions, API keys and join links stop working
+#[utoipa::path(
+    post,
+    path = "/people/{id}/remove",
+    params(("id" = i64, Path, description = "The person")),
+    request_body = Confirmation,
+    responses((status = 204, description = "The person is removed"), Problems)
+)]
+pub(super) async fn remove_person(
+    Extension(sign_in): Extension<SignIn>,
+    jar: CookieJar,
+    PathParam(id): PathParam<i64>,
+    SecretBody(request): SecretBody<Confirmation>,
+) -> Result<StatusCode, ApiError> {
+    let removed = sign_in.remove_person(session_of(&jar)?, PersonId(id), request);
+    removed.await?;
+    Ok(StatusCode::NO_CONTENT)
 }

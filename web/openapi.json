@@ -3654,6 +3654,54 @@
         ]
       }
     },
+    "/api/v1/people/{id}/remove": {
+      "post": {
+        "summary": "Remove another person, whose sessions, API keys and join links stop working",
+        "operationId": "remove_person",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The person",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Confirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The person is removed"
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/pictures": {
       "get": {
         "summary": "List the names of the picture library, in the order of their ids",

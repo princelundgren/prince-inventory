@@ -170,7 +170,7 @@ async fn setup_and_sign_ins_are_logged_without_their_secrets() {
 }
 
 #[tokio::test]
-async fn a_join_is_logged_without_the_links_token() {
+async fn a_join_and_a_removal_are_logged_without_the_links_token() {
     let (service, dir) = service().await;
     service.set_first_password(PASSWORD).await.unwrap();
     let session = service.start_session().await.unwrap();
@@ -190,10 +190,16 @@ async fn a_join_is_logged_without_the_links_token() {
     assert_eq!(joined.status(), StatusCode::NO_CONTENT);
     let again = post("auth/join", join).await;
     assert_eq!(again.status(), StatusCode::UNAUTHORIZED);
+    // Joining ended the session the request came with.
+    let session = service.start_session().await.unwrap();
+    let request = Client::new().post(format!("{}/people/2/remove", server.base));
+    let request = request.header(header::COOKIE, format!("pinv_session={session}"));
+    let removed = request.json(&json!({ "password": PASSWORD })).send().await;
+    assert_eq!(removed.unwrap().status(), StatusCode::NO_CONTENT);
 
     let log = server.stop().join("\n");
 
-    for event in ["person added", "joined by a link"] {
+    for event in ["person added", "joined by a link", "person removed"] {
         assert!(log.contains(event), "{event}: {log}");
     }
     assert!(!log.contains(token), "{log}");

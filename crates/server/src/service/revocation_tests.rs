@@ -199,6 +199,10 @@ refused_after_a_reset_or_removal!(no_person_is_added, |ann| ann.service.add_pers
     "Bo"
 ));
 
+refused_after_a_reset_or_removal!(nobody_is_removed, |ann| ann
+    .service
+    .remove_person_for_session(&ann.session, Some(RECOVERY), PersonId(2)));
+
 refused_after_a_reset_or_removal!(no_join_link_is_made, |ann| ann.service.new_join_link(
     &ann.session,
     Some(RECOVERY),

@@ -233,6 +233,29 @@ impl Service {
         tracing::info!(id = link.person.id.0, name = ?link.person.name, "join link made");
         Ok(Ok(link))
     }
+
+    /// Removes `person`, as [`remove_person`] does. `code`, while the codes of the session's
+    /// person are on, is used up. Fails with a conflict for the session's own person.
+    pub(crate) async fn remove_person_for_session(
+        &self,
+        session_token: &str,
+        code: Option<&str>,
+        person: PersonId,
+    ) -> Outcome<()> {
+        let mut change = match self.begin_change(session_token, code).await? {
+            Ok(change) => change,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        // So that whoever removes stays, and someone can still sign in.
+        if person == change.person {
+            let detail = "you cannot remove yourself".to_owned();
+            return Err(ServiceError::Conflict(detail));
+        }
+        let name = remove_person(&mut change.tx, person).await?;
+        change.commit().await?;
+        tracing::info!(id = person.0, name = ?name, "person removed");
+        Ok(Ok(()))
+    }
 }
 
 /// The error of writing `name`, which is unique among all people.
@@ -283,24 +306,25 @@ pub async fn remove_person_named(pool: &SqlitePool, name: &str) -> ServiceResult
 
 /// Deletes the person's password, codes, passkeys, sessions, API keys, join link and the links
 /// they made, and keeps their name.
-/// One who never joined and wrote no comment is deleted outright. Fails with a conflict for one
-/// already removed and for the only person who can sign in. `conn` must be in a write
-/// transaction.
+/// One who never joined and wrote no comment is deleted outright. Returns their name. Fails with
+/// a conflict for one already removed and for the only person who can sign in. `conn` must be in
+/// a write transaction.
 pub(crate) async fn remove_person(
     conn: &mut SqliteConnection,
     person: PersonId,
-) -> ServiceResult<()> {
+) -> ServiceResult<String> {
     let sql = concat!(
         "SELECT name, removed_at IS NOT NULL, password_hash IS NOT NULL, \
          EXISTS (SELECT 1 FROM users WHERE id != ?1 AND ",
         can_sign_in!(),
         ") FROM users WHERE id = ?1"
     );
-    let (name, removed, joined, others_can_sign_in): (String, bool, bool, bool) =
-        sqlx::query_as(sql)
-            .bind(person.0)
-            .fetch_one(&mut *conn)
-            .await?;
+    let found: Option<(String, bool, bool, bool)> = sqlx::query_as(sql)
+        .bind(person.0)
+        .fetch_optional(&mut *conn)
+        .await?;
+    let (name, removed, joined, others_can_sign_in) =
+        found.ok_or(ServiceError::not_found(Entity::Person, person.0))?;
     // A removed person has no password, so a second removal would take them for one never joined.
     if removed {
         let detail = format!("{name} has already been removed");
@@ -335,7 +359,7 @@ pub(crate) async fn remove_person(
         "DELETE FROM users WHERE id = ?"
     };
     sqlx::query(sql).bind(person.0).execute(conn).await?;
-    Ok(())
+    Ok(name)
 }
 
 /// The person named `name`, ignoring case, removed ones included, with the name as stored.

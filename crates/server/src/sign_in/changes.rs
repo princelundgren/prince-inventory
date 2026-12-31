@@ -167,6 +167,23 @@ impl SignIn {
         .await
     }
 
+    /// Removes a person other than the session's own.
+    pub(crate) async fn remove_person(
+        &self,
+        session: String,
+        person: PersonId,
+        confirmation: Confirmation,
+    ) -> Result<(), SignInError> {
+        let service = self.service.clone();
+        self.in_turn(async move {
+            verify(&service, &session, &confirmation.password).await?;
+            let code = confirmation.code.as_deref();
+            let removed = service.remove_person_for_session(&session, code, person);
+            removed.await?.map_err(changed)
+        })
+        .await
+    }
+
     /// A new API key, for the person of the session.
     pub(crate) async fn create_api_key(
         &self,
