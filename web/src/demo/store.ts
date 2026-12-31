@@ -43,7 +43,7 @@ import {
   demoAttachmentUrl,
   setDemoAttachmentUrl,
 } from './attachment-urls';
-import { createDemoSeed } from './seed';
+import { createDemoSeed, demoAuthor } from './seed';
 import { isNumberField, parseNumber } from '../items/number-range';
 
 const MAX_NAME_LEN = 255;
@@ -1102,6 +1102,7 @@ export class DemoStore {
       body,
       created_at: now,
       updated_at: now,
+      author: { ...demoAuthor },
     };
     this.comments.set(comment.id, comment);
     return clone(comment);

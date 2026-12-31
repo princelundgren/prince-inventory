@@ -1,17 +1,20 @@
 //! The tools that need a `write` key. None of them deletes anything.
 
 use axum::http::StatusCode;
+use axum::http::request::Parts;
 use prince_inventory_core::{
     Comment, CommentId, CommentTarget, EntityType, Item, ItemDraft, ItemId, ItemPatch, Location,
     LocationDraft, LocationId, LocationPatch, Quantity, Tag, TagId,
 };
 use rmcp::handler::server::wrapper::Parameters;
+use rmcp::model::Extensions;
 use rmcp::{tool, tool_router};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use super::super::extract::given;
+use super::super::gate::credential;
 use super::super::problem::ApiError;
 use super::Mcp;
 use super::answer::{Answer, Args, Reply};
@@ -356,10 +359,15 @@ impl Mcp {
     async fn add_comment(
         &self,
         Parameters(arguments): Parameters<Args<NewComment>>,
+        extensions: Extensions,
     ) -> Answer<Comment> {
         let new = arguments.read()?;
         let target = CommentTarget::new(new.entity_type, new.entity_id);
-        Ok(Reply(self.service.create_comment(target, &new.body).await?))
+        let parts = extensions.get::<Parts>();
+        let credential = parts.and_then(|parts| credential(&parts.headers));
+        let author = self.service.person_of(credential).await?;
+        let comment = self.service.create_comment_by(author, target, &new.body);
+        Ok(Reply(comment.await?))
     }
 
     #[tool(

@@ -1,12 +1,13 @@
 mod common;
 
-use common::service;
+use common::{mcp, service};
 use prince_inventory_core::{
-    CommentId, CommentTarget, DeleteMode, ItemDraft, ItemId, LocationDraft, LocationId,
-    MAX_COMMENT_LEN, PageRequest, ValidationError,
+    Comment, CommentAuthor, CommentId, CommentTarget, DeleteMode, ItemDraft, ItemId, LocationDraft,
+    LocationId, MAX_COMMENT_LEN, PageRequest, PersonId, Scope, ValidationError,
 };
 use prince_inventory_server::db;
 use prince_inventory_server::service::{Entity, Service, ServiceError};
+use serde_json::json;
 
 #[tokio::test]
 async fn creates_lists_edits_and_deletes_comments_on_items_and_locations() {
@@ -292,4 +293,82 @@ async fn comments_starting_with_nul_pass_the_check_constraint() {
     .execute(&pool)
     .await;
     assert!(blank.is_err());
+}
+
+#[tokio::test]
+async fn a_comment_is_by_whoever_wrote_it_and_stays_theirs() {
+    let (base, service, dir) = common::serve().await;
+    let url = format!("sqlite://{}", dir.path().join("inventory.db").display());
+    let pool = db::connect_sqlite(&url).await.unwrap();
+    sqlx::query(
+        "INSERT INTO users (id, name, name_key, password_hash) VALUES (1, 'Ann', 'ann', 'hash')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let ann = PersonId(1);
+    let bo = common::add_person(dir.path(), "Bo").await;
+    let anns_key = mcp::key(&service, Scope::Write).await;
+    sqlx::query("UPDATE api_keys SET user_id = 1 WHERE name = 'write'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let anns_session = service.start_session_of(ann).await.unwrap();
+    let bos_session = service.start_session_of(bo).await.unwrap();
+    let item = service.create_item(&ItemDraft::new("Drill")).await.unwrap();
+    let location = service
+        .create_location(&LocationDraft::new("Shelf"))
+        .await
+        .unwrap();
+    let client = reqwest::Client::new();
+    let on_item = format!("{base}/items/{}/comments", item.id.0);
+    let on_location = format!("{base}/locations/{}/comments", location.id.0);
+    let anns = Some(CommentAuthor {
+        id: ann,
+        name: "Ann".to_owned(),
+        removed: false,
+    });
+
+    let with_session = client
+        .post(&on_item)
+        .header("cookie", format!("pinv_session={anns_session}"));
+    let with_key = client.post(&on_location).bearer_auth(&anns_key);
+    let ownerless = common::http().post(&on_item);
+    let mut written = Vec::new();
+    for request in [with_session, with_key, ownerless] {
+        let response = request
+            .json(&json!({"body": "Oiled"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 201);
+        written.push(response.json::<Comment>().await.unwrap());
+    }
+    let authors: Vec<_> = written.iter().map(|c| c.author.clone()).collect();
+    assert_eq!(authors, [anns.clone(), anns.clone(), None]);
+
+    let edited = client
+        .patch(format!("{base}/comments/{}", written[0].id.0))
+        .header("cookie", format!("pinv_session={bos_session}"))
+        .json(&json!({"body": "Oiled twice"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(edited.status(), 200);
+    assert_eq!(edited.json::<Comment>().await.unwrap().author, anns);
+
+    sqlx::query("UPDATE users SET removed_at = '2030-01-01T00:00:00.000Z' WHERE id = 1")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let listed = service
+        .list_comments(CommentTarget::Item(item.id), PageRequest::default())
+        .await
+        .unwrap();
+    let removed: Vec<_> = listed
+        .items
+        .iter()
+        .map(|c| c.author.as_ref().map(|a| a.removed))
+        .collect();
+    assert_eq!(removed, [Some(true), None]);
 }

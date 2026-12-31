@@ -26,7 +26,7 @@ The URL comes from `--url`, `PINV_URL` or the config file, else it is `http://12
 
 ## Reading
 
-Add `--json` to get what the API answered. Items, locations, attachments and comments are named by ID, tags by name. Text output also says where an item is by name, as in `Shed / Shelf (#2)`, and `item get` lists its files; with `--json`, look `location_id` up in `location tree` and list files with `attach list`. `item search` also matches item comments, which `item get` does not list; read them with `comment list`.
+Add `--json` to get what the API answered. Items, locations, attachments and comments are named by ID, tags by name. Text output also says where an item is by name, as in `Shed / Shelf (#2)`, and `item get` lists its files; with `--json`, look `location_id` up in `location tree` and list files with `attach list`. `item search` also matches item comments, which `item get` does not list; read them with `comment list`, which also says who wrote each one.
 
 ```sh
 pinv item search 'drill' --json

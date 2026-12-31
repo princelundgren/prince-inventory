@@ -181,6 +181,17 @@ impl Service {
         Ok(session.map(|session| session.person))
     }
 
+    /// Whose session or key a request came with, if it has one with an owner.
+    pub(crate) async fn person_of(
+        &self,
+        credential: Option<Credential>,
+    ) -> ServiceResult<Option<PersonId>> {
+        let Some(credential) = credential else {
+            return Ok(None);
+        };
+        credential.person(&mut *self.pool.acquire().await?).await
+    }
+
     /// Does nothing if there is no such session.
     pub async fn end_session(&self, token: &str) -> ServiceResult<()> {
         sqlx::query("DELETE FROM sessions WHERE token_hash = ?")

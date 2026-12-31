@@ -4,13 +4,13 @@ use std::fs;
 use std::io::{Read, Write};
 
 use common::archive::{database, inventory, read, sha256, temporary_files};
-use common::{define, service};
+use common::{PASSWORD, add_person, define, service};
 use flate2::Compression;
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 use prince_inventory_core::{
     AttachmentId, AttachmentTarget, CommentId, CommentTarget, EntityType, FieldType, ItemDraft,
-    ItemId, ItemPatch, LocationDraft, LocationId, PageRequest,
+    ItemId, ItemPatch, LocationDraft, LocationId, PageRequest, PersonId,
 };
 use prince_inventory_server::service::{Service, ServiceError, ServiceResult};
 use serde_json::{Value, json};
@@ -102,6 +102,17 @@ fn with_json(entries: &[Entry], from: &str, to: &str) -> Vec<Entry> {
     entries
 }
 
+/// The archive as an older version of the format had it, which listed no people.
+fn as_version(entries: &[Entry], version: u32) -> Vec<Entry> {
+    let mut entries = entries.to_vec();
+    let json = String::from_utf8(entries[0].content.clone()).unwrap();
+    let (head, rest) = json.split_once(r#","people":["#).unwrap();
+    let (_, rest) = rest.split_once(r#"],"fields":"#).unwrap();
+    let head = head.replace(r#""version":5"#, &format!(r#""version":{version}"#));
+    entries[0].content = format!(r#"{head},"fields":{rest}"#).into_bytes();
+    entries
+}
+
 /// The files in the attachments directory, without its lock.
 fn files(dir: &TempDir) -> Vec<String> {
     let mut names: Vec<String> = fs::read_dir(dir.path().join("attachments"))
@@ -122,6 +133,7 @@ async fn assert_nothing_restored(service: &Service, dir: &TempDir) {
     let json = read(service.export_inventory().await.unwrap()).await;
     let document: Value = serde_json::from_slice(&json).unwrap();
     for kind in [
+        "people",
         "fields",
         "locations",
         "tags",
@@ -225,7 +237,7 @@ async fn a_version_3_archive_keeps_the_drawing_of_an_item_with_a_photo() {
     let drawn = serde_json::from_value(json!({"picture": "cordless-drill"})).unwrap();
     original.patch_item(ItemId(1), &drawn).await.unwrap();
     let entries = unpacked(&exported(&original).await);
-    let old = packed(&with_json(&entries, r#""version":4"#, r#""version":3"#));
+    let old = packed(&as_version(&entries, 3));
     let (service, _dir) = service().await;
 
     restore(&service, &old).await.unwrap();
@@ -592,7 +604,7 @@ async fn an_archive_that_is_not_as_exported_is_refused_whole() {
         (of_kind(EntryType::GNULongName), "not a plain file"),
         (of_kind(EntryType::GNULongLink), "not a plain file"),
         (of_kind(EntryType::GNUSparse), "not a plain file"),
-        (json(r#""version":4"#, r#""version":5"#), "version is 5"),
+        (json(r#""version":5"#, r#""version":6"#), "version is 6"),
         (json(r#""name":"drill""#, r#""name":"""#), "empty"),
         (
             json(r#""parent_id":null"#, r#""parent_id":1"#),
@@ -689,4 +701,209 @@ async fn a_failure_while_storing_leaves_no_record_and_only_the_files_that_were_t
     assert_eq!(files(&dir), [sha256("manual")]);
     fs::remove_file(&of_another).unwrap();
     assert_nothing_restored(&service, &dir).await;
+}
+
+async fn execute(dir: &TempDir, sql: &'static str) {
+    sqlx::query(sql)
+        .execute(&database(dir).await)
+        .await
+        .unwrap();
+}
+
+async fn comment_by(service: &Service, author: PersonId, body: &str) -> CommentId {
+    let target = CommentTarget::Item(ItemId(1));
+    let comment = service.create_comment_by(Some(author), target, body);
+    comment.await.unwrap().id
+}
+
+/// The author's ID, name and whether they are removed.
+async fn author(service: &Service, comment: CommentId) -> (i64, String, bool) {
+    let author = service.get_comment(comment).await.unwrap().author.unwrap();
+    (author.id.0, author.name, author.removed)
+}
+
+/// An archive with a comment by `ann`, one by `Bo` and one by `Cy`, who is removed. `Dee` wrote
+/// nothing.
+async fn household() -> (Vec<u8>, [CommentId; 3]) {
+    let (original, dir) = service().await;
+    original.create_item(&ItemDraft::new("saw")).await.unwrap();
+    original.set_first_person("ann", PASSWORD).await.unwrap();
+    let bo = add_person(dir.path(), "Bo").await;
+    let cy = add_person(dir.path(), "Cy").await;
+    add_person(dir.path(), "Dee").await;
+    let comments = [
+        comment_by(&original, PersonId(1), "Sharpened").await,
+        comment_by(&original, bo, "Oiled").await,
+        comment_by(&original, cy, "Lent out").await,
+    ];
+    execute(
+        &dir,
+        "UPDATE users SET removed_at = '2030-01-01T00:00:00.000Z' WHERE name = 'Cy'",
+    )
+    .await;
+    (exported(&original).await, comments)
+}
+
+/// A server set up by `Ann`, with another person the archive of [`household`] lacks.
+async fn home_of_ann() -> (Service, TempDir) {
+    let (service, dir) = service().await;
+    service.set_first_person("Ann", PASSWORD).await.unwrap();
+    add_person(dir.path(), "Eve").await;
+    (service, dir)
+}
+
+#[tokio::test]
+async fn a_restore_matches_people_by_name_and_adds_the_others_without_a_way_to_sign_in() {
+    let (archive, [by_ann, by_bo, by_cy]) = household().await;
+    let (service, dir) = home_of_ann().await;
+
+    restore(&service, &archive).await.unwrap();
+
+    assert_eq!(author(&service, by_ann).await, (1, "Ann".to_owned(), false));
+    let (_, name, removed) = author(&service, by_bo).await;
+    assert_eq!((name.as_str(), removed), ("Bo", false));
+    let (_, name, removed) = author(&service, by_cy).await;
+    assert_eq!((name.as_str(), removed), ("Cy", true));
+    let names: Vec<(String, bool)> =
+        sqlx::query_as("SELECT name, password_hash IS NULL FROM users ORDER BY name_key")
+            .fetch_all(&database(&dir).await)
+            .await
+            .unwrap();
+    let names: Vec<_> = names
+        .iter()
+        .map(|(name, none)| (name.as_str(), *none))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("Ann", false),
+            ("Bo", true),
+            ("Cy", true),
+            ("Dee", true),
+            ("Eve", false)
+        ]
+    );
+}
+
+#[tokio::test]
+async fn the_same_archive_again_looks_only_at_who_wrote_each_comment() {
+    let (archive, _) = household().await;
+    let (service, dir) = home_of_ann().await;
+    restore(&service, &archive).await.unwrap();
+
+    restore(&service, &archive).await.unwrap();
+    for change in [
+        "UPDATE users SET removed_at = '2030-01-01T00:00:00.000Z' WHERE name = 'Ann'",
+        "UPDATE users SET name = 'Dan', name_key = 'dan' WHERE name = 'Dee'",
+        "UPDATE users SET name = 'BO' WHERE name = 'Bo'",
+    ] {
+        execute(&dir, change).await;
+        restore(&service, &archive).await.expect(change);
+    }
+    execute(
+        &dir,
+        "UPDATE users SET name = 'Bob', name_key = 'bob' WHERE name = 'BO'",
+    )
+    .await;
+    let before = exported(&service).await;
+
+    let refused = restore(&service, &archive).await.unwrap_err();
+
+    assert!(
+        matches!(refused, ServiceError::InventoryNotEmpty),
+        "{refused}"
+    );
+    assert_eq!(exported(&service).await, before);
+}
+
+#[tokio::test]
+async fn the_limit_on_people_does_not_stop_a_restore() {
+    let (original, original_dir) = service().await;
+    original.set_first_person("Ann", PASSWORD).await.unwrap();
+    for number in 1..25 {
+        add_person(original_dir.path(), &format!("Person {number}")).await;
+    }
+    let (service, dir) = service().await;
+
+    restore(&service, &exported(&original).await).await.unwrap();
+
+    let people: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
+        .fetch_one(&database(&dir).await)
+        .await
+        .unwrap();
+    assert_eq!(people, 25);
+}
+
+#[tokio::test]
+async fn a_restore_that_would_list_more_people_than_an_archive_can_changes_nothing() {
+    let (archive, _) = household().await;
+    let (service, dir) = home_of_ann().await;
+    execute(
+        &dir,
+        "WITH RECURSIVE n(i) AS (SELECT 3 UNION ALL SELECT i + 1 FROM n WHERE i < 10000) \
+         INSERT INTO users (name, name_key) SELECT 'Filler ' || i, 'filler ' || i FROM n",
+    )
+    .await;
+    let before = exported(&service).await;
+
+    let refused = restore(&service, &archive).await.unwrap_err();
+
+    assert_eq!(
+        refused.to_string(),
+        "person 'Bo': an archive can list at most 10000 people"
+    );
+    assert_eq!(exported(&service).await, before);
+
+    // Room for Bo, Cy and Dee. Ann is matched and takes none.
+    execute(
+        &dir,
+        "DELETE FROM users WHERE name IN ('Filler 3', 'Filler 4', 'Filler 5')",
+    )
+    .await;
+    restore(&service, &archive).await.unwrap();
+    exported(&service).await;
+}
+
+#[tokio::test]
+async fn people_restored_before_first_run_setup_leave_it_open() {
+    let (archive, _) = household().await;
+    let (service, _dir) = service().await;
+
+    restore(&service, &archive).await.unwrap();
+
+    assert!(service.set_first_person("Eve", PASSWORD).await.unwrap());
+}
+
+#[tokio::test]
+async fn comments_of_a_version_4_archive_have_no_author() {
+    let (archive, comments) = household().await;
+    let old = packed(&as_version(&unpacked(&archive), 4));
+    let (service, _dir) = home_of_ann().await;
+
+    restore(&service, &old).await.unwrap();
+    restore(&service, &old).await.unwrap();
+
+    for comment in comments {
+        assert_eq!(service.get_comment(comment).await.unwrap().author, None);
+    }
+}
+
+#[tokio::test]
+async fn an_archive_from_before_authors_is_the_same_whoever_wrote_the_comments() {
+    let (service, dir) = inventory().await;
+    let unsigned = exported(&service).await;
+    let old = packed(&as_version(&unpacked(&unsigned), 4));
+    // As an upgrade does, which gives the comments to the first person.
+    service.set_first_person("Ann", PASSWORD).await.unwrap();
+    execute(&dir, "UPDATE comments SET author_id = 1").await;
+    let before = exported(&service).await;
+
+    restore(&service, &old).await.unwrap();
+    let refused = restore(&service, &unsigned).await.unwrap_err();
+
+    assert!(
+        matches!(refused, ServiceError::InventoryNotEmpty),
+        "{refused}"
+    );
+    assert_eq!(exported(&service).await, before);
 }

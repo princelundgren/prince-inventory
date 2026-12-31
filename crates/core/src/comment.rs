@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{EntityType, ItemId, LocationId, MAX_COMMENT_LEN, ValidationError};
+use crate::{EntityType, ItemId, LocationId, MAX_COMMENT_LEN, PersonId, ValidationError};
 
 /// Identifies a comment; never reused.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -40,6 +40,16 @@ impl CommentTarget {
     }
 }
 
+/// Who wrote a comment.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommentAuthor {
+    pub id: PersonId,
+    pub name: String,
+    /// Whether the person has since been removed.
+    pub removed: bool,
+}
+
 /// A timestamped note on an item or a location. Timestamps are UTC RFC 3339.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,6 +60,9 @@ pub struct Comment {
     pub body: String,
     pub created_at: String,
     pub updated_at: String,
+    /// Who wrote it, kept through edits; null if that is not known.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub author: Option<CommentAuthor>,
 }
 
 /// The body of a new comment or an edit to one.
@@ -92,6 +105,7 @@ mod tests {
             "body": "Replaced chuck",
             "created_at": "2026-01-01T00:00:00.000Z",
             "updated_at": "2026-01-01T00:00:00.000Z",
+            "author": {"id": 1, "name": "Ann", "removed": false},
         });
 
         let comment: Comment = serde_json::from_value(json.clone()).unwrap();

@@ -1,5 +1,6 @@
 use prince_inventory_core::{
-    Comment, CommentId, CommentTarget, ItemId, LocationId, Page, PageRequest, validate_comment,
+    Comment, CommentAuthor, CommentId, CommentTarget, ItemId, LocationId, Page, PageRequest,
+    PersonId, validate_comment,
 };
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
@@ -9,7 +10,10 @@ use super::{Entity, Service, ServiceError, ServiceResult, require};
 macro_rules! select_comments {
     ($tail:literal) => {
         concat!(
-            "SELECT id, entity_type, entity_id, body, created_at, updated_at FROM comments ",
+            "SELECT id, entity_type, entity_id, body, created_at, updated_at, author_id, \
+             (SELECT name FROM users WHERE users.id = comments.author_id) AS author_name, \
+             (SELECT removed_at IS NOT NULL FROM users WHERE users.id = comments.author_id) \
+             AS author_removed FROM comments ",
             $tail
         )
     };
@@ -17,23 +21,35 @@ macro_rules! select_comments {
 pub(super) use select_comments;
 
 impl Service {
-    /// Adds a timestamped comment to an item or a location.
+    /// Adds a timestamped comment without an author to an item or a location.
     pub async fn create_comment(
         &self,
+        target: CommentTarget,
+        body: &str,
+    ) -> ServiceResult<Comment> {
+        self.create_comment_by(None, target, body).await
+    }
+
+    /// Adds a timestamped comment by `author` to an item or a location.
+    pub async fn create_comment_by(
+        &self,
+        author: Option<PersonId>,
         target: CommentTarget,
         body: &str,
     ) -> ServiceResult<Comment> {
         let body = validate_comment(body)?;
         let mut tx = self.begin_write().await?;
         require(&mut tx, entity_of(target), target.entity_id()).await?;
-        let id =
-            sqlx::query("INSERT INTO comments (entity_type, entity_id, body) VALUES (?, ?, ?)")
-                .bind(target.entity_type().as_str())
-                .bind(target.entity_id())
-                .bind(body)
-                .execute(&mut *tx)
-                .await?
-                .last_insert_rowid();
+        let id = sqlx::query(
+            "INSERT INTO comments (entity_type, entity_id, body, author_id) VALUES (?, ?, ?, ?)",
+        )
+        .bind(target.entity_type().as_str())
+        .bind(target.entity_id())
+        .bind(body)
+        .bind(author.map(|author| author.0))
+        .execute(&mut *tx)
+        .await?
+        .last_insert_rowid();
         let comment = fetch_comment(&mut tx, CommentId(id)).await?;
         tx.commit().await?;
         Ok(comment)
@@ -138,6 +154,14 @@ async fn fetch_comment(conn: &mut SqliteConnection, id: CommentId) -> ServiceRes
 
 pub(super) fn comment_from_row(row: &SqliteRow) -> Result<Comment, sqlx::Error> {
     let entity_id = row.try_get("entity_id")?;
+    let author = match row.try_get("author_id")? {
+        Some(id) => Some(CommentAuthor {
+            id: PersonId(id),
+            name: row.try_get("author_name")?,
+            removed: row.try_get("author_removed")?,
+        }),
+        None => None,
+    };
     Ok(Comment {
         id: CommentId(row.try_get("id")?),
         target: match row.try_get("entity_type")? {
@@ -148,5 +172,6 @@ pub(super) fn comment_from_row(row: &SqliteRow) -> Result<Comment, sqlx::Error> 
         body: row.try_get("body")?,
         created_at: row.try_get("created_at")?,
         updated_at: row.try_get("updated_at")?,
+        author,
     })
 }

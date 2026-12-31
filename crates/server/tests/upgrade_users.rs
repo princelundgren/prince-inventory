@@ -127,3 +127,41 @@ async fn without_a_password_there_is_no_person_and_a_key_has_no_owner() {
     assert_eq!(people, 0);
     assert_eq!(owners(&pool, "api_keys").await, [None]);
 }
+
+async fn comment_authors_after_upgrading(statements: &[&'static str]) -> Vec<Option<i64>> {
+    let pool = db::connect_sqlite("sqlite::memory:").await.unwrap();
+    sqlx::migrate!().run_to(10, &pool).await.unwrap();
+    run(&pool, statements).await;
+    run(
+        &pool,
+        &["INSERT INTO comments (entity_type, entity_id, body) VALUES ('item', 1, 'Oiled')"],
+    )
+    .await;
+
+    db::migrate(&pool).await.unwrap();
+
+    sqlx::query_scalar("SELECT author_id FROM comments")
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn old_comments_are_by_the_first_person() {
+    let authors = comment_authors_after_upgrading(&[
+        "INSERT INTO users (id, name, name_key) VALUES (1, 'Ann', 'ann')",
+        "INSERT INTO items (id, name) VALUES (1, 'Drill')",
+    ])
+    .await;
+
+    assert_eq!(authors, [Some(1)]);
+}
+
+#[tokio::test]
+async fn without_a_person_old_comments_have_no_author() {
+    let authors =
+        comment_authors_after_upgrading(&["INSERT INTO items (id, name) VALUES (1, 'Drill')"])
+            .await;
+
+    assert_eq!(authors, [None]);
+}

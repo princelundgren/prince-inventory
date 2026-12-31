@@ -6,13 +6,14 @@ use serde::Deserialize;
 use serde::de::{DeserializeOwned, DeserializeSeed, Error as _, MapAccess, SeqAccess, Visitor};
 
 use crate::{
-    ARCHIVE_FORMAT, ARCHIVE_VERSION, ArchiveError, ArchivedAttachment, ArchivedItem, Comment,
-    FieldDefinition, LastIds, Location, MAX_ARCHIVE_RECORD_BYTES, Tag,
+    ARCHIVE_FORMAT, ARCHIVE_VERSION, ArchiveError, ArchivedAttachment, ArchivedItem,
+    ArchivedPerson, Comment, FieldDefinition, LastIds, Location, MAX_ARCHIVE_RECORD_BYTES, Tag,
 };
 
 /// One record of an `inventory.json`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ArchiveRecord {
+    Person(ArchivedPerson),
     Field(FieldDefinition),
     Location(Location),
     Tag(Tag),
@@ -137,11 +138,19 @@ where
                 {
                     attachment.position = None;
                 }
+                if version < 5
+                    && let ArchiveRecord::Comment(comment) = &mut record
+                {
+                    comment.author = None;
+                }
                 take(state, record)
             },
             budget: self.budget,
             refusal: self.refusal,
         };
+        if version >= 5 {
+            sections.read(&mut map, "people", ArchiveRecord::Person)?;
+        }
         sections.read(&mut map, "fields", ArchiveRecord::Field)?;
         sections.read(&mut map, "locations", ArchiveRecord::Location)?;
         sections.read(&mut map, "tags", ArchiveRecord::Tag)?;
@@ -267,10 +276,14 @@ mod tests {
     fn document() -> Vec<(&'static str, Value)> {
         vec![
             ("format", json!("prince-inventory")),
-            ("version", json!(2)),
+            ("version", json!(5)),
             (
                 "last_ids",
                 json!({"item": 4, "location": 3, "tag": 2, "attachment": 1, "comment": 1}),
+            ),
+            (
+                "people",
+                json!([{"id": 1, "name": "Ann", "removed": false}]),
             ),
             (
                 "fields",
@@ -313,9 +326,18 @@ mod tests {
                 json!([{
                     "id": 1, "entity_type": "item", "entity_id": 4, "body": "Sharpened",
                     "created_at": TIME, "updated_at": TIME,
+                    "author": {"id": 1, "name": "Ann", "removed": false},
                 }]),
             ),
         ]
+    }
+
+    /// The document as an older version has it, which lists no people.
+    fn document_of(version: u32) -> Vec<(&'static str, Value)> {
+        let mut members = document();
+        members.retain(|(name, _)| *name != "people");
+        members[1].1 = json!(version);
+        members
     }
 
     /// The members in their order, which a JSON object of `serde_json` would not keep.
@@ -340,6 +362,7 @@ mod tests {
 
     fn record_json(record: &ArchiveRecord) -> Value {
         match record {
+            ArchiveRecord::Person(record) => json!(record),
             ArchiveRecord::Field(record) => json!(record),
             ArchiveRecord::Location(record) => json!(record),
             ArchiveRecord::Tag(record) => json!(record),
@@ -367,8 +390,7 @@ mod tests {
 
     #[test]
     fn version_1_documents_without_comments_are_still_read() {
-        let mut members = document();
-        members[1].1 = json!(1);
+        let mut members = document_of(1);
         members[2].1 = json!({"item": 4, "location": 3, "tag": 2, "attachment": 1});
         members.pop();
 
@@ -405,7 +427,7 @@ mod tests {
                 _ => None,
             })
         };
-        let mut members = document();
+        let mut members = document_of(2);
         members[6].1[0].as_object_mut().unwrap().remove("picture");
         assert_eq!(picture(&members), Some(None));
 
@@ -423,8 +445,7 @@ mod tests {
     #[test]
     fn a_position_is_read_from_version_4_on() {
         let position = |version: u32| {
-            let mut members = document();
-            members[1].1 = json!(version);
+            let mut members = document_of(version);
             members[7].1[0]["position"] = json!(2);
             let (_, records) = read(&text(&members)).unwrap();
             records.into_iter().find_map(|record| match record {
@@ -438,6 +459,43 @@ mod tests {
     }
 
     #[test]
+    fn people_and_authors_are_read_from_version_5_on() {
+        let authors = |members: &[(&str, Value)]| {
+            let (_, records) = read(&text(members)).unwrap();
+            let people = records
+                .iter()
+                .filter(|record| matches!(record, ArchiveRecord::Person(_)))
+                .count();
+            let author = records.into_iter().find_map(|record| match record {
+                ArchiveRecord::Comment(comment) => comment.author,
+                _ => None,
+            });
+            (people, author.map(|author| author.name))
+        };
+        assert_eq!(authors(&document()), (1, Some("Ann".to_owned())));
+        assert_eq!(authors(&document_of(4)), (0, None));
+
+        // As releases before version 5 wrote them.
+        let mut old = document_of(4);
+        let (_, comments) = old.last_mut().unwrap();
+        for comment in comments.as_array_mut().unwrap() {
+            comment.as_object_mut().unwrap().remove("author");
+        }
+        assert_eq!(authors(&old), (0, None));
+
+        let mut listing = document();
+        listing[1].1 = json!(4);
+        let refused = read(&text(&listing)).unwrap_err();
+
+        assert!(
+            refused
+                .reason
+                .contains("'people' is where 'fields' should be"),
+            "{refused}"
+        );
+    }
+
+    #[test]
     fn what_an_export_would_not_write_is_refused() {
         let changed = |name: &str, value: Value| {
             let mut members = document();
@@ -446,7 +504,7 @@ mod tests {
             text(&members)
         };
         let mut swapped = document();
-        swapped.swap(3, 4);
+        swapped.swap(4, 5);
         let mut short = document();
         short.pop();
         let mut long = document();
@@ -455,7 +513,7 @@ mod tests {
         for (text, reason) in [
             (changed("format", json!("other")), "not one of this program"),
             (changed("version", json!(0)), "its version is 0"),
-            (changed("version", json!(5)), "its version is 5"),
+            (changed("version", json!(6)), "its version is 6"),
             (changed("last_ids", json!({"item": 4})), "missing field"),
             (changed("tags", json!({"id": 1})), "a list of records"),
             (changed("tags", json!([{"id": 1}])), "missing field `name`"),
@@ -499,7 +557,7 @@ mod tests {
         );
 
         assert_eq!(at_a_record, Err(refusal()));
-        assert_eq!(seen, 3);
+        assert_eq!(seen, 4);
         assert_eq!(at_the_start, Err(refusal()));
     }
 
@@ -512,7 +570,7 @@ mod tests {
         };
         let read_tags = |tags: Value| {
             let mut members = document();
-            members[5].1 = tags;
+            members[6].1 = tags;
             read(&text(&members))
         };
         let largest = tag(MAX_ARCHIVE_RECORD_BYTES);
@@ -520,7 +578,7 @@ mod tests {
 
         let (_, records) = read_tags(json!([largest, largest])).unwrap();
 
-        assert_eq!(records.len(), 7);
+        assert_eq!(records.len(), 8);
         for tags in [json!([too_large]), json!([largest, too_large])] {
             let refused = read_tags(tags).unwrap_err();
             assert!(refused.reason.contains("more than 1 MiB"), "{refused}");
