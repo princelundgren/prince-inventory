@@ -2,6 +2,10 @@
 
 What changes for those who use PrinceInventory. Versions before 0.3.0 are on the [releases page](https://github.com/princelundgren/prince-inventory/releases).
 
+## Unreleased
+
+- Before an upgrade changes the database, the server copies it beside itself and keeps the last 3 copies, to [go back](README.md#go-back-to-an-earlier-version) with. If the copy fails, the server does not start.
+
 ## v0.5.0
 
 The database and the backup format change (archive version 4): an older server does not start with the migrated database or read v4 backups, so export before you upgrade. Existing v1, v2 and v3 backups continue to restore.

@@ -141,12 +141,30 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// [`db::migrate`], with a sentence for why it failed.
+/// [`db::copy_before_upgrade`] and [`db::migrate`], with a sentence for why they failed.
 async fn migrate(pool: &SqlitePool, database_url: &str) -> Result<(), String> {
+    // Held over the migration, so that a second process neither spoils the copy nor replaces it
+    // with one of the upgraded database.
+    let _lock = db::lock_upgrade(pool).await.map_err(|error| {
+        format!(
+            "cannot lock the database {database_url}, so it is not upgraded: {error}; \
+                 free disk space or make its folder writable, then start again"
+        )
+    })?;
+    let copy = db::copy_before_upgrade(pool).await.map_err(|error| {
+        format!(
+            "cannot copy the database {database_url} before upgrading it, so it is unchanged: \
+             {error}; free disk space or make its folder writable, then start again"
+        )
+    })?;
+    if let Some(copy) = copy {
+        tracing::info!(copy = %copy.display(), "copied the database before upgrading it");
+    }
     db::migrate(pool).await.map_err(|error| match error {
         MigrateError::VersionMissing(_) => format!(
             "the database {database_url} was made by a newer version of prince-inventory; \
-             run that version, or restore a backup made before the upgrade"
+             run that version, or restore a copy (.before-NNNN beside it) or a backup made before \
+             the upgrade"
         ),
         error => format!("cannot update the database {database_url}: {error}"),
     })
