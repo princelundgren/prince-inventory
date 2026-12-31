@@ -5,8 +5,8 @@ use std::mem::{Discriminant, discriminant};
 
 use flate2::read::GzDecoder;
 use prince_inventory_core::{
-    ArchiveChecker, ArchiveError, ArchiveRecord, Attachment, LastIds, MAX_ARCHIVE_JSON_BYTES,
-    MAX_ARCHIVE_RECORD_BYTES, Sha256Digest, read_inventory,
+    ArchiveChecker, ArchiveError, ArchiveRecord, Attachment, Comment, LastIds,
+    MAX_ARCHIVE_JSON_BYTES, MAX_ARCHIVE_RECORD_BYTES, PersonId, Sha256Digest, read_inventory,
 };
 use sha2::{Digest, Sha256};
 use tempfile::{NamedTempFile, TempPath};
@@ -20,8 +20,7 @@ const COPY_BYTES: usize = 64 * 1024;
 const INVENTORY: &str = "inventory.json";
 const FILES: &str = "attachments/";
 /// What an export writes after the head when there are no records.
-const EMPTY_SECTIONS: &str =
-    r#","fields":[],"locations":[],"tags":[],"items":[],"attachments":[],"comments":[]}"#;
+const EMPTY_SECTIONS: &str = r#","people":[],"fields":[],"locations":[],"tags":[],"items":[],"attachments":[],"comments":[]}"#;
 
 /// An archive found good, with its files under temporary names.
 #[derive(Debug)]
@@ -31,14 +30,24 @@ pub(super) struct Unpacked {
     pub(super) files: Vec<(Sha256Digest, TempPath)>,
 }
 
+/// Whether the digest of the records takes in who wrote each comment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Authors {
+    Compared,
+    /// As for an archive from before version 5, which records none.
+    LeftOut,
+}
+
 /// An `inventory.json` whose records fit together.
 #[derive(Debug)]
 pub(super) struct Inventory {
     /// The JSON itself
     pub(super) content: NamedTempFile,
     pub(super) last_ids: LastIds,
-    /// The digest of the records as an export writes them, whatever the last IDs
+    /// The digest of the records as an export writes them, whatever the last IDs and the people.
+    /// Of a comment's author only the name counts, ignoring case, if `authors` are compared.
     pub(super) records: Sha256Digest,
+    pub(super) authors: Authors,
     /// The size of each file the attachments name
     file_sizes: HashMap<Sha256Digest, u64>,
 }
@@ -92,7 +101,7 @@ fn unpack_entries(
     }
     let mut json = blobs.temp_file()?;
     copy_entry(&mut first, json.as_file_mut())?;
-    let inventory = check_inventory(json, MAX_ARCHIVE_JSON_BYTES, stop)?;
+    let inventory = check_inventory(json, MAX_ARCHIVE_JSON_BYTES, Authors::Compared, stop)?;
 
     let mut missing = inventory.file_sizes.clone();
     let mut files = Vec::new();
@@ -170,10 +179,12 @@ fn copy_entry<R: Read>(
 }
 
 /// Holds an `inventory.json` to the rules of a restore. Its records can take at most `limit` bytes
-/// in an export, which can be more than they take here.
+/// in an export, which can be more than they take here. `authors` are left out of its digest
+/// anyway if it is of a version that records none.
 pub(super) fn check_inventory(
     content: NamedTempFile,
     limit: u64,
+    authors: Authors,
     stop: &CancellationToken,
 ) -> ServiceResult<Inventory> {
     let failure = Cell::new(None);
@@ -184,7 +195,7 @@ pub(super) fn check_inventory(
         },
         failure: &failure,
     });
-    let begin = |_, last_ids| {
+    let begin = |version, last_ids| {
         let head = inventory_head(last_ids).map_err(|error| refused(error.to_string()))?;
         Ok(Check {
             exported_bytes: (head.len() + EMPTY_SECTIONS.len()) as u64,
@@ -193,6 +204,11 @@ pub(super) fn check_inventory(
             last_ids,
             checker: ArchiveChecker::for_restore(last_ids)?,
             records: Sha256::new(),
+            authors: if version < 5 {
+                Authors::LeftOut
+            } else {
+                authors
+            },
             file_sizes: HashMap::new(),
         })
     };
@@ -209,6 +225,7 @@ pub(super) fn check_inventory(
         content,
         last_ids: check.last_ids,
         records: digest_of(check.records),
+        authors: check.authors,
         file_sizes: check.file_sizes,
     })
 }
@@ -222,12 +239,17 @@ struct Check {
     last_ids: LastIds,
     checker: ArchiveChecker,
     records: Sha256,
+    authors: Authors,
     file_sizes: HashMap<Sha256Digest, u64>,
 }
 
 impl Check {
     fn take(&mut self, mut record: ArchiveRecord) -> Result<(), ArchiveError> {
         let json = match &mut record {
+            ArchiveRecord::Person(person) => {
+                self.checker.person(person)?;
+                serde_json::to_vec(person)
+            }
             ArchiveRecord::Field(field) => {
                 self.checker.field(field)?;
                 serde_json::to_vec(field)
@@ -272,7 +294,16 @@ impl Check {
                 "an export of it takes more than {limit} bytes"
             )));
         }
-        self.records.update(&json);
+        // A restore gives people other IDs, and uses the person a server already has.
+        match &record {
+            ArchiveRecord::Person(_) => {}
+            ArchiveRecord::Comment(comment) => {
+                let compared = serde_json::to_vec(&as_compared(comment, self.authors));
+                let compared = compared.map_err(|error| refused(error.to_string()))?;
+                self.records.update(compared);
+            }
+            _ => self.records.update(&json),
+        }
         Ok(())
     }
 
@@ -287,6 +318,22 @@ impl Check {
         }
         Ok(())
     }
+}
+
+/// The comment with nothing of its author but the name, ignoring case, or without the author.
+fn as_compared(comment: &Comment, authors: Authors) -> Comment {
+    let mut compared = comment.clone();
+    match authors {
+        Authors::LeftOut => compared.author = None,
+        Authors::Compared => {
+            if let Some(author) = &mut compared.author {
+                author.id = PersonId(0);
+                author.name = author.name.to_lowercase();
+                author.removed = false;
+            }
+        }
+    }
+    compared
 }
 
 /// A file of this server, whose failure is noted since it says nothing about the archive in it.
@@ -363,7 +410,8 @@ mod tests {
     fn check(json: &str, limit: usize) -> ServiceResult<Inventory> {
         let mut content = NamedTempFile::new().unwrap();
         content.write_all(json.as_bytes()).unwrap();
-        check_inventory(content, limit as u64, &CancellationToken::new())
+        let stop = CancellationToken::new();
+        check_inventory(content, limit as u64, Authors::Compared, &stop)
     }
 
     async fn service() -> (Service, tempfile::TempDir) {
@@ -424,7 +472,7 @@ mod tests {
         let of_length = |length: usize| {
             let item = item("a".repeat(length - frame)).replace(r#""location_id":null,"#, "");
             format!(
-                r#"{head},"fields":[],"locations":[],"tags":{tags},"items":[{item}],"attachments":[],"comments":[]}}"#
+                r#"{head},"people":[],"fields":[],"locations":[],"tags":{tags},"items":[{item}],"attachments":[],"comments":[]}}"#
             )
         };
 
@@ -441,7 +489,7 @@ mod tests {
         let stop = CancellationToken::new();
         stop.cancel();
 
-        let failed = check_inventory(content, 1 << 30, &stop).unwrap_err();
+        let failed = check_inventory(content, 1 << 30, Authors::Compared, &stop).unwrap_err();
 
         assert!(matches!(failed, ServiceError::Storage(_)), "{failed}");
     }

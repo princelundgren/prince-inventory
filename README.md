@@ -175,7 +175,7 @@ If the internet can reach it, also limit in the proxy how often one address can 
 pinv export --format archive --output "inventory-$(date +%F).tar.gz"
 ```
 
-The archive has the items, locations, tags, custom fields, comments and files, but not the password, the authenticator codes, the passkeys or the API keys. The server can keep running. Run it on a schedule, and keep copies on another machine.
+The archive has the items, locations, tags, custom fields, comments, files and the names of people, but no passwords, authenticator codes, passkeys or API keys. The server can keep running. Run it on a schedule, and keep copies on another machine.
 
 To restore, start a new server, set a password, create a `manage` key and give it to `pinv`. Then run `pinv import archive <file>`. The inventory must be empty.
 
@@ -237,7 +237,7 @@ To work on the web app without running the server, start the in-memory static de
 pnpm --dir web install && pnpm --dir web dev:demo
 ```
 
-To populate a fresh local server with the same 300-item sample dataset (including nested locations, comments, and sample images), start the server with a password set and an empty inventory, configure `pinv` with a `manage` API key, then generate and import the archive v3 backup:
+To populate a fresh local server with the same 300-item sample dataset (including nested locations, comments, and sample images), start the server with a password set and an empty inventory, configure `pinv` with a `manage` API key, then generate and import the archive:
 
 ```bash
 cargo run -p prince-inventory-server --example sample_archive -- sample-inventory.tar.gz

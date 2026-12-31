@@ -1,8 +1,10 @@
+use std::collections::HashMap;
 use std::io::{self, BufReader};
 
 use prince_inventory_core::{
-    ArchiveError, ArchiveRecord, ArchivedAttachment, ArchivedItem, Comment, LastIds, Location,
-    MAX_ARCHIVE_JSON_BYTES, PictureId, Sha256Digest, Tag, read_inventory, tag_name_key,
+    ArchiveError, ArchiveRecord, ArchivedAttachment, ArchivedItem, ArchivedPerson, Comment,
+    LastIds, Location, MAX_ARCHIVE_JSON_BYTES, MAX_ARCHIVE_PEOPLE, PersonId, PictureId,
+    Sha256Digest, Tag, read_inventory, tag_name_key,
 };
 use sqlx::sqlite::SqliteConnection;
 use sqlx::types::Json;
@@ -53,8 +55,9 @@ impl Service {
         })
     }
 
-    /// Restores a `.tar.gz` of [`export_archive`](Self::export_archive), with every ID and
-    /// timestamp: all of it or, on any failure, nothing. The work ends soon after this future is
+    /// Restores a `.tar.gz` of [`export_archive`](Self::export_archive), with every timestamp and
+    /// every ID but those of people, who are matched by name: all of it or, on any failure,
+    /// nothing. The work ends soon after this future is
     /// dropped, unless it is about to be committed.
     ///
     /// Fails with [`ServiceError::InventoryNotEmpty`] unless the inventory is empty or has the
@@ -144,7 +147,8 @@ impl Service {
         let own = async {
             let (own, _) = self.write_inventory(&stop).await?;
             let stop = stop.clone();
-            blocking(move || check_inventory(own, MAX_ARCHIVE_JSON_BYTES, &stop)).await
+            let authors = archived.authors;
+            blocking(move || check_inventory(own, MAX_ARCHIVE_JSON_BYTES, authors, &stop)).await
         };
         match own.await {
             Ok(own)
@@ -210,11 +214,13 @@ impl Service {
             };
             read_inventory(content, |_, _| Ok(()), send)
         });
+        // From the archive's ID of each person to this server's.
+        let mut people = HashMap::new();
         let mut stored = Ok(());
         while stored.is_ok()
             && let Some(record) = records.recv().await
         {
-            stored = insert_record(&mut tx, record).await;
+            stored = insert_record(&mut tx, record, &mut people).await;
         }
         drop(records);
         // Also after a failure, since some systems need the file closed before it can be removed.
@@ -277,8 +283,17 @@ fn given_out(wanted: LastIds, own: LastIds) -> bool {
         && wanted.comment <= own.comment
 }
 
-async fn insert_record(conn: &mut SqliteConnection, record: ArchiveRecord) -> ServiceResult<()> {
+async fn insert_record(
+    conn: &mut SqliteConnection,
+    record: ArchiveRecord,
+    people: &mut HashMap<PersonId, PersonId>,
+) -> ServiceResult<()> {
     match record {
+        ArchiveRecord::Person(person) => {
+            let id = match_or_add_person(conn, &person).await?;
+            people.insert(person.id, id);
+            Ok(())
+        }
         ArchiveRecord::Field(field) => {
             insert_field(conn, field.entity_type, &field.key, &field.field).await
         }
@@ -286,8 +301,43 @@ async fn insert_record(conn: &mut SqliteConnection, record: ArchiveRecord) -> Se
         ArchiveRecord::Tag(tag) => insert_tag(conn, &tag).await,
         ArchiveRecord::Item(item) => insert_item(conn, &item).await,
         ArchiveRecord::Attachment(attachment) => insert_attachment(conn, &attachment).await,
-        ArchiveRecord::Comment(comment) => insert_comment(conn, &comment).await,
+        ArchiveRecord::Comment(comment) => insert_comment(conn, &comment, people).await,
     }
+}
+
+/// This server's ID of the person with that name, who is added without a way to sign in if there
+/// is none. Fails if adding them would leave more people than an archive can list.
+async fn match_or_add_person(
+    conn: &mut SqliteConnection,
+    person: &ArchivedPerson,
+) -> ServiceResult<PersonId> {
+    let name_key = person.name.to_lowercase();
+    let known = sqlx::query_scalar("SELECT id FROM users WHERE name_key = ?")
+        .bind(&name_key)
+        .fetch_optional(&mut *conn)
+        .await?;
+    if let Some(id) = known {
+        return Ok(PersonId(id));
+    }
+    // Never ID 1, which first-run setup gives to the first person.
+    let id = sqlx::query_scalar(
+        "INSERT INTO users (id, name, name_key, removed_at) SELECT \
+         max(coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'users'), 0), 1) + 1, ?, ?, \
+         iif(?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), NULL) \
+         WHERE (SELECT COUNT(*) FROM users) < ? RETURNING id",
+    )
+    .bind(&person.name)
+    .bind(name_key)
+    .bind(person.removed)
+    .bind(MAX_ARCHIVE_PEOPLE as i64)
+    .fetch_optional(conn)
+    .await?;
+    id.map(PersonId).ok_or_else(|| {
+        ServiceError::InvalidArchive(ArchiveError {
+            record: format!("person '{}'", person.name),
+            reason: format!("an archive can list at most {MAX_ARCHIVE_PEOPLE} people"),
+        })
+    })
 }
 
 async fn insert_location(conn: &mut SqliteConnection, location: &Location) -> ServiceResult<()> {
@@ -371,10 +421,21 @@ async fn insert_attachment(
     Ok(())
 }
 
-async fn insert_comment(conn: &mut SqliteConnection, comment: &Comment) -> ServiceResult<()> {
+async fn insert_comment(
+    conn: &mut SqliteConnection,
+    comment: &Comment,
+    people: &HashMap<PersonId, PersonId>,
+) -> ServiceResult<()> {
+    let author = comment.author.as_ref().map(|author| {
+        // It was checked to be listed, so this is this server's own file failing.
+        let id = people
+            .get(&author.id)
+            .ok_or_else(|| io::Error::other(format!("person {} is not listed", author.id.0)))?;
+        Ok::<_, io::Error>(id.0)
+    });
     sqlx::query(
-        "INSERT INTO comments (id, entity_type, entity_id, body, created_at, updated_at) \
-         VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO comments (id, entity_type, entity_id, body, created_at, updated_at, \
+         author_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(comment.id.0)
     .bind(comment.target.entity_type().as_str())
@@ -382,6 +443,7 @@ async fn insert_comment(conn: &mut SqliteConnection, comment: &Comment) -> Servi
     .bind(&comment.body)
     .bind(&comment.created_at)
     .bind(&comment.updated_at)
+    .bind(author.transpose()?)
     .execute(conn)
     .await?;
     Ok(())

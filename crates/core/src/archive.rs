@@ -1,6 +1,6 @@
-//! The `inventory.json` of an archive: an object with `format`, `version`, `last_ids`, `fields`,
-//! `locations`, `tags`, `items`, `attachments` and (from version 2) `comments`, in that order, so
-//! that it can be written and read one record at a time.
+//! The `inventory.json` of an archive: an object with `format`, `version`, `last_ids`, (from
+//! version 5) `people`, `fields`, `locations`, `tags`, `items`, `attachments` and (from version 2)
+//! `comments`, in that order, so that it can be written and read one record at a time.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -10,15 +10,15 @@ use thiserror::Error;
 
 use crate::{
     Attachment, AttachmentTarget, Comment, CommentTarget, EntityType, FieldDefinition, Item,
-    Location, MAX_FIELDS_PER_ENTITY, MAX_LOCATION_DEPTH, Tag, TagId, ValidationError, check_extra,
-    check_extra_size, inline_image_mime, tag_name_key, validate_comment, validate_description,
-    validate_name,
+    Location, MAX_FIELDS_PER_ENTITY, MAX_LOCATION_DEPTH, PersonId, Tag, TagId, ValidationError,
+    check_extra, check_extra_size, inline_image_mime, tag_name_key, validate_comment,
+    validate_description, validate_name,
 };
 
 /// The `format` of `inventory.json`.
 pub const ARCHIVE_FORMAT: &str = "prince-inventory";
 /// The `version` of `inventory.json`.
-pub const ARCHIVE_VERSION: u32 = 4;
+pub const ARCHIVE_VERSION: u32 = 5;
 /// The most bytes `inventory.json` can have.
 pub const MAX_ARCHIVE_JSON_BYTES: u64 = 256 * 1024 * 1024;
 /// The most bytes one record of `inventory.json` can have.
@@ -30,6 +30,8 @@ const MAX_ARCHIVE_ID: i64 = (1 << 53) - 1;
 const MAX_RESTORED_ID: i64 = 1 << 52;
 /// The most tags an archive can have. Their names stay in memory while it is checked.
 const MAX_ARCHIVE_TAGS: usize = 1_000_000;
+/// The most people an archive can list. Their names stay in memory while it is checked.
+pub const MAX_ARCHIVE_PEOPLE: usize = 10_000;
 /// The most bytes the tag names of all items can take together. The search index holds a tag's name
 /// once for each item with it, while an archive repeats only its ID.
 const MAX_TAGGED_BYTES: usize = 256 * 1024 * 1024;
@@ -42,6 +44,14 @@ pub struct LastIds {
     pub tag: i64,
     pub attachment: i64,
     pub comment: i64,
+}
+
+/// Someone an archive lists, removed or not, without any way to sign in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArchivedPerson {
+    pub id: PersonId,
+    pub name: String,
+    pub removed: bool,
 }
 
 /// An item with the IDs of its tags.
@@ -79,6 +89,8 @@ pub struct ArchiveError {
 #[derive(Debug)]
 pub struct ArchiveChecker {
     last_ids: LastIds,
+    people: HashMap<i64, ArchivedPerson>,
+    person_names: HashSet<String>,
     item_fields: Vec<FieldDefinition>,
     location_fields: Vec<FieldDefinition>,
     /// Each location's parent
@@ -134,6 +146,8 @@ impl ArchiveChecker {
         }
         Ok(Self {
             last_ids,
+            people: HashMap::new(),
+            person_names: HashSet::new(),
             item_fields: Vec::new(),
             location_fields: Vec::new(),
             locations: BTreeMap::new(),
@@ -144,6 +158,11 @@ impl ArchiveChecker {
             attachments: HashSet::new(),
             comments: HashSet::new(),
         })
+    }
+
+    pub fn person(&mut self, person: &ArchivedPerson) -> Result<(), ArchiveError> {
+        let checked = self.check_person(person);
+        named(|| format!("person {}", person.id.0), checked)
     }
 
     pub fn field(&mut self, definition: &FieldDefinition) -> Result<(), ArchiveError> {
@@ -221,6 +240,25 @@ impl ArchiveChecker {
                 }
                 depths.insert(id, Some(depth));
             }
+        }
+        Ok(())
+    }
+
+    fn check_person(&mut self, person: &ArchivedPerson) -> Result<(), Reason> {
+        let id = person.id.0;
+        // People have no last ID, since a restore does not keep theirs.
+        if !(1..=MAX_ARCHIVE_ID).contains(&id) {
+            return Err(Reason(format!("the ID must be from 1 to {MAX_ARCHIVE_ID}")));
+        }
+        check_name(&person.name)?;
+        if self.people.len() >= MAX_ARCHIVE_PEOPLE {
+            return Err(Reason(format!(
+                "an archive can list at most {MAX_ARCHIVE_PEOPLE} people"
+            )));
+        }
+        unused(self.people.insert(id, person.clone()).is_none())?;
+        if !self.person_names.insert(person.name.to_lowercase()) {
+            return Err("another person has the same name".into());
         }
         Ok(())
     }
@@ -347,6 +385,15 @@ impl ArchiveChecker {
         }
         check_time(&comment.created_at)?;
         check_time(&comment.updated_at)?;
+        if let Some(author) = &comment.author {
+            let id = author.id.0;
+            let Some(person) = self.people.get(&id) else {
+                return Err(Reason(format!("person {id} is not listed")));
+            };
+            if person.name != author.name || person.removed != author.removed {
+                return Err(Reason(format!("its author differs from person {id}")));
+            }
+        }
         unused(self.comments.insert(comment.id.0))
     }
 }
@@ -406,7 +453,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::{FieldKey, FieldType, LocationId};
+    use crate::{FieldKey, FieldType, LocationId, PersonId};
 
     const TIME: &str = "2026-01-31T13:45:00.000Z";
     const LAST: LastIds = LastIds {
@@ -620,6 +667,66 @@ mod tests {
         assert_refused(fed().tag(&tag(1, "Metal")), "tag 1", "used twice");
     }
 
+    fn person(id: i64, name: &str) -> ArchivedPerson {
+        ArchivedPerson {
+            id: PersonId(id),
+            name: name.to_owned(),
+            removed: false,
+        }
+    }
+
+    #[test]
+    fn a_person_is_listed_once_by_id_and_by_name() {
+        let mut checker = fed();
+        checker.person(&person(1, "Ärlig")).unwrap();
+
+        for (refused, record, reason) in [
+            (person(1, "Bo"), "person 1", "used twice"),
+            (person(2, "äRLIG"), "person 2", "same name"),
+            (person(0, "Bo"), "person 0", "from 1 to"),
+            (
+                person(1 << 53, "Bo"),
+                "person 9007199254740992",
+                "from 1 to",
+            ),
+            (person(3, " Bo"), "person 3", "space around it"),
+            (person(3, ""), "person 3", "empty"),
+        ] {
+            let mut checker = fed();
+            checker.person(&person(1, "Ärlig")).unwrap();
+
+            assert_refused(checker.person(&refused), record, reason);
+        }
+    }
+
+    #[test]
+    fn the_author_of_a_comment_is_a_listed_person_as_listed() {
+        let written_by = |author: Value| {
+            let mut checker = fed();
+            checker.person(&person(1, "Ann")).unwrap();
+            checker.comment(&comment(json!({"id": 2, "author": author})))
+        };
+
+        let listed = json!({"id": 1, "name": "Ann", "removed": false});
+        assert_eq!(written_by(listed), Ok(()));
+        for (author, reason) in [
+            (
+                json!({"id": 2, "name": "Ann", "removed": false}),
+                "person 2 is not listed",
+            ),
+            (
+                json!({"id": 1, "name": "ann", "removed": false}),
+                "differs from person 1",
+            ),
+            (
+                json!({"id": 1, "name": "Ann", "removed": true}),
+                "differs from person 1",
+            ),
+        ] {
+            assert_refused(written_by(author), "comment 2", reason);
+        }
+    }
+
     #[test]
     fn custom_values_are_held_to_the_size_limit() {
         let mut checker = fed();
@@ -696,6 +803,17 @@ mod tests {
         let one_more = checker.tag(&tag(1_000_001, "one more"));
 
         assert_refused(one_more, "tag 1000001", "at most 1000000 tags");
+    }
+
+    #[test]
+    fn an_archive_lists_at_most_10_000_people() {
+        let mut checker = fed();
+        checker.people = (1..10_000).map(|id| (id, person(id, "listed"))).collect();
+
+        checker.person(&person(10_000, "last")).unwrap();
+        let one_more = checker.person(&person(10_001, "one more"));
+
+        assert_refused(one_more, "person 10001", "at most 10000 people");
     }
 
     #[test]

@@ -10,12 +10,13 @@ use std::time::Duration;
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, header};
 use common::archive::{database, inventory, read, sha256, temporary_files};
-use common::{TEST_KEY, problem, serve, service};
+use common::{PASSWORD, TEST_KEY, add_person, problem, serve, service};
 use flate2::read::GzDecoder;
 #[cfg(unix)]
 use prince_inventory_core::DeleteMode;
 use prince_inventory_core::{
-    AttachmentTarget, EntityType, ItemDraft, LocationDraft, PageRequest, ProblemDetails,
+    AttachmentTarget, CommentTarget, EntityType, ItemDraft, ItemId, LocationDraft, PageRequest,
+    ProblemDetails,
 };
 #[cfg(unix)]
 use prince_inventory_server::ConnectionLimits;
@@ -71,14 +72,13 @@ async fn records(service: &Service) -> Value {
     }
     for id in 1..=2 {
         let id = prince_inventory_core::CommentId(id);
-        let mut archived = json!(service.get_comment(id).await.unwrap());
-        archived.as_object_mut().unwrap().remove("author");
-        comments.push(archived);
+        comments.push(service.get_comment(id).await.unwrap());
     }
     json!({
         "format": "prince-inventory",
-        "version": 4,
+        "version": 5,
         "last_ids": {"item": 2, "location": 2, "tag": 2, "attachment": 2, "comment": 3},
+        "people": [],
         "fields": fields,
         "locations": locations,
         "tags": tags,
@@ -103,6 +103,7 @@ async fn inventory_json_holds_every_record_in_its_order_and_leaves_no_file() {
         "format",
         "version",
         "last_ids",
+        "people",
         "fields",
         "locations",
         "tags",
@@ -112,6 +113,33 @@ async fn inventory_json_holds_every_record_in_its_order_and_leaves_no_file() {
     ];
     let places = members.map(|member| content.find(&format!("\"{member}\":")).unwrap());
     assert!(places.is_sorted(), "{places:?}");
+}
+
+#[tokio::test]
+async fn every_person_is_listed_with_nothing_to_sign_in_with() {
+    let (service, dir) = inventory().await;
+    service.set_first_person("Ann", PASSWORD).await.unwrap();
+    let bo = add_person(dir.path(), "Bo").await;
+    sqlx::query("UPDATE users SET removed_at = '2030-01-01T00:00:00.000Z' WHERE id = ?")
+        .bind(bo.0)
+        .execute(&database(&dir).await)
+        .await
+        .unwrap();
+    let target = CommentTarget::Item(ItemId(1));
+    let comment = service.create_comment_by(Some(bo), target, "Oiled");
+    comment.await.unwrap();
+
+    let content = read(service.export_inventory().await.unwrap()).await;
+
+    let content = String::from_utf8(content).unwrap();
+    let document: Value = serde_json::from_str(&content).unwrap();
+    let ann = json!({"id": 1, "name": "Ann", "removed": false});
+    let bo = json!({"id": bo.0, "name": "Bo", "removed": true});
+    assert_eq!(document["people"], json!([ann, bo]));
+    assert_eq!(document["comments"][2]["author"], bo);
+    for secret in ["password", "token", "secret"] {
+        assert!(!content.contains(secret), "{secret} is in {content}");
+    }
 }
 
 #[tokio::test]
@@ -126,6 +154,7 @@ async fn an_empty_inventory_has_no_records_and_no_last_ids() {
         json!({"item": 0, "location": 0, "tag": 0, "attachment": 0, "comment": 0})
     );
     for kind in [
+        "people",
         "fields",
         "locations",
         "tags",

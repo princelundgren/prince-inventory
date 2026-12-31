@@ -7,10 +7,10 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use prince_inventory_core::{
     ARCHIVE_FORMAT, ARCHIVE_VERSION, ArchiveChecker, ArchiveError, ArchivedAttachment,
-    ArchivedItem, AttachmentId, Comment, CommentId, CommentTarget, LastIds, MAX_ARCHIVE_JSON_BYTES,
-    MAX_ARCHIVE_RECORD_BYTES, Sha256Digest,
+    ArchivedItem, ArchivedPerson, AttachmentId, LastIds, MAX_ARCHIVE_JSON_BYTES,
+    MAX_ARCHIVE_RECORD_BYTES, PersonId, Sha256Digest,
 };
-use serde::{Serialize, Serializer};
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
@@ -206,6 +206,18 @@ impl Service {
         )?;
         let mut inventory = InventoryWriter::new(file, last_ids)?;
 
+        inventory
+            .copy_section(
+                &mut tx,
+                stop,
+                ("people", "person"),
+                "SELECT id, name, removed_at IS NOT NULL AS removed FROM users \
+                 WHERE id > ? ORDER BY id LIMIT ?",
+                archived_person_from_row,
+                |person| checker.person(person),
+            )
+            .await?;
+
         inventory.section("fields");
         // At most a hundred for each entity type, so they are not paged.
         let rows = sqlx::query(select_fields!("ORDER BY entity_type, sort_order, key"))
@@ -225,7 +237,7 @@ impl Service {
             .copy_section(
                 &mut tx,
                 stop,
-                "location",
+                ("locations", "location"),
                 SELECT_ARCHIVED_LOCATIONS,
                 location_from_row,
                 |location| checker.location(location),
@@ -235,7 +247,7 @@ impl Service {
             .copy_section(
                 &mut tx,
                 stop,
-                "tag",
+                ("tags", "tag"),
                 "SELECT id, name FROM tags WHERE id > ? ORDER BY id LIMIT ?",
                 tag_from_row,
                 |tag| checker.tag(tag),
@@ -245,7 +257,7 @@ impl Service {
             .copy_section(
                 &mut tx,
                 stop,
-                "item",
+                ("items", "item"),
                 SELECT_ARCHIVED_ITEMS,
                 archived_item_from_row,
                 |item| checker.item(item),
@@ -255,7 +267,7 @@ impl Service {
             .copy_section(
                 &mut tx,
                 stop,
-                "attachment",
+                ("attachments", "attachment"),
                 SELECT_ARCHIVED_ATTACHMENTS,
                 archived_attachment_from_row,
                 |archived| {
@@ -273,49 +285,15 @@ impl Service {
             .copy_section(
                 &mut tx,
                 stop,
-                "comment",
+                ("comments", "comment"),
                 select_comments!("WHERE id > ? ORDER BY id LIMIT ?"),
-                |row| comment_from_row(row).map(ArchivedComment),
-                |archived| checker.comment(&archived.0),
+                comment_from_row,
+                |comment| checker.comment(comment),
             )
             .await?;
 
         checker.finish()?;
         Ok((inventory.finish(stop).await?, files))
-    }
-}
-
-/// A comment as archive version 4 has it, without its author.
-struct ArchivedComment(Comment);
-
-impl Serialize for ArchivedComment {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        #[derive(Serialize)]
-        struct Members<'a> {
-            id: CommentId,
-            #[serde(flatten)]
-            target: CommentTarget,
-            body: &'a str,
-            created_at: &'a str,
-            updated_at: &'a str,
-        }
-        // Names every field, so that a new one is not left out unnoticed.
-        let Comment {
-            id,
-            target,
-            body,
-            created_at,
-            updated_at,
-            author: _,
-        } = &self.0;
-        let members = Members {
-            id: *id,
-            target: *target,
-            body,
-            created_at,
-            updated_at,
-        };
-        members.serialize(serializer)
     }
 }
 
@@ -425,18 +403,18 @@ impl InventoryWriter {
         Ok(())
     }
 
-    /// Writes the section `{kind}s` from `sql`, which takes the ID to go on after and how many
-    /// rows to read.
+    /// Writes `section`, whose records an error calls `kind`, from `sql`, which takes the ID to go
+    /// on after and how many rows to read.
     async fn copy_section<T: Serialize>(
         &mut self,
         conn: &mut SqliteConnection,
         stop: &CancellationToken,
-        kind: &str,
+        (section, kind): (&str, &str),
         sql: &'static str,
         read: impl Fn(&SqliteRow) -> Result<T, sqlx::Error>,
         mut check: impl FnMut(&T) -> Result<(), ArchiveError>,
     ) -> ServiceResult<()> {
-        self.section(&format!("{kind}s"));
+        self.section(section);
         let mut after = i64::MIN;
         loop {
             let rows = sqlx::query(sql)
@@ -600,6 +578,14 @@ async fn last_ids(conn: &mut SqliteConnection) -> ServiceResult<LastIds> {
         tag: last("tag")?,
         attachment: last("attachment")?,
         comment: last("comment")?,
+    })
+}
+
+fn archived_person_from_row(row: &SqliteRow) -> Result<ArchivedPerson, sqlx::Error> {
+    Ok(ArchivedPerson {
+        id: PersonId(row.try_get("id")?),
+        name: row.try_get("name")?,
+        removed: row.try_get("removed")?,
     })
 }
 

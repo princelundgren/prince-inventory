@@ -7,10 +7,10 @@ use std::path::{Path, PathBuf};
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use prince_inventory_core::{
-    ARCHIVE_FORMAT, ARCHIVE_VERSION, ArchiveChecker, ArchivedAttachment, ArchivedItem, Attachment,
-    AttachmentId, AttachmentTarget, Comment, CommentId, CommentTarget, FieldDefinition, Filename,
-    Item, ItemId, LastIds, Location, LocationId, MimeType, PictureId, Quantity, Sha256Digest, Tag,
-    TagId,
+    ARCHIVE_FORMAT, ARCHIVE_VERSION, ArchiveChecker, ArchivedAttachment, ArchivedItem,
+    ArchivedPerson, Attachment, AttachmentId, AttachmentTarget, Comment, CommentId, CommentTarget,
+    FieldDefinition, Filename, Item, ItemId, LastIds, Location, LocationId, MimeType, PictureId,
+    Quantity, Sha256Digest, Tag, TagId,
 };
 use prince_inventory_server::db;
 use prince_inventory_server::service::Service;
@@ -143,6 +143,7 @@ struct InventoryDocument {
     format: &'static str,
     version: u32,
     last_ids: LastIds,
+    people: Vec<ArchivedPerson>,
     fields: Vec<FieldDefinition>,
     locations: Vec<Location>,
     tags: Vec<Tag>,
@@ -363,6 +364,7 @@ fn expand_seed(raw: RawSeedData) -> Result<InventoryDocument, Box<dyn Error>> {
         format: ARCHIVE_FORMAT,
         version: ARCHIVE_VERSION,
         last_ids,
+        people: Vec::new(),
         fields,
         locations,
         tags,

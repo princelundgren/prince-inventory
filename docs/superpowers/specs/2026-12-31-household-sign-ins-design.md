@@ -109,10 +109,10 @@ The existing password becomes a person named `admin`, who gets the codes, passke
 
 Archive version 5 adds `people` (ID, name, removed) and each comment's author. No password, code, passkey, key or link is exported.
 
-- A restore matches people by name, ignoring case, and uses the person the server has. Others are added without a way to sign in: a removed one stays removed, and for the rest anyone signed in can make a join link. IDs of people are therefore not preserved. The limit of 20 does not stop a restore.
+- A restore matches people by name, ignoring case, and uses the person the server has. Others are added without a way to sign in: a removed one stays removed, and for the rest anyone signed in can make a join link. IDs of people are therefore not preserved. The limit of 20 does not stop a restore. A restore that would leave more than 10,000 people, the most an archive can list, is refused.
 - Restoring the same archive twice still succeeds: only comment authors are compared, by name ignoring case. Other people, and whether an author is removed, do not count. After an author is renamed in between, the second restore is refused and changes nothing.
 - People do not count when a restore asks whether the inventory is empty.
-- Comments from versions 1 to 4 have no author.
+- Comments from versions 1 to 4 have no author. Restoring such an archive over the same data compares no authors, so it still succeeds after the upgrade has given those comments one.
 
 ## Docs that change with it
 
