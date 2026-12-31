@@ -1,6 +1,7 @@
 //! What a person changes about themselves.
 
-use prince_inventory_core::{Person, validate_name};
+use prince_inventory_core::{Person, PersonId, validate_name};
+use sqlx::sqlite::SqliteConnection;
 
 use super::admin::hash;
 use super::codes::Outcome;
@@ -70,4 +71,20 @@ impl Service {
         tx.commit().await?;
         Ok(Person { id, name })
     }
+}
+
+/// The person named `name`, ignoring case, removed ones included, with the name as stored.
+pub(super) async fn person_named(
+    conn: &mut SqliteConnection,
+    name: &str,
+) -> ServiceResult<(PersonId, String)> {
+    let found: Option<(i64, String)> =
+        sqlx::query_as("SELECT id, name FROM users WHERE name_key = ?")
+            .bind(name.trim().to_lowercase())
+            .fetch_optional(conn)
+            .await?;
+    let (id, name) = found.ok_or_else(|| {
+        ServiceError::Conflict(format!("there is no person named '{}'", name.trim()))
+    })?;
+    Ok((PersonId(id), name))
 }

@@ -517,7 +517,9 @@ async fn a_file_whose_session_was_reset_while_it_arrived_is_not_imported() {
     let held = HeldRequest::open(&base, "POST", "import/homebox", &head, FILE).await;
 
     let pool = database(&dir).await;
-    reset_password(&pool, "a new admin password").await.unwrap();
+    reset_password(&pool, None, "a new admin password")
+        .await
+        .unwrap();
 
     assert_eq!(held.send_body().await, "HTTP/1.1 401 Unauthorized");
     assert_eq!(items(&service).await, []);

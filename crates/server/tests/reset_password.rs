@@ -11,7 +11,8 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use common::service;
+use common::{add_person, service};
+use prince_inventory_core::PersonId;
 use prince_inventory_server::db;
 use prince_inventory_server::service::Service;
 use sqlx::SqlitePool;
@@ -72,6 +73,15 @@ fn reset(dir: &Path, input: &str) -> Output {
     )
 }
 
+fn reset_named(dir: &Path, name: &str, input: &str) -> Output {
+    let url = database_url(dir);
+    reset_with(
+        dir,
+        &["--database-url", &url, "reset-password", name],
+        input,
+    )
+}
+
 fn reset_with(dir: &Path, args: &[&str], input: &str) -> Output {
     let mut child = binary(dir).args(args).spawn().unwrap();
     let stdin = child.stdin.as_mut().unwrap();
@@ -115,6 +125,172 @@ async fn pool(dir: &Path) -> SqlitePool {
 /// A service on the same database as a running server, with a directory of its own.
 async fn beside_server(dir: &Path) -> Service {
     Service::open(pool(dir).await, dir.join("test-attachments")).unwrap()
+}
+
+async fn run_sql(dir: &Path, sql: &'static str) {
+    sqlx::raw_sql(sql).execute(&pool(dir).await).await.unwrap();
+}
+
+async fn strings(dir: &Path, sql: &'static str) -> Vec<String> {
+    sqlx::query_scalar(sql)
+        .fetch_all(&pool(dir).await)
+        .await
+        .unwrap()
+}
+
+/// Ann and Bo, who can both sign in with [`OLD`].
+async fn two_people() -> (Service, tempfile::TempDir, PersonId) {
+    let (service, dir) = service().await;
+    service.set_first_person("Ann", OLD).await.unwrap();
+    let bo = add_person(dir.path(), "Bo").await;
+    (service, dir, bo)
+}
+
+/// A session, a passkey, an API key and codes for Ann and for Bo.
+async fn give_both_every_way_in(dir: &Path, bo: PersonId) {
+    codes::turn_codes_on(dir, &["ABCDEFGHIJKLMNOP"]).await;
+    codes::turn_codes_on_for(dir, bo, &["BCDEFGHIJKLMNOPA"]).await;
+    run_sql(
+        dir,
+        "INSERT INTO sessions (token_hash, expires_at, user_id) \
+             SELECT name, '9999', id FROM users; \
+         INSERT INTO passkeys (user_id, name, host, credential_id, credential) \
+             SELECT id, name, 'localhost', CAST(name AS BLOB), '{}' FROM users; \
+         INSERT INTO api_keys (name, scope, token_hash, user_id) \
+             SELECT name || '''s tablet', 'read', name, id FROM users",
+    )
+    .await;
+}
+
+/// Every way in that has an owner, as `kind of name`.
+async fn ways_in(dir: &Path) -> Vec<String> {
+    strings(
+        dir,
+        "SELECT kind || ' of ' || users.name FROM \
+             (SELECT 'codes' AS kind, user_id FROM codes \
+              UNION ALL SELECT 'recovery code', user_id FROM recovery_codes \
+              UNION ALL SELECT 'passkey', user_id FROM passkeys \
+              UNION ALL SELECT 'session', user_id FROM sessions \
+              UNION ALL SELECT 'key', user_id FROM api_keys WHERE user_id IS NOT NULL) \
+         JOIN users ON users.id = user_id ORDER BY 1",
+    )
+    .await
+}
+
+async fn hashes(dir: &Path) -> Vec<String> {
+    let sql = "SELECT IFNULL(password_hash, '') FROM users ORDER BY id";
+    strings(dir, sql).await
+}
+
+#[tokio::test]
+async fn with_two_passwords_the_name_cannot_be_left_out() {
+    let (_service, dir, _bo) = two_people().await;
+    let before = hashes(dir.path()).await;
+
+    let output = reset(dir.path(), &format!("{NEW}\n"));
+
+    assert!(!output.status.success(), "{output:?}");
+    let said = String::from_utf8(output.stderr).unwrap();
+    assert!(said.contains("Ann") && said.contains("Bo"), "{said}");
+    assert_eq!(hashes(dir.path()).await, before);
+}
+
+#[tokio::test]
+async fn a_name_nobody_has_is_refused() {
+    let (_service, dir, _bo) = two_people().await;
+    let before = hashes(dir.path()).await;
+
+    let output = reset_named(dir.path(), "Cy", &format!("{NEW}\n"));
+
+    assert!(!output.status.success(), "{output:?}");
+    let said = String::from_utf8(output.stderr).unwrap();
+    assert!(said.contains("no person named 'Cy'"), "{said}");
+    assert!(output.stdout.is_empty());
+    assert_eq!(hashes(dir.path()).await, before);
+}
+
+#[tokio::test]
+async fn a_reset_is_for_the_named_person_alone() {
+    let (service, dir, bo) = two_people().await;
+    give_both_every_way_in(dir.path(), bo).await;
+    let unjoined = "INSERT INTO users (name, name_key) VALUES ('Cy', 'cy')";
+    run_sql(dir.path(), unjoined).await;
+    let bos_hash = hashes(dir.path()).await[1].clone();
+
+    let output = reset_named(dir.path(), " ANN ", &format!("{NEW}\n"));
+
+    assert!(output.status.success(), "{output:?}");
+    // Every session ends, Bo's too.
+    assert_eq!(
+        ways_in(dir.path()).await,
+        [
+            "codes of Bo",
+            "key of Ann",
+            "key of Bo",
+            "passkey of Bo",
+            "recovery code of Bo"
+        ]
+    );
+    assert_eq!(hashes(dir.path()).await[1], bos_hash);
+    assert!(service.check_password(NEW).await.unwrap());
+    let said = String::from_utf8(output.stdout).unwrap();
+    let lines: Vec<&str> = said.lines().map(str::trim).collect();
+    let expected = [
+        "Ann's tablet",
+        "Ann (joined)",
+        "Bo (joined)",
+        "Cy (not joined)",
+    ];
+    for shown in expected {
+        assert!(lines.contains(&shown), "{shown}: {said}");
+    }
+    assert!(!said.contains("Bo's tablet"), "{said}");
+}
+
+#[tokio::test]
+async fn whose_password_it_replaces_is_said_before_it_is_read() {
+    let (service, dir) = service().await;
+    service.set_first_person("Ann", OLD).await.unwrap();
+    let unjoined = "INSERT INTO users (name, name_key) VALUES ('Cy', 'cy')";
+    run_sql(dir.path(), unjoined).await;
+    let url = database_url(dir.path());
+    let mut command = binary(dir.path());
+    command.args(["--database-url", &url, "reset-password"]);
+    let mut child = Running(command.spawn().unwrap());
+    let output = BufReader::new(child.0.stdout.take().unwrap());
+    let (said, says) = mpsc::channel();
+    thread::spawn(move || {
+        for line in output.lines().map_while(Result::ok) {
+            let _ = said.send(line);
+        }
+    });
+
+    // Standard input stays open and empty, so the process still waits for the password.
+    let line = says
+        .recv_timeout(DEADLINE)
+        .expect("a line before the input");
+
+    assert!(line.contains("password of Ann"), "{line}");
+}
+
+#[tokio::test]
+async fn a_removed_person_is_brought_back_also_past_twenty() {
+    let (service, dir) = service().await;
+    service.set_first_person("Ann", OLD).await.unwrap();
+    run_sql(
+        dir.path(),
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 19) \
+             INSERT INTO users (name, name_key) SELECT 'p' || i, 'p' || i FROM n; \
+         INSERT INTO users (name, name_key, removed_at) VALUES ('Bo', 'bo', '2030-01-01')",
+    )
+    .await;
+
+    let output = reset_named(dir.path(), "bo", &format!("{NEW}\n"));
+
+    assert!(output.status.success(), "{output:?}");
+    let able = "SELECT name FROM users \
+                WHERE password_hash IS NOT NULL AND removed_at IS NULL ORDER BY name";
+    assert_eq!(strings(dir.path(), able).await, ["Ann", "Bo"]);
 }
 
 #[tokio::test]

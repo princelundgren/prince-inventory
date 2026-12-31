@@ -3,11 +3,12 @@ use std::sync::LazyLock;
 use password_auth::VerifyError;
 use prince_inventory_core::{PersonId, validate_name, validate_password};
 use sqlx::SqlitePool;
-use sqlx::sqlite::SqliteExecutor;
+use sqlx::sqlite::{SqliteConnection, SqliteExecutor};
 
-use super::{Service, ServiceResult};
+use super::people::person_named;
+use super::{Service, ServiceError, ServiceResult};
 
-/// The person that first-run setup makes, and the one [`reset_password`] is for.
+/// The person that first-run setup makes.
 pub(crate) const FIRST_PERSON: PersonId = PersonId(1);
 
 /// Checked against where there is no hash, so that such a miss takes as long as a wrong password.
@@ -137,20 +138,59 @@ async fn verify(password: &str, hash: Option<String>) -> ServiceResult<Option<St
     }
 }
 
-/// Replaces the first person's password, turns their codes off, removes their passkeys and ends
-/// every session. With no person yet, makes one named `admin`. Returns the names of the API
-/// keys, which stay valid.
-pub async fn reset_password(pool: &SqlitePool, password: &str) -> ServiceResult<Vec<String>> {
+/// What [`reset_password`] leaves, for the command to report.
+#[derive(Debug)]
+pub struct PasswordReset {
+    /// The name of the person whose password it is.
+    pub person: String,
+    /// The names of the API keys that are theirs or nobody's, which stay valid.
+    pub api_keys: Vec<String>,
+    /// Everyone who is not removed, by name, each marked `(joined)` or `(not joined)`.
+    pub people: Vec<String>,
+}
+
+/// The name of the person [`reset_password`] would be for, or `None` while there is nobody, when
+/// it would make `admin`. Fails as it does.
+pub async fn person_to_reset(
+    pool: &SqlitePool,
+    name: Option<&str>,
+) -> ServiceResult<Option<String>> {
+    let mut conn = pool.acquire().await?;
+    let target = reset_target(&mut conn, name).await?;
+    Ok(target.map(|(_, name)| name))
+}
+
+/// Sets the password of the person named `name`, ignoring case, turns their codes off, removes
+/// their passkeys, brings them back if they were removed and ends every session. The name may be
+/// left out while only one person can sign in. With no person yet, makes one named `admin`.
+pub async fn reset_password(
+    pool: &SqlitePool,
+    name: Option<&str>,
+    password: &str,
+) -> ServiceResult<PasswordReset> {
     let hash = hash(password).await?;
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    sqlx::query(
-        "INSERT INTO users (id, name, name_key, password_hash) VALUES (?, 'admin', 'admin', ?) \
-         ON CONFLICT (id) DO UPDATE SET password_hash = excluded.password_hash",
-    )
-    .bind(FIRST_PERSON.0)
-    .bind(hash)
-    .execute(&mut *tx)
-    .await?;
+    let (person, name) = match reset_target(&mut tx, name).await? {
+        Some((person, name)) => {
+            sqlx::query("UPDATE users SET password_hash = ?, removed_at = NULL WHERE id = ?")
+                .bind(hash)
+                .bind(person.0)
+                .execute(&mut *tx)
+                .await?;
+            (person, name)
+        }
+        None => {
+            sqlx::query(
+                "INSERT INTO users (id, name, name_key, password_hash) \
+                 VALUES (?, 'admin', 'admin', ?)",
+            )
+            .bind(FIRST_PERSON.0)
+            .bind(hash)
+            .execute(&mut *tx)
+            .await?;
+            (FIRST_PERSON, "admin".to_owned())
+        }
+    };
     sqlx::query("DELETE FROM sessions")
         .execute(&mut *tx)
         .await?;
@@ -159,16 +199,52 @@ pub async fn reset_password(pool: &SqlitePool, password: &str) -> ServiceResult<
         "DELETE FROM recovery_codes WHERE user_id = ?",
         "DELETE FROM passkeys WHERE user_id = ?",
     ] {
-        sqlx::query(sql)
-            .bind(FIRST_PERSON.0)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(sql).bind(person.0).execute(&mut *tx).await?;
     }
-    let keys = sqlx::query_scalar("SELECT name FROM api_keys ORDER BY name")
-        .fetch_all(&mut *tx)
-        .await?;
+    let api_keys = sqlx::query_scalar(
+        "SELECT name FROM api_keys WHERE user_id = ? OR user_id IS NULL ORDER BY name",
+    )
+    .bind(person.0)
+    .fetch_all(&mut *tx)
+    .await?;
+    let people = sqlx::query_scalar(
+        "SELECT name || IIF(password_hash IS NULL, ' (not joined)', ' (joined)') \
+         FROM users WHERE removed_at IS NULL ORDER BY name_key",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
     tx.commit().await?;
-    Ok(keys)
+    Ok(PasswordReset {
+        person: name,
+        api_keys,
+        people,
+    })
+}
+
+/// Who a password reset is for; `None` while there is nobody at all.
+async fn reset_target(
+    conn: &mut SqliteConnection,
+    name: Option<&str>,
+) -> ServiceResult<Option<(PersonId, String)>> {
+    if let Some(name) = name {
+        return person_named(conn, name).await.map(Some);
+    }
+    let sql = concat!("SELECT id, name FROM users WHERE ", can_sign_in!());
+    let mut able: Vec<(i64, String)> = sqlx::query_as(sql).fetch_all(&mut *conn).await?;
+    if able.len() == 1 {
+        return Ok(able.pop().map(|(id, name)| (PersonId(id), name)));
+    }
+    let names: Vec<String> =
+        sqlx::query_scalar("SELECT name FROM users WHERE removed_at IS NULL ORDER BY name_key")
+            .fetch_all(conn)
+            .await?;
+    if names.is_empty() {
+        return Ok(None);
+    }
+    Err(ServiceError::Conflict(format!(
+        "name the person whose password to reset, one of: {}",
+        names.join(", ")
+    )))
 }
 
 /// The person with the lowest ID who can sign in.

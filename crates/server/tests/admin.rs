@@ -90,7 +90,7 @@ async fn a_reset_keeps_the_persons_name() {
     let (service, dir) = service().await;
     service.set_first_person("Ann", PASSWORD).await.unwrap();
 
-    reset_password(&pool(&dir).await, "the new password")
+    reset_password(&pool(&dir).await, None, "the new password")
         .await
         .unwrap();
 
@@ -102,7 +102,9 @@ async fn a_reset_keeps_the_persons_name() {
 async fn a_reset_with_nobody_yet_makes_a_person_named_admin() {
     let (_service, dir) = service().await;
 
-    reset_password(&pool(&dir).await, PASSWORD).await.unwrap();
+    reset_password(&pool(&dir).await, None, PASSWORD)
+        .await
+        .unwrap();
 
     assert_eq!(
         names(&dir).await,

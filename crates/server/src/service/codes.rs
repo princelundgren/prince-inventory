@@ -664,7 +664,9 @@ mod tests {
             .verified_password_hash(PersonId(1), PASSWORD)
             .await
             .unwrap();
-        reset_password(&pool, "the new password").await.unwrap();
+        reset_password(&pool, None, "the new password")
+            .await
+            .unwrap();
         turn_on(&pool).await;
 
         let outcome = service

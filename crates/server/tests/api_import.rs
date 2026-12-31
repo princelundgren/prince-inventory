@@ -137,7 +137,9 @@ async fn an_import_whose_session_was_reset_while_held_open_is_not_unpacked() {
     let held = held(&base, &format!("Cookie: pinv_session={session}\r\n")).await;
 
     let pool = common::archive::database(&dir).await;
-    reset_password(&pool, "a new admin password").await.unwrap();
+    reset_password(&pool, None, "a new admin password")
+        .await
+        .unwrap();
 
     assert_eq!(held.send_body().await, "HTTP/1.1 401 Unauthorized");
     assert_eq!(temporary_files(&dir), 0);

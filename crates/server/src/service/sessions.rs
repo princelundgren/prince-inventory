@@ -227,7 +227,9 @@ mod tests {
         let started = service.start_session_for(ann, &checked, None).await;
         assert!(started.unwrap().is_ok());
 
-        reset_password(&pool, "the new password").await.unwrap();
+        reset_password(&pool, None, "the new password")
+            .await
+            .unwrap();
 
         let refused = service.start_session_for(ann, &checked, None).await;
         assert_eq!(refused.unwrap(), Err(Refusal::Stale));
