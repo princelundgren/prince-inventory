@@ -94,7 +94,7 @@ impl Checked {
     async fn then(&self, meanwhile: Meanwhile) {
         match meanwhile {
             Meanwhile::Reset => {
-                reset_password(&self.pool, "the new password")
+                reset_password(&self.pool, None, "the new password")
                     .await
                     .unwrap();
             }

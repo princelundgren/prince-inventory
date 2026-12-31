@@ -78,9 +78,14 @@ struct Args {
 enum Command {
     /// Print the OpenAPI description of the API and exit, without touching any file.
     Openapi,
-    /// Set a new password, read from the terminal or standard input, turn codes off, remove
-    /// every passkey and end every session.
-    ResetPassword,
+    /// Set a person's new password, read from the terminal or standard input, turn their codes
+    /// off, remove their passkeys and end every session.
+    ResetPassword {
+        /// Who it is for; may be left out while only one person can sign in.
+        name: Option<String>,
+    },
+    /// Remove a person: their password, codes, passkeys, sessions and API keys are deleted.
+    RemovePerson { name: String },
 }
 
 #[tokio::main]
@@ -91,7 +96,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("{}", openapi_document().to_pretty_json()?);
             return Ok(());
         }
-        Some(Command::ResetPassword) => return reset_password(&args.database_url).await,
+        Some(Command::ResetPassword { name }) => {
+            return reset_password(&args.database_url, name.as_deref()).await;
+        }
+        Some(Command::RemovePerson { name }) => {
+            return remove_person(&args.database_url, &name).await;
+        }
         None => {}
     }
 
@@ -190,29 +200,62 @@ async fn set_password_from_environment(service: &Service) -> Result<(), String> 
     Ok(())
 }
 
-async fn reset_password(database_url: &str) -> Result<(), Box<dyn std::error::Error>> {
+/// The database of a server, which a command on the server changes while the server runs.
+async fn open_database(database_url: &str) -> Result<SqlitePool, String> {
     let pool = db::connect_existing_sqlite(database_url)
         .await
         // `main` would print the error's Debug form.
         .map_err(|error| format!("cannot open the database {database_url}: {error}"))?;
     migrate(&pool, database_url).await?;
+    Ok(pool)
+}
+
+async fn reset_password(
+    database_url: &str,
+    name: Option<&str>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let pool = open_database(database_url).await?;
+    let person = service::person_to_reset(&pool, name)
+        .await
+        .map_err(|error| error.to_string())?;
+    match &person {
+        Some(person) => println!("Replacing the password of {}.", visible(person)),
+        None => println!("Nobody has a password yet: making a person named admin."),
+    }
     let password = read_new_password()?;
-    let keys = service::reset_password(&pool, &password)
+    // The name just shown, so that another person joining meanwhile changes nothing.
+    let reset = service::reset_password(&pool, person.as_deref(), &password)
         .await
         .map_err(|error| error.to_string())?;
     pool.close().await;
 
+    let person = visible(&reset.person);
     println!(
-        "The password is reset, codes are off, passkeys are removed and every session has ended."
+        "The password of {person} is reset, codes are off, passkeys are removed and every session \
+         has ended."
     );
-    if keys.is_empty() {
-        println!("There are no API keys.");
+    if reset.api_keys.is_empty() {
+        println!("There are no API keys of {person}.");
     } else {
-        println!("These API keys still work:");
-        for name in keys {
+        println!("These API keys of {person} still work:");
+        for name in reset.api_keys {
             println!("  {}", visible(&name));
         }
     }
+    println!("These are the people; remove anyone you do not know:");
+    for name in reset.people {
+        println!("  {}", visible(&name));
+    }
+    Ok(())
+}
+
+async fn remove_person(database_url: &str, name: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let pool = open_database(database_url).await?;
+    let removed = service::remove_person_named(&pool, name)
+        .await
+        .map_err(|error| error.to_string())?;
+    pool.close().await;
+    println!("{} is removed.", visible(&removed));
     Ok(())
 }
 

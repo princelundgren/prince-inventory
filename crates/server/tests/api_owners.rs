@@ -75,7 +75,7 @@ impl Household {
     }
 
     async fn log_in(&self, code: &str) -> Response {
-        let body = json!({ "password": PASSWORD, "code": code });
+        let body = json!({ "name": "Ann", "password": PASSWORD, "code": code });
         self.post("auth/login", "", body).await
     }
 
@@ -362,7 +362,7 @@ async fn a_reset_password_leaves_others_codes_and_passkeys() {
     add_passkey(base, site, &home.bos_cookie, &mut Device::new(), "phone").await;
     turn_codes_on_for(home.dir.path(), home.bo, &[BOS_RECOVERY]).await;
 
-    prince_inventory_server::service::reset_password(&home.pool, "the new password")
+    prince_inventory_server::service::reset_password(&home.pool, Some("Ann"), "the new password")
         .await
         .unwrap();
 

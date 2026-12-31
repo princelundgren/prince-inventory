@@ -48,6 +48,7 @@ pub(super) async fn session(
     Ok(axum::Json(SessionState {
         state,
         passkeys,
+        name_needed: service.name_needed().await?,
         person,
     }))
 }
@@ -74,7 +75,7 @@ pub(super) async fn set_up(
     ))
 }
 
-/// Sign in with the password and, while codes are on, a code
+/// Sign in with the password, the name where one is needed and, while codes are on, a code
 #[utoipa::path(
     post,
     path = "/auth/login",
@@ -87,7 +88,9 @@ pub(super) async fn log_in(
     jar: CookieJar,
     SecretBody(request): SecretBody<LoginRequest>,
 ) -> Result<(StatusCode, CookieJar), ApiError> {
-    let token = sign_in.log_in(request.password, request.code).await?;
+    let token = sign_in
+        .log_in(request.name, request.password, request.code)
+        .await?;
     Ok((
         StatusCode::NO_CONTENT,
         jar.add(session_cookie(token, &headers)),

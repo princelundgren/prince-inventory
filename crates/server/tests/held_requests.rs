@@ -21,7 +21,9 @@ async fn session(service: &Service) -> String {
 async fn reset(dir: &TempDir) {
     let url = format!("sqlite://{}", dir.path().join("inventory.db").display());
     let pool = db::connect_sqlite(&url).await.unwrap();
-    reset_password(&pool, "a new admin password").await.unwrap();
+    reset_password(&pool, None, "a new admin password")
+        .await
+        .unwrap();
 }
 
 #[tokio::test]

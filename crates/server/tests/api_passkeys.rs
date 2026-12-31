@@ -328,7 +328,7 @@ async fn a_session_that_ended_while_the_passkey_was_sent_adds_none() {
     let held = HeldRequest::open(&base, "POST", "auth/passkeys", &headers, &body).await;
 
     let pool = pool(&dir).await;
-    service::reset_password(&pool, "the new password")
+    service::reset_password(&pool, None, "the new password")
         .await
         .unwrap();
 
@@ -569,7 +569,7 @@ async fn a_passkey_removed_or_reset_since_the_challenge_signs_in_no_one() {
     let (id, asked) = challenge(&base, &site).await;
     let signed = device.sign(&site, &asked);
     let pool = pool(&dir).await;
-    let reset = service::reset_password(&pool, "the new password").await;
+    let reset = service::reset_password(&pool, None, "the new password").await;
     reset.unwrap();
 
     let refused = finish_sign_in(&base, &site, &id, &signed).await;

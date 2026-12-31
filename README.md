@@ -191,7 +191,17 @@ If you lost the app, sign in with a passkey, or with a recovery code instead of 
 docker exec -it prince-inventory prince-inventory reset-password
 ```
 
-This asks for a new password, turns authenticator codes off, removes every passkey and signs out every browser. API keys keep working.
+This asks for a new password, turns your authenticator codes off, removes your passkeys and signs out every browser. API keys keep working, and it lists yours and the people, so that you can look for any you do not know.
+
+Once two or more people can sign in, add your name after `reset-password`. It also brings back a person who was removed.
+
+To remove someone, such as a person you do not know:
+
+```bash
+docker exec -it prince-inventory prince-inventory remove-person <name>
+```
+
+It deletes their password, codes, passkeys and API keys and signs them out. It does not remove the only person who can sign in.
 
 ## Settings
 

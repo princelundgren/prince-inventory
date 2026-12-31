@@ -20,7 +20,7 @@ function stubFetch(status: number, body?: unknown) {
 
 function withComments(): QueryClient {
   const queryClient = new QueryClient();
-  queryClient.setQueryData(sessionQuery.queryKey, { state: 'signed_in', passkeys: false });
+  queryClient.setQueryData(sessionQuery.queryKey, { state: 'signed_in', passkeys: false, name_needed: false });
   queryClient.setQueryData(['comments', 'item', 1], ['by the old name']);
   return queryClient;
 }
