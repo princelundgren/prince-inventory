@@ -406,7 +406,7 @@ The first version signs in, browses, searches and filters. What [Changing things
 
 **Tab titles**: Each page names the browser tab after itself, as in `Cordless drill · PrinceInventory`, with React's `<title>` element. The one in `index.html` stays, for the moments before a page has its data; React puts its own before it, and a browser takes the first.
 
-**Signing in**: `GET auth/session` chooses between first-run setup, sign-in and the app. None of the three has an address of its own, so a link to an item still opens that item after signing in. The top bar has a way to sign out. Signing out, or an `unauthenticated` answer to any request, drops the data the app holds and then asks for the session again, which brings back the sign-in page. So do `setup_required` and `already_set_up`, the answers to a sign-in or setup page that is out of date. When the session cannot be read, the app says why and offers to try again.
+**Signing in**: `GET auth/session` chooses between first-run setup, sign-in and the app. None of the three has an address of its own, so a link to an item still opens that item after signing in. The sign-in page shows a name field only while `name_needed`, and asks again after a refused password, in case a second person has joined since. The top bar has a way to sign out. Signing out, or an `unauthenticated` answer to any request, drops the data the app holds and then asks for the session again, which brings back the sign-in page. So do `setup_required` and `already_set_up`, the answers to a sign-in or setup page that is out of date. When the session cannot be read, the app says why and offers to try again.
 
 **Addresses**
 

@@ -17,12 +17,14 @@ import { WelcomePage } from './WelcomePage';
 
 export function SignInPage() {
   const [step, setStep] = useState<SignInStep>('password');
+  const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const queryClient = useQueryClient();
   const isStartingPasskey = useRef(false);
   const isStartingSignIn = useRef(false);
   const session = useQuery(sessionQuery);
+  const asksName = session.data?.name_needed === true;
   const offersPasskey = session.data?.passkeys === true && passkeyObstacle(window) === undefined;
   const passkey = useMutation({
     mutationFn: async () => {
@@ -40,9 +42,18 @@ export function SignInPage() {
     },
   });
   const signIn = useMutation({
-    mutationFn: () => logIn(step === 'code' ? { password, code } : { password }),
+    mutationFn: () => {
+      const login = asksName ? { name, password } : { password };
+      return logIn(step === 'code' ? { ...login, code } : login);
+    },
     onSuccess: () => renewSession(queryClient),
-    onError: (error) => setStep(stepAfter(error, step)),
+    onError: (error) => {
+      setStep(stepAfter(error, step));
+      // A second person may have joined since the page asked, and now a name is needed.
+      if (hasCode(error, 'wrong_password')) {
+        void queryClient.invalidateQueries({ queryKey: sessionQuery.queryKey });
+      }
+    },
     onSettled: () => {
       isStartingSignIn.current = false;
     },
@@ -55,7 +66,12 @@ export function SignInPage() {
       passkey.reset();
     }
   };
-  const wrongPassword = passwordProblem(signIn.error);
+  const refusedPassword = passwordProblem(signIn.error);
+  // The server does not say which of the two is wrong.
+  const wrongPassword =
+    refusedPassword !== undefined && asksName
+      ? 'The name or password is wrong.'
+      : refusedPassword;
   const wrongCode = codeProblem(signIn.error, 'sign-in', offersPasskey);
   // That a code is needed, the step itself says.
   const isShown =
@@ -69,7 +85,12 @@ export function SignInPage() {
       tabTitle="Sign in"
       description={step === 'code' ? 'Enter your code to sign in.' : 'Sign in to your inventory.'}
       submitLabel="Sign in"
-      canSubmit={!passkey.isPending && (step === 'code' ? !isBlankCode(code) : password !== '')}
+      canSubmit={
+        !passkey.isPending &&
+        (step === 'code'
+          ? !isBlankCode(code)
+          : password !== '' && (!asksName || name.trim() !== ''))
+      }
       isSubmitting={signIn.isPending}
       problem={signInProblem(passkey.error) ?? (isShown ? null : (signIn.error?.message ?? null))}
       onSubmit={() => {
@@ -100,13 +121,29 @@ export function SignInPage() {
         )
       }
     >
+      {step === 'password' && asksName && (
+        <TextInput
+          key="name"
+          label="Name"
+          autoComplete="username"
+          autoCapitalize="off"
+          hasAutoCorrect={false}
+          hasSpellCheck={false}
+          hasAutoFocus
+          value={name}
+          onChange={(value) => {
+            setName(value);
+            clearError();
+          }}
+        />
+      )}
       {step === 'password' ? (
         <TextInput
           key="password"
           label="Password"
           type="password"
           autoComplete="current-password"
-          hasAutoFocus
+          hasAutoFocus={!asksName}
           value={password}
           onChange={(value) => {
             setPassword(value);
