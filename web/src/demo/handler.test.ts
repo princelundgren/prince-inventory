@@ -923,6 +923,8 @@ describe('demo handler and store', () => {
       store,
     );
     expect(added.body).toBe('Lubricated planetary gearbox');
+    expect(added.author).toEqual({ id: 1, name: 'admin', removed: false });
+    expect(initial.items[0]?.author).toEqual(added.author);
 
     const foundByNew = await handleDemoRequest<PageItem>(
       '/api/v1/search?q=gearbox',

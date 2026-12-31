@@ -3,8 +3,11 @@ mod cli;
 mod common;
 
 use cli::{Pinv, json_of};
-use common::serve;
-use prince_inventory_core::{CommentTarget, ItemDraft, ItemId, LocationDraft, LocationId};
+use common::{PASSWORD, serve};
+use prince_inventory_core::{
+    CommentTarget, ItemDraft, ItemId, LocationDraft, LocationId, PersonId,
+};
+use prince_inventory_server::db;
 use prince_inventory_server::service::Service;
 use serde_json::json;
 use tempfile::TempDir;
@@ -65,6 +68,44 @@ async fn each_owner_lists_its_own_comments() {
         let run = pinv.run(&[&["comment", "list"], options].concat()).await;
         assert_eq!(run.code, Some(exit), "{options:?}: {}", run.stderr);
     }
+}
+
+#[tokio::test]
+async fn a_listed_comment_names_its_author_and_says_when_they_are_removed() {
+    let (pinv, service, dir) = inventory().await;
+    service.set_first_person("Ann", PASSWORD).await.unwrap();
+    let drill = CommentTarget::Item(ItemId(1));
+    service
+        .create_comment_by(Some(PersonId(1)), drill, "Oiled")
+        .await
+        .unwrap();
+    service.create_comment(drill, "Cleaned").await.unwrap();
+    let url = format!("sqlite://{}", dir.path().join("inventory.db").display());
+    let pool = db::connect_sqlite(&url).await.unwrap();
+    let list = ["comment", "list", "--item", "1"];
+
+    let present = pinv.run(&list).await;
+    sqlx::query("UPDATE users SET name = ?, removed_at = '2030-01-01T00:00:00.000Z'")
+        .bind("A\u{200b}nn")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let removed = pinv.run(&list).await;
+
+    let heading = |stdout: &str, id: &str| {
+        let line = stdout.lines().find(|line| line.starts_with(id));
+        line.unwrap_or_else(|| panic!("no {id} in {stdout}"))
+            .to_owned()
+    };
+    let by_ann = heading(&present.stdout, "#1 ");
+    assert!(by_ann.ends_with(") by Ann"), "{by_ann}");
+    let by_removed = heading(&removed.stdout, "#1 ");
+    assert!(
+        by_removed.ends_with(") by A\\u{200b}nn (removed)"),
+        "{by_removed}"
+    );
+    let by_nobody = heading(&present.stdout, "#2 ");
+    assert!(by_nobody.ends_with(')'), "{by_nobody}");
 }
 
 #[tokio::test]

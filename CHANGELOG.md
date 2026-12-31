@@ -7,7 +7,7 @@ What changes for those who use PrinceInventory. Versions before 0.3.0 are on the
 - Before an upgrade changes the database, the server copies it beside itself and keeps the last 3 copies, to [go back](README.md#go-back-to-an-earlier-version) with. If the copy fails, the server does not start.
 - First-run setup asks for your name. An existing password, or one set by `PRINCE_INVENTORY_ADMIN_PASSWORD`, belongs to a person named `admin`, and the upgrade signs nobody out.
 - **The API's `POST auth/setup` requires a `name`**, and `GET auth/session` says who is signed in, as `person`.
-- Comments record who wrote them, as `author` in the API and for AI apps. A comment added with an API key is by the key's owner, and existing comments belong to the first person. Exports do not keep authors.
+- Comments record who wrote them, shown in the web app and `pinv`, and given as `author` in the API and to AI apps. A comment added with an API key is by the key's owner, and existing comments belong to the first person. Exports do not keep authors.
 
 ## v0.5.0
 

@@ -2,6 +2,7 @@ import type {
   ApiKey,
   Attachment,
   Comment,
+  CommentAuthor,
   FieldDefinition,
   Item,
   Location,
@@ -92,6 +93,9 @@ interface RawLocationAttachment {
   asset: string;
   at: string;
 }
+
+/** The one person of the demo, who wrote all its comments. */
+export const demoAuthor: CommentAuthor = { id: 1, name: 'admin', removed: false };
 
 interface RawComment {
   type: 'item' | 'location';
@@ -264,7 +268,7 @@ export function createDemoSeed(): DemoSeed {
     body: comment.body,
     created_at: comment.at,
     updated_at: comment.upd ?? comment.at,
-    author: null,
+    author: { ...demoAuthor },
   }));
 
   const apiKeys: ApiKey[] = data.api_keys.map((key) => ({ ...key }));

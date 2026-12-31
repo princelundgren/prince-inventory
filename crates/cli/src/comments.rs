@@ -145,8 +145,12 @@ fn entry(comment: &Comment) -> String {
     } else {
         String::new()
     };
+    let by = comment.author.as_ref().map_or_else(String::new, |author| {
+        let removed = if author.removed { " (removed)" } else { "" };
+        format!(" by {}{removed}", escape_line(&author.name))
+    });
     format!(
-        "#{} ({}{edited})\n{}",
+        "#{} ({}{edited}){by}\n{}",
         comment.id.0,
         escape_line(&comment.created_at),
         escape_block(&comment.body),

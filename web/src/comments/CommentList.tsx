@@ -180,6 +180,8 @@ function CommentRow({
       description={
         <Text type="supporting">
           <Timestamp value={comment.created_at} format="date_time" />
+          {comment.author && ` by ${comment.author.name}`}
+          {comment.author?.removed && ' (removed)'}
           {isCommentEdited(comment) && ' (edited)'}
         </Text>
       }
