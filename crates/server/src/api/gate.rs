@@ -6,7 +6,7 @@ use axum::http::{HeaderMap, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum_extra::extract::cookie::CookieJar;
-use prince_inventory_core::Scope;
+use prince_inventory_core::{PersonId, Scope};
 use utoipa::Modify;
 use utoipa::openapi::OpenApi as Document;
 use utoipa::openapi::security::{
@@ -148,6 +148,14 @@ pub(super) fn session_of(jar: &CookieJar) -> Result<String, ApiError> {
     let cookie = jar.get(SESSION_COOKIE);
     let cookie = cookie.ok_or_else(ApiError::unauthenticated)?;
     Ok(cookie.value().to_owned())
+}
+
+/// Whose session the cookie carries, for a handler behind [`Access::Admin`] that reads what is
+/// theirs.
+pub(super) async fn person_of(service: &Service, jar: &CookieJar) -> Result<PersonId, ApiError> {
+    let person = service.session_person(&session_of(jar)?).await?;
+    let person = person.ok_or_else(ApiError::unauthenticated)?;
+    Ok(person.id)
 }
 
 /// Whether the request carries the cookie of a valid session.

@@ -91,8 +91,8 @@ impl Service {
     }
 }
 
-/// Replaces the first person's password, turns codes off, removes every passkey and ends every
-/// session. Returns the names of the API keys, which stay valid.
+/// Replaces the first person's password, turns their codes off, removes every passkey and ends
+/// every session. Returns the names of the API keys, which stay valid.
 pub async fn reset_password(pool: &SqlitePool, password: &str) -> ServiceResult<Vec<String>> {
     let hash = hash(password).await?;
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
@@ -104,14 +104,21 @@ pub async fn reset_password(pool: &SqlitePool, password: &str) -> ServiceResult<
     .bind(hash)
     .execute(&mut *tx)
     .await?;
+    sqlx::query("DELETE FROM sessions")
+        .execute(&mut *tx)
+        .await?;
     for sql in [
-        "DELETE FROM sessions",
-        "DELETE FROM codes",
-        "DELETE FROM recovery_codes",
-        "DELETE FROM passkeys",
+        "DELETE FROM codes WHERE user_id = ?",
+        "DELETE FROM recovery_codes WHERE user_id = ?",
     ] {
-        sqlx::query(sql).execute(&mut *tx).await?;
+        sqlx::query(sql)
+            .bind(FIRST_PERSON.0)
+            .execute(&mut *tx)
+            .await?;
     }
+    sqlx::query("DELETE FROM passkeys")
+        .execute(&mut *tx)
+        .await?;
     let keys = sqlx::query_scalar("SELECT name FROM api_keys ORDER BY name")
         .fetch_all(&mut *tx)
         .await?;

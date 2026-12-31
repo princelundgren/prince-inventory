@@ -161,7 +161,7 @@ impl Service {
         if same.is_none() {
             return Ok(Err(Refusal::Stale));
         }
-        let mut used = match use_code(tx, code, Purpose::SignIn, now()?).await? {
+        let mut used = match use_code(tx, person, code, Purpose::SignIn, now()?).await? {
             Ok(used) => used,
             Err(refusal) => return Ok(Err(refusal)),
         };

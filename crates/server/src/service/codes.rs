@@ -1,7 +1,7 @@
 //! Codes from an authenticator app, and the recovery codes that stand in for them. Both are
 //! checked and used up in the transaction of what they are asked for.
 
-use prince_inventory_core::{CodeSecret, CodesState, CodesTurnedOn, RecoveryCodes};
+use prince_inventory_core::{CodeSecret, CodesState, CodesTurnedOn, PersonId, RecoveryCodes};
 use sqlx::sqlite::SqliteConnection;
 use sqlx::{Row, Sqlite, Transaction};
 use totp_rs::{Builder, Secret, Totp};
@@ -29,6 +29,8 @@ pub(crate) type Outcome<T> = ServiceResult<Result<T, Refusal>>;
 /// A write transaction in which a code, if one was needed, was right and is used up.
 pub(super) struct CodeUsed {
     pub(super) tx: Transaction<'static, Sqlite>,
+    /// Whose session asked.
+    pub(super) person: PersonId,
     was_recovery_code: bool,
 }
 
@@ -62,7 +64,7 @@ pub(super) enum Purpose {
 
 impl Service {
     /// The write transaction of a change to how to sign in: the session is still valid and its
-    /// person can sign in, and the code, while codes are on, is used up.
+    /// person can sign in, and the code, while their codes are on, is used up.
     pub(super) async fn begin_change(
         &self,
         session_token: &str,
@@ -70,17 +72,19 @@ impl Service {
     ) -> Outcome<CodeUsed> {
         let mut tx = self.begin_write().await?;
         let session = Credential::Session(session_token.to_owned());
-        if !session.is_valid(&mut tx).await? {
+        let Some(person) = session.person(&mut tx).await? else {
             return Ok(Err(Refusal::Stale));
-        }
-        use_code(tx, code, Purpose::Change, now()?).await
+        };
+        use_code(tx, person, code, Purpose::Change, now()?).await
     }
 
-    pub(crate) async fn codes_state(&self) -> ServiceResult<CodesState> {
+    /// Whether `person`'s codes are on, and how many recovery codes they have left.
+    pub async fn codes_state(&self, person: PersonId) -> ServiceResult<CodesState> {
         let row = sqlx::query(
-            "SELECT EXISTS (SELECT 1 FROM codes) AS is_on, \
-             (SELECT COUNT(*) FROM recovery_codes) AS recovery_codes_left",
+            "SELECT EXISTS (SELECT 1 FROM codes WHERE user_id = ?1) AS is_on, \
+             (SELECT COUNT(*) FROM recovery_codes WHERE user_id = ?1) AS recovery_codes_left",
         )
+        .bind(person.0)
         .fetch_one(&self.pool)
         .await?;
         Ok(CodesState {
@@ -100,8 +104,9 @@ impl Service {
         }
     }
 
-    /// Turns codes on with `secret`, whose code of `step` is thereby used. Every session ends;
-    /// the answer comes with the token of a new one that ends when the old one would have.
+    /// Turns the codes of the session's person on with `secret`, whose code of `step` is thereby
+    /// used. Their every session ends; the answer comes with the token of a new one that ends when
+    /// the old one would have.
     pub(crate) async fn turn_codes_on(
         &self,
         session_token: &str,
@@ -112,20 +117,23 @@ impl Service {
         let Some(session) = live_session(&mut *tx, session_token).await? else {
             return Ok(Err(Refusal::Stale));
         };
-        sqlx::query("DELETE FROM codes").execute(&mut *tx).await?;
-        sqlx::query(
-            "INSERT INTO codes (user_id, secret, last_step) \
-             VALUES ((SELECT min(id) FROM users WHERE password_hash IS NOT NULL), ?, ?)",
-        )
-        .bind(secret)
-        .bind(step)
-        .execute(&mut *tx)
-        .await?;
-        let recovery_codes = new_recovery_codes(&mut tx).await?;
-        sqlx::query("DELETE FROM sessions")
+        let person = session.person.id;
+        sqlx::query("DELETE FROM codes WHERE user_id = ?")
+            .bind(person.0)
             .execute(&mut *tx)
             .await?;
-        let token = insert_session_until(&mut tx, session.person.id, &session.expires_at).await?;
+        sqlx::query("INSERT INTO codes (user_id, secret, last_step) VALUES (?, ?, ?)")
+            .bind(person.0)
+            .bind(secret)
+            .bind(step)
+            .execute(&mut *tx)
+            .await?;
+        let recovery_codes = new_recovery_codes(&mut tx, person).await?;
+        sqlx::query("DELETE FROM sessions WHERE user_id = ?")
+            .bind(person.0)
+            .execute(&mut *tx)
+            .await?;
+        let token = insert_session_until(&mut tx, person, &session.expires_at).await?;
         let passkeys = sqlx::query_scalar("SELECT name FROM passkeys ORDER BY name")
             .fetch_all(&mut *tx)
             .await?;
@@ -152,13 +160,14 @@ impl Service {
             Ok(change) => change,
             Err(refusal) => return Ok(Err(refusal)),
         };
-        let on = sqlx::query("SELECT 1 FROM codes")
+        let on = sqlx::query("SELECT 1 FROM codes WHERE user_id = ?")
+            .bind(change.person.0)
             .fetch_optional(&mut *change.tx)
             .await?;
         if on.is_none() {
             return Err(ServiceError::Conflict("codes are off".to_owned()));
         }
-        let recovery_codes = new_recovery_codes(&mut change.tx).await?;
+        let recovery_codes = new_recovery_codes(&mut change.tx, change.person).await?;
         change.commit().await?;
         tracing::info!("recovery codes replaced");
         Ok(Ok(RecoveryCodes { recovery_codes }))
@@ -173,10 +182,12 @@ impl Service {
             Ok(change) => change,
             Err(refusal) => return Ok(Err(refusal)),
         };
-        let removed = sqlx::query("DELETE FROM codes")
+        let removed = sqlx::query("DELETE FROM codes WHERE user_id = ?")
+            .bind(change.person.0)
             .execute(&mut *change.tx)
             .await?;
-        sqlx::query("DELETE FROM recovery_codes")
+        sqlx::query("DELETE FROM recovery_codes WHERE user_id = ?")
+            .bind(change.person.0)
             .execute(&mut *change.tx)
             .await?;
         change.commit().await?;
@@ -194,10 +205,11 @@ pub(crate) fn new_secret() -> ServiceResult<Vec<u8>> {
     Ok(secret)
 }
 
-/// `secret` as an authenticator app takes it.
-pub(crate) fn code_secret(secret: Vec<u8>) -> ServiceResult<CodeSecret> {
+/// `secret` as an authenticator app takes it, for the account of `name`.
+pub(crate) fn code_secret(secret: Vec<u8>, name: &str) -> ServiceResult<CodeSecret> {
     let base32 = Secret::from(secret.as_slice()).to_base32();
-    let url = authenticator(secret)?.to_url();
+    // A colon would separate the issuer from the account in the address.
+    let url = authenticator(secret, &name.replace(':', " "))?.to_url();
     let url = url.map_err(|error| sqlx::Error::Decode(error.to_string().into()))?;
     Ok(CodeSecret {
         secret: base32,
@@ -207,15 +219,19 @@ pub(crate) fn code_secret(secret: Vec<u8>) -> ServiceResult<CodeSecret> {
 
 /// The step whose code `code` is, if it is one of the app's for `secret` now.
 pub(crate) fn step_of(secret: &[u8], code: &str) -> ServiceResult<Option<i64>> {
-    let totp = authenticator(secret.to_vec())?;
+    let totp = authenticator(secret.to_vec(), "")?;
     let now = now()?;
     let step = normalized(code).and_then(|code| totp.check(&code, now));
     Ok(step.and_then(|step| i64::try_from(step).ok()))
 }
 
-/// Replaces every recovery code, returning the new ones as they are shown.
-async fn new_recovery_codes(conn: &mut SqliteConnection) -> ServiceResult<Vec<String>> {
-    sqlx::query("DELETE FROM recovery_codes")
+/// Replaces `person`'s recovery codes, returning the new ones as they are shown.
+async fn new_recovery_codes(
+    conn: &mut SqliteConnection,
+    person: PersonId,
+) -> ServiceResult<Vec<String>> {
+    sqlx::query("DELETE FROM recovery_codes WHERE user_id = ?")
+        .bind(person.0)
         .execute(&mut *conn)
         .await?;
     let mut codes = Vec::with_capacity(RECOVERY_CODES);
@@ -223,13 +239,11 @@ async fn new_recovery_codes(conn: &mut SqliteConnection) -> ServiceResult<Vec<St
         let mut bytes = [0; 10];
         getrandom::fill(&mut bytes)?;
         let code = Secret::from(bytes.as_slice()).to_base32();
-        sqlx::query(
-            "INSERT INTO recovery_codes (code_hash, user_id) \
-             VALUES (?, (SELECT min(id) FROM users WHERE password_hash IS NOT NULL))",
-        )
-        .bind(digest(&code))
-        .execute(&mut *conn)
-        .await?;
+        sqlx::query("INSERT INTO recovery_codes (code_hash, user_id) VALUES (?, ?)")
+            .bind(digest(&code))
+            .bind(person.0)
+            .execute(&mut *conn)
+            .await?;
         let groups = [&code[..4], &code[4..8], &code[8..12], &code[12..]];
         codes.push(groups.join("-"));
     }
@@ -243,11 +257,12 @@ pub(super) fn now() -> ServiceResult<u64> {
 }
 
 /// RFC 6238 as every authenticator app has it, which is the library's default: SHA-1, 6 digits,
-/// 30 seconds, and one step either way.
-fn authenticator(secret: Vec<u8>) -> ServiceResult<Totp> {
+/// 30 seconds, and one step either way. `account` is only shown, and may be empty where no address
+/// is made.
+fn authenticator(secret: Vec<u8>, account: &str) -> ServiceResult<Totp> {
     let totp = Builder::new()
         .with_secret(secret)
-        .with_account_name("admin")
+        .with_account_name(account)
         .with_issuer(Some("PrinceInventory"))
         .build();
     Ok(totp.map_err(|error| sqlx::Error::Decode(error.to_string().into()))?)
@@ -262,24 +277,28 @@ fn normalized(code: &str) -> Option<String> {
     (!code.is_empty()).then(|| code.to_ascii_uppercase())
 }
 
-/// Checks and uses up `code` in `tx`, unless codes are off. A refusal is committed here, so that
-/// a wrong code is counted; otherwise the code is used up only once the caller commits.
+/// Checks and uses up `person`'s `code` in `tx`, unless their codes are off. A refusal is
+/// committed here, so that a wrong code is counted; otherwise the code is used up only once the
+/// caller commits.
 pub(super) async fn use_code(
     mut tx: Transaction<'static, Sqlite>,
+    person: PersonId,
     code: Option<&str>,
     purpose: Purpose,
     now: u64,
 ) -> Outcome<CodeUsed> {
-    let (refusal, locks) = match check_code(&mut tx, code, purpose, now).await? {
+    let (refusal, locks) = match check_code(&mut tx, person, code, purpose, now).await? {
         Verdict::Accepted => {
             return Ok(Ok(CodeUsed {
                 tx,
+                person,
                 was_recovery_code: false,
             }));
         }
         Verdict::RecoveryCode => {
             return Ok(Ok(CodeUsed {
                 tx,
+                person,
                 was_recovery_code: true,
             }));
         }
@@ -295,11 +314,13 @@ pub(super) async fn use_code(
 
 async fn check_code(
     conn: &mut SqliteConnection,
+    person: PersonId,
     code: Option<&str>,
     purpose: Purpose,
     now: u64,
 ) -> ServiceResult<Verdict> {
-    let row = sqlx::query("SELECT secret, last_step, wrong_in_a_row FROM codes")
+    let row = sqlx::query("SELECT secret, last_step, wrong_in_a_row FROM codes WHERE user_id = ?")
+        .bind(person.0)
         .fetch_optional(&mut *conn)
         .await?;
     let Some(row) = row else {
@@ -315,9 +336,10 @@ async fn check_code(
         if locked {
             return Ok(Verdict::Refused(Refusal::CodesLocked));
         }
-        let step = authenticator(row.try_get("secret")?)?.check(&code, now);
+        let step = authenticator(row.try_get("secret")?, "")?.check(&code, now);
         let Some(step) = step.and_then(|step| i64::try_from(step).ok()) else {
-            sqlx::query("UPDATE codes SET wrong_in_a_row = wrong_in_a_row + 1")
+            sqlx::query("UPDATE codes SET wrong_in_a_row = wrong_in_a_row + 1 WHERE user_id = ?")
+                .bind(person.0)
                 .execute(conn)
                 .await?;
             return Ok(if wrong_in_a_row + 1 == MAX_WRONG_CODES {
@@ -330,13 +352,15 @@ async fn check_code(
         if step <= row.try_get::<i64, _>("last_step")? {
             return Ok(Verdict::Refused(Refusal::WrongCode));
         }
-        sqlx::query("UPDATE codes SET last_step = ?, wrong_in_a_row = 0")
+        sqlx::query("UPDATE codes SET last_step = ?, wrong_in_a_row = 0 WHERE user_id = ?")
             .bind(step)
+            .bind(person.0)
             .execute(conn)
             .await?;
     } else {
-        let used = sqlx::query("DELETE FROM recovery_codes WHERE code_hash = ?")
+        let used = sqlx::query("DELETE FROM recovery_codes WHERE code_hash = ? AND user_id = ?")
             .bind(digest(&code))
+            .bind(person.0)
             .execute(&mut *conn)
             .await?;
         if used.rows_affected() == 0 {
@@ -344,7 +368,8 @@ async fn check_code(
         }
         // Signing in unlocks; a change from a session does not.
         if purpose == Purpose::SignIn || !locked {
-            sqlx::query("UPDATE codes SET wrong_in_a_row = 0")
+            sqlx::query("UPDATE codes SET wrong_in_a_row = 0 WHERE user_id = ?")
+                .bind(person.0)
                 .execute(conn)
                 .await?;
         }
@@ -358,8 +383,6 @@ mod tests {
     use prince_inventory_core::{ApiKeyDraft, Scope};
     use sqlx::SqlitePool;
     use tempfile::TempDir;
-
-    use prince_inventory_core::PersonId;
 
     use super::*;
     use crate::db;
@@ -409,7 +432,7 @@ mod tests {
 
     /// The app's code at `time`.
     fn at(time: u64) -> String {
-        let totp = authenticator(SECRET.to_vec()).unwrap();
+        let totp = authenticator(SECRET.to_vec(), "").unwrap();
         totp.generate(time).to_string()
     }
 
@@ -427,7 +450,9 @@ mod tests {
         now: u64,
     ) -> Result<(), Refusal> {
         let tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-        let used = use_code(tx, Some(code), purpose, now).await.unwrap();
+        let used = use_code(tx, PersonId(1), Some(code), purpose, now)
+            .await
+            .unwrap();
         match used {
             Ok(used) => {
                 used.commit().await.unwrap();

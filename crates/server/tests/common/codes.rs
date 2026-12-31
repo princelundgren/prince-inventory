@@ -3,6 +3,7 @@
 
 #![allow(dead_code)]
 
+use prince_inventory_core::PersonId;
 use prince_inventory_server::db;
 use sha2::{Digest, Sha256};
 
@@ -25,12 +26,18 @@ pub fn wrong_code(secret: &[u8]) -> String {
     codes.find(|code| !right.contains(code)).unwrap()
 }
 
-/// Turns codes on in the database of [`service`], with [`SECRET`] and these recovery codes,
-/// written without hyphens.
+/// Turns codes on for the first person in the database of [`service`], with [`SECRET`] and these
+/// recovery codes, written without hyphens.
 pub async fn turn_codes_on(dir: &std::path::Path, recovery_codes: &[&str]) {
+    turn_codes_on_for(dir, PersonId(1), recovery_codes).await;
+}
+
+/// As [`turn_codes_on`], for `person`.
+pub async fn turn_codes_on_for(dir: &std::path::Path, person: PersonId, recovery_codes: &[&str]) {
     let url = format!("sqlite://{}", dir.join("inventory.db").display());
     let pool = db::connect_sqlite(&url).await.unwrap();
-    sqlx::query("INSERT INTO codes (user_id, secret, last_step) VALUES (1, ?, 0)")
+    sqlx::query("INSERT INTO codes (user_id, secret, last_step) VALUES (?, ?, 0)")
+        .bind(person.0)
         .bind(SECRET.as_slice())
         .execute(&pool)
         .await
@@ -40,8 +47,9 @@ pub async fn turn_codes_on(dir: &std::path::Path, recovery_codes: &[&str]) {
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect();
-        sqlx::query("INSERT INTO recovery_codes (code_hash, user_id) VALUES (?, 1)")
+        sqlx::query("INSERT INTO recovery_codes (code_hash, user_id) VALUES (?, ?)")
             .bind(digest)
+            .bind(person.0)
             .execute(&pool)
             .await
             .unwrap();

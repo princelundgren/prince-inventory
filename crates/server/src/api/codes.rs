@@ -1,4 +1,4 @@
-//! Codes from an authenticator app, which only the admin's session manages.
+//! Codes from an authenticator app, which only a session manages, each person its own.
 
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
@@ -10,7 +10,7 @@ use prince_inventory_core::{
 
 use super::auth::session_cookie;
 use super::extract::SecretBody;
-use super::gate::session_of;
+use super::gate::{person_of, session_of};
 use super::problem::{ApiError, Problems};
 use crate::service::Service;
 use crate::sign_in::SignIn;
@@ -23,8 +23,10 @@ use crate::sign_in::SignIn;
 )]
 pub(super) async fn get_codes(
     State(service): State<Service>,
+    jar: CookieJar,
 ) -> Result<Json<CodesState>, ApiError> {
-    Ok(Json(service.codes_state().await?))
+    let person = person_of(&service, &jar).await?;
+    Ok(Json(service.codes_state(person).await?))
 }
 
 /// Make a new secret for an authenticator app

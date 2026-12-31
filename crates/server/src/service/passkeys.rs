@@ -59,7 +59,7 @@ impl Service {
     }
 
     /// Starts the session of a sign-in with a passkey, in one transaction: the passkey is still
-    /// stored, its person can sign in and its counter has not been passed. Unlocks codes.
+    /// stored, its person can sign in and its counter has not been passed. Unlocks their codes.
     /// `None` if refused.
     pub(crate) async fn start_session_with_passkey(
         &self,
@@ -101,10 +101,11 @@ impl Service {
         .bind(id)
         .execute(&mut *tx)
         .await?;
-        sqlx::query("UPDATE codes SET wrong_in_a_row = 0")
+        let person = PersonId(stored.try_get("user_id")?);
+        sqlx::query("UPDATE codes SET wrong_in_a_row = 0 WHERE user_id = ?")
+            .bind(person.0)
             .execute(&mut *tx)
             .await?;
-        let person = PersonId(stored.try_get("user_id")?);
         let token = insert_session(&mut tx, person).await?;
         tx.commit().await?;
         tracing::info!(id, ?name, "signed in with a passkey");

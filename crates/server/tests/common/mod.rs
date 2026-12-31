@@ -4,7 +4,9 @@ pub mod mcp;
 
 use std::future::pending;
 
-use prince_inventory_core::{EntityType, FieldDraft, FieldKey, FieldType, ProblemDetails};
+use prince_inventory_core::{
+    EntityType, FieldDraft, FieldKey, FieldType, PersonId, ProblemDetails,
+};
 use prince_inventory_server::service::Service;
 use prince_inventory_server::{
     ConnectionLimits, DEFAULT_MAX_UPLOAD_BYTES, ServerOptions, build_router, db,
@@ -53,6 +55,23 @@ pub async fn service() -> (Service, TempDir) {
     .unwrap();
     let service = Service::open(pool, dir.path().join("attachments")).unwrap();
     (service, dir)
+}
+
+/// Adds a person named `name` to the database of [`service`], with the first person's password.
+#[allow(dead_code)]
+pub async fn add_person(dir: &std::path::Path, name: &str) -> PersonId {
+    let url = format!("sqlite://{}", dir.join("inventory.db").display());
+    let pool = db::connect_sqlite(&url).await.unwrap();
+    let id = sqlx::query_scalar(
+        "INSERT INTO users (name, name_key, password_hash) \
+         SELECT ?, ?, password_hash FROM users WHERE id = 1 RETURNING id",
+    )
+    .bind(name)
+    .bind(name.to_lowercase())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    PersonId(id)
 }
 
 /// Adds a field of a type that needs nothing but a name.

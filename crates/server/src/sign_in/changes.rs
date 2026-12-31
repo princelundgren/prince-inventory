@@ -1,10 +1,11 @@
-//! Changes to how to sign in, which take the password of the session's person again, and a code while codes are on,
-//! so that a browser left open, or a stolen session, cannot add a way in.
+//! Changes to how to sign in, which take the password of the session's person again, and a code
+//! while their codes are on, so that a browser left open, or a stolen session, cannot add a way in.
 
 use std::time::{Duration, Instant};
 
 use prince_inventory_core::{
-    ApiKeyDraft, ApiKeyRequest, CodeSecret, CodesTurnedOn, Confirmation, NewApiKey, RecoveryCodes,
+    ApiKeyDraft, ApiKeyRequest, CodeSecret, CodesTurnedOn, Confirmation, NewApiKey, PersonId,
+    RecoveryCodes,
 };
 
 use super::{SignIn, SignInError};
@@ -16,6 +17,7 @@ const PENDING_FOR: Duration = Duration::from_secs(5 * 60);
 
 /// A new secret of the authenticator app, not yet in use.
 pub(super) struct PendingSecret {
+    person: PersonId,
     secret: Vec<u8>,
     expires: Instant,
 }
@@ -35,13 +37,20 @@ impl SignIn {
             let code = confirmation.code.as_deref();
             let spent = service.spend_code(&session, code).await?;
             spent.map_err(changed)?;
+            let person = service.session_person(&session).await?;
+            let person = person.ok_or(SignInError::SessionEnded)?;
             let secret = new_secret()?;
-            let shown = code_secret(secret.clone())?;
+            let shown = code_secret(secret.clone(), &person.name)?;
             let now = Instant::now();
             let mut pending = sign_in.pending();
             pending.retain(|_, waiting| now < waiting.expires);
             let expires = now + PENDING_FOR;
-            pending.insert(digest(&session), PendingSecret { secret, expires });
+            let waiting = PendingSecret {
+                person: person.id,
+                secret,
+                expires,
+            };
+            pending.insert(digest(&session), waiting);
             Ok(shown)
         })
         .await
@@ -61,15 +70,17 @@ impl SignIn {
                 return Err(SignInError::SessionEnded);
             }
             let key = digest(&session);
-            let secret = sign_in.pending().get(&key).and_then(|waiting| {
-                (Instant::now() < waiting.expires).then(|| waiting.secret.clone())
+            let waiting = sign_in.pending().get(&key).and_then(|waiting| {
+                (Instant::now() < waiting.expires).then(|| (waiting.person, waiting.secret.clone()))
             });
-            let secret = secret.ok_or(SignInError::CodesNotStarted)?;
+            let (person, secret) = waiting.ok_or(SignInError::CodesNotStarted)?;
             let step = step_of(&secret, &code)?.ok_or(SignInError::WrongFirstCode)?;
             let on = service.turn_codes_on(&session, &secret, step).await?;
             let on = on.map_err(changed)?;
-            // Every session has ended, so no other secret can be confirmed.
-            sign_in.pending().clear();
+            // Their every session has ended, so no other secret of theirs can be confirmed.
+            sign_in
+                .pending()
+                .retain(|_, waiting| waiting.person != person);
             Ok(on)
         })
         .await
@@ -186,6 +197,6 @@ mod tests {
             matches!(late, Err(SignInError::CodesNotStarted)),
             "{late:?}"
         );
-        assert!(!service.codes_state().await.unwrap().on);
+        assert!(!service.codes_state(PersonId(1)).await.unwrap().on);
     }
 }
