@@ -447,7 +447,7 @@ The first version signs in, browses, searches and filters. What [Changing things
 
 **Large numbers**: A whole number outside ±(2^53 − 1) may be shown rounded, since browsers read JSON numbers as 64-bit floats. That is accepted: serial numbers belong in text fields. Filters are sent as typed, and a form sends only what was changed, so the stored value stays exact.
 
-**Tests**: Vitest covers the code that decides something: reading and writing filters in the address, view-mode persistence and page sizing, thumbnail and hero-photo URL resolution, retrying an image that failed to load, which picture names a form offers and what a row shows, the order of an item's pictures and what of it is sent, pictures that failed to upload after a save, turning error answers into errors, showing field values, the addresses and QR codes of labels, the checks and excerpts of comments, join links and whom the join page is for, which locations open to show another, where the search shortcut goes and when the search takes the focus, which clicks on a table row open the item, what a drag of files does and where its highlight goes, and which navigation after a deletion passes the question before leaving. The web job in CI runs it. The pages are checked by hand, in a browser against a real server, when they change.
+**Tests**: Vitest covers the code that decides something: reading and writing filters in the address, view-mode persistence and page sizing, thumbnail and hero-photo URL resolution, retrying an image that failed to load, which picture names a form offers and what a row shows, the order of an item's pictures and what of it is sent, pictures that failed to upload after a save, turning error answers into errors, showing field values, the addresses and QR codes of labels, the checks and excerpts of comments, join links and whom the join page and the People page offer what, which locations open to show another, where the search shortcut goes and when the search takes the focus, which clicks on a table row open the item, what a drag of files does and where its highlight goes, and which navigation after a deletion passes the question before leaving. The web job in CI runs it. The pages are checked by hand, in a browser against a real server, when they change.
 
 ### Changing things
 
@@ -459,7 +459,7 @@ The first version signs in, browses, searches and filters. What [Changing things
 | `/settings/fields` | Custom fields of items and locations, and starter presets |
 | `/settings/fields/{entity_type}/new`, `/settings/fields/{entity_type}/{key}/edit` | Custom field form |
 | `/settings/api-keys` | API keys |
-| `/settings/people` | People, and adding one |
+| `/settings/people` | People: adding, new join links and removing |
 | `/settings/sign-in` | Codes and passkeys |
 
 The top bar leads to the settings and signs out, with two icon buttons, which leave room for the app's name on a phone. The item list leads to a new item and to the page of the location it shows, and the sidebar to a new location. A new item starts in the location that the list shows (`/items/new?location={id}`).
@@ -495,7 +495,7 @@ The top bar leads to the settings and signs out, with two icon buttons, which le
 
 **Name and password**: The Sign-in settings page changes your own. A rename drops everything the app holds and asks for the session again, since comments carry the name.
 
-**People**: The Settings page lists those not removed. It adds a person in a dialog that takes the password and, while codes are on, a code. A link is shown once, with its QR code and a way to copy it, in a dialog that closes only by its buttons; leaving the page while it is open asks first. The link holds the address the app is open at.
+**People**: The Settings page lists those not removed. It adds a person, makes a new link for one who has not joined and removes anyone but yourself, each in a dialog that takes the password and, while codes are on, a code. A link is shown once, with its QR code and a way to copy it, in a dialog that closes only by its buttons; leaving the page while it is open asks first. The link holds the address the app is open at.
 
 **Codes and passkeys**: The page shows what is on and advises codes while they are off. Turning codes on shows the secret as a QR code and as text, and asks for the first code. The recovery codes appear in a dialog that closes only by its button, as a new API key does. The sign-in page asks for the code after the password, in a field that phones fill in (`one-time-code`) and that takes a recovery code too. It offers a passkey first when `GET auth/session` says there is one, and starts only on a click. The browser's functions for passkeys exist since Safari 18.4, Chrome 129 and Firefox 119. Where the browser or the address has none, the settings page says why. Only the server knows whether an `https` address is one of its public URLs, so there the page says why only after someone tries to add a passkey.
 

@@ -197,7 +197,7 @@ This asks for a new password, turns your authenticator codes off, removes your p
 
 Once two or more people can sign in, add your name after `reset-password`. It also brings back a person who was removed.
 
-To remove someone, such as a person you do not know:
+To remove someone, choose **Remove** under **Settings → People**. From the server, such as to shut out a person you do not know before they sign in again:
 
 ```bash
 docker exec -it prince-inventory prince-inventory remove-person <name>

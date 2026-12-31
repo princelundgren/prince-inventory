@@ -17,7 +17,7 @@ export function AddPersonButton({ isDisabled }: { isDisabled: boolean }) {
       submitVariant="primary"
       isFilled={name.trim() !== ''}
       send={(confirmation) => addPerson({ name, ...confirmation })}
-      ifUnconfirmed="If the list has them, they were added, but their link cannot be shown."
+      ifUnconfirmed="If the list has them, make a new link for them, since this one cannot be shown."
       onClose={() => setName('')}
       fields={(error, clearError) => {
         const refusal = error === null ? undefined : readRefusal(error);

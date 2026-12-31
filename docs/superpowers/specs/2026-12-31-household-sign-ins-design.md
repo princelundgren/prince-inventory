@@ -1,5 +1,5 @@
 ---
-status: building
+status: live
 verified: 2026-12-31
 governs:
   - crates/server/migrations/001*
