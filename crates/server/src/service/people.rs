@@ -1,6 +1,6 @@
-//! People: what one changes about themselves, finding one by name and removing one.
+//! People: listing them, what one changes about themselves, finding one by name and removing one.
 
-use prince_inventory_core::{Person, PersonId, validate_name};
+use prince_inventory_core::{Person, PersonId, PersonSummary, validate_name};
 use sqlx::SqlitePool;
 use sqlx::sqlite::SqliteConnection;
 
@@ -71,6 +71,24 @@ impl Service {
             })?;
         tx.commit().await?;
         Ok(Person { id, name })
+    }
+
+    /// Everyone who is not removed, by name.
+    pub(crate) async fn list_people(&self) -> ServiceResult<Vec<PersonSummary>> {
+        let people: Vec<(i64, String, bool)> = sqlx::query_as(
+            "SELECT id, name, password_hash IS NOT NULL FROM users \
+             WHERE removed_at IS NULL ORDER BY name_key",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(people
+            .into_iter()
+            .map(|(id, name, joined)| PersonSummary {
+                id: PersonId(id),
+                name,
+                joined,
+            })
+            .collect())
     }
 }
 

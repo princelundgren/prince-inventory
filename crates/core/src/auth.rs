@@ -44,6 +44,16 @@ pub struct Person {
     pub name: String,
 }
 
+/// A person who is not removed, as the others see them.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PersonSummary {
+    pub id: PersonId,
+    pub name: String,
+    /// Whether they have a password.
+    pub joined: bool,
+}
+
 /// What is known about an API key, its token aside. The timestamp is UTC RFC 3339.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

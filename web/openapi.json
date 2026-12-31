@@ -3445,6 +3445,42 @@
         ]
       }
     },
+    "/api/v1/people": {
+      "get": {
+        "summary": "List the people who are not removed, by name",
+        "operationId": "list_people",
+        "responses": {
+          "200": {
+            "description": "The people",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PersonSummary"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/pictures": {
       "get": {
         "summary": "List the names of the picture library, in the order of their ids",
@@ -5634,6 +5670,27 @@
           }
         },
         "additionalProperties": false
+      },
+      "PersonSummary": {
+        "type": "object",
+        "description": "A person who is not removed, as the others see them.",
+        "required": [
+          "id",
+          "name",
+          "joined"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/PersonId"
+          },
+          "joined": {
+            "type": "boolean",
+            "description": "Whether they have a password."
+          },
+          "name": {
+            "type": "string"
+          }
+        }
       },
       "Picture": {
         "type": "object",
