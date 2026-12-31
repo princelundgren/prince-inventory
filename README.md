@@ -30,7 +30,7 @@ docker run -d --name prince-inventory --restart unless-stopped \
 docker logs prince-inventory
 ```
 
-The log shows a setup token. Open <http://localhost:8080>, enter it, your name and a password. Under **Settings → Sign-in**, you can change your name, turn on codes from an authenticator app, and add passkeys at `localhost` or an `https` public URL.
+The log shows a setup token. Open <http://localhost:8080>, enter it, your name and a password. Under **Settings → Sign-in**, you can change your name and password, turn on codes from an authenticator app, and add passkeys at `localhost` or an `https` public URL.
 
 This server answers only on the computer it runs on. To use it from a phone or another computer, see [Reach it from other devices](#reach-it-from-other-devices).
 

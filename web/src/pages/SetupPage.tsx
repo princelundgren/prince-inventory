@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { setUp } from '../api/generated/client';
 import { hasCode } from '../api/request';
 import { renewSession } from '../api/session';
+import { isMismatch } from '../sign-in/own-account';
 import { WelcomePage } from './WelcomePage';
 
 export function SetupPage() {
@@ -23,8 +24,7 @@ export function SetupPage() {
     }
   };
   const isWrongToken = hasCode(setup.error, 'wrong_setup_token');
-  const isStillTyping = !hasSubmitted && password.startsWith(repeated);
-  const isMismatch = repeated !== '' && repeated !== password && !isStillTyping;
+  const differs = isMismatch(password, repeated, hasSubmitted);
 
   return (
     <WelcomePage
@@ -80,7 +80,7 @@ export function SetupPage() {
         autoComplete="new-password"
         value={repeated}
         onChange={setRepeated}
-        status={isMismatch ? { type: 'error', message: 'The passwords differ.' } : undefined}
+        status={differs ? { type: 'error', message: 'The passwords differ.' } : undefined}
       />
     </WelcomePage>
   );

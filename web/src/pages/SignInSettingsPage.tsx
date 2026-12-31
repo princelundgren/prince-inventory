@@ -15,6 +15,7 @@ import { NameForm } from '../sign-in/NameForm';
 import { PasskeyList } from '../sign-in/PasskeyList';
 import { passkeyObstacle } from '../sign-in/passkeys';
 import { passkeysQuery } from '../sign-in/passkeys-query';
+import { PasswordForm } from '../sign-in/PasswordForm';
 import { NotLoaded } from './missing-data';
 import { RecordPage } from './RecordPage';
 import { SettingsTabs } from './SettingsTabs';
@@ -36,12 +37,22 @@ export function SignInSettingsPage() {
         <Banner
           status="info"
           title="Demo mode"
-          description="Your name, authenticator codes and passkeys require a running PrinceInventory server."
+          description="Your name, password, authenticator codes and passkeys require a running PrinceInventory server."
         />
       )}
       <VStack as="section" gap={3} aria-label="Name">
         <Heading level={2}>Name</Heading>
         <NameForm key={name} current={name} isDemo={import.meta.env.VITE_DEMO === '1'} />
+      </VStack>
+      <VStack as="section" gap={3} aria-label="Password">
+        <Heading level={2}>Password</Heading>
+        {import.meta.env.VITE_DEMO === '1' ? (
+          <HStack>
+            <Button label="Change password" isDisabled />
+          </HStack>
+        ) : (
+          <PasswordForm name={name} />
+        )}
       </VStack>
       <VStack as="section" gap={3} aria-label="Codes">
         <Heading level={2}>Codes</Heading>

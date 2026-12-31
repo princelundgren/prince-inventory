@@ -2,7 +2,13 @@ import { QueryClient } from '@tanstack/react-query';
 import { afterEach, expect, test, vi } from 'vitest';
 import { ApiError } from '../api/request';
 import { sessionQuery } from '../api/session';
-import { nameProblem, renameMyself } from './own-account';
+import {
+  changeOwnPassword,
+  isMismatch,
+  nameProblem,
+  newPasswordProblem,
+  renameMyself,
+} from './own-account';
 
 function stubFetch(status: number, body?: unknown) {
   const fetch = vi.fn(async (_url: string, _init: RequestInit) =>
@@ -21,6 +27,17 @@ function withComments(): QueryClient {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+test('sends a code with a password change only when one was entered', async () => {
+  const fetch = stubFetch(204);
+
+  await changeOwnPassword('old password', 'new password', '');
+  await changeOwnPassword('old password', 'new password', '123456');
+
+  const sent = fetch.mock.calls.map(([, init]) => JSON.parse(init.body as string));
+  const change = { password: 'old password', new_password: 'new password' };
+  expect(sent).toEqual([change, { ...change, code: '123456' }]);
 });
 
 test('drops what was read under the old name once renamed', async () => {
@@ -42,8 +59,19 @@ test('keeps the data when the rename is refused, and says why at the name', asyn
   expect(queryClient.getQueryData(['comments', 'item', 1])).toEqual(['by the old name']);
 });
 
-test('puts a refused name at its own field', () => {
+test('puts a refused name or new password at its own field', () => {
   const name = new ApiError(422, 'validation', 'name cannot be empty');
+  const password = new ApiError(422, 'validation', 'a password must have at least 12 characters');
 
   expect(nameProblem(name)).toBe('The name cannot be empty.');
+  expect(newPasswordProblem(name)).toBeUndefined();
+  expect(newPasswordProblem(password)).toBe('A password must have at least 12 characters.');
+  expect(nameProblem(password)).toBeUndefined();
+});
+
+test('says the passwords differ once it cannot be unfinished typing', () => {
+  expect(isMismatch('new password', 'new pass', false)).toBe(false);
+  expect(isMismatch('new password', 'new pass', true)).toBe(true);
+  expect(isMismatch('new password', 'now', false)).toBe(true);
+  expect(isMismatch('new password', 'new password', true)).toBe(false);
 });
