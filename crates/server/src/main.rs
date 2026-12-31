@@ -78,7 +78,7 @@ struct Args {
 enum Command {
     /// Print the OpenAPI description of the API and exit, without touching any file.
     Openapi,
-    /// Set a new admin password, read from the terminal or standard input, turn codes off, remove
+    /// Set a new password, read from the terminal or standard input, turn codes off, remove
     /// every passkey and end every session.
     ResetPassword,
 }
@@ -121,8 +121,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(token) = &setup_token {
         // Not through `tracing`, so that no log filter hides it.
         eprintln!(
-            "No password is set. Set one with POST http://{local_addr}/api/v1/auth/setup \
-             and this setup token: {token}"
+            "No password is set. Set one at POST http://{local_addr}/api/v1/auth/setup \
+             with your name, a password and this setup token: {token}"
         );
     }
     tracing::info!(%local_addr, "prince-inventory server listening");
@@ -170,7 +170,8 @@ async fn migrate(pool: &SqlitePool, database_url: &str) -> Result<(), String> {
     })
 }
 
-/// Sets the first password from [`ADMIN_PASSWORD_VARIABLE`]; once one is set, it is ignored.
+/// Makes a person named `admin` with the password of [`ADMIN_PASSWORD_VARIABLE`]; once a
+/// password is set, the variable is ignored.
 async fn set_password_from_environment(service: &Service) -> Result<(), String> {
     let has_password = service.has_password().await;
     if has_password.map_err(|error| error.to_string())? {

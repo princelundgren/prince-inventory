@@ -36,7 +36,7 @@ async fn set_up() -> (String, Service, TempDir) {
 }
 
 fn setup(base: &str, token: &str, password: &str) -> RequestBuilder {
-    let body = json!({"token": token, "password": password});
+    let body = json!({"token": token, "name": "Ann", "password": password});
     Client::new().post(format!("{base}/auth/setup")).json(&body)
 }
 
@@ -72,6 +72,13 @@ async fn state(base: &str, request: impl FnOnce(RequestBuilder) -> RequestBuilde
     response.json::<Value>().await.unwrap()["state"].take()
 }
 
+/// The `person` of the session answer to a browser that sends `cookie`.
+async fn person(base: &str, cookie: &str) -> Value {
+    let session = Client::new().get(format!("{base}/auth/session"));
+    let response = session.header("cookie", cookie).send().await.unwrap();
+    response.json::<Value>().await.unwrap()["person"].take()
+}
+
 #[tokio::test]
 async fn setup_sets_the_password_and_signs_in_once() {
     let (base, service, _dir) = first_run().await;
@@ -91,6 +98,32 @@ async fn setup_sets_the_password_and_signs_in_once() {
         let again = setup(&base, token, PASSWORD).send().await.unwrap();
         problem(again, 409, "already_set_up").await;
     }
+}
+
+#[tokio::test]
+async fn the_session_says_who_is_signed_in() {
+    let (base, _service, _dir) = first_run().await;
+    let body = json!({"token": TOKEN, "name": " Ann ", "password": PASSWORD});
+    let request = Client::new().post(format!("{base}/auth/setup")).json(&body);
+
+    let done = request.send().await.unwrap();
+
+    assert_eq!(done.status(), 204);
+    let signed_in = person(&base, &cookie(&done)).await;
+    assert_eq!(signed_in, json!({"id": 1, "name": "Ann"}));
+    assert_eq!(person(&base, "").await, Value::Null);
+}
+
+#[tokio::test]
+async fn setup_refuses_a_blank_name_and_sets_nothing() {
+    let (base, _service, _dir) = first_run().await;
+    let body = json!({"token": TOKEN, "name": "  ", "password": PASSWORD});
+    let request = Client::new().post(format!("{base}/auth/setup")).json(&body);
+
+    let refused = request.send().await.unwrap();
+
+    problem(refused, 422, "validation").await;
+    assert_eq!(state(&base, |r| r).await, "setup_required");
 }
 
 #[tokio::test]

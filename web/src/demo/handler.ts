@@ -56,7 +56,11 @@ export async function handleDemoRequest<T>(
 
   // Auth & Sign-in
   if (path === '/api/v1/auth/session' && method === 'GET') {
-    const state: SessionState = { state: SignInState.signed_in, passkeys: false };
+    const state: SessionState = {
+      state: SignInState.signed_in,
+      passkeys: false,
+      person: { id: 1, name: 'admin' },
+    };
     return state as T;
   }
   if (path === '/api/v1/auth/codes' && method === 'GET') {

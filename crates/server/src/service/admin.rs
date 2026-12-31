@@ -1,5 +1,5 @@
 use password_auth::VerifyError;
-use prince_inventory_core::{PersonId, validate_password};
+use prince_inventory_core::{PersonId, validate_name, validate_password};
 use sqlx::SqlitePool;
 use sqlx::sqlite::SqliteExecutor;
 
@@ -18,22 +18,31 @@ impl Service {
         Ok(has)
     }
 
-    /// Sets the password unless one is set already, and says whether it did.
-    pub async fn set_first_password(&self, password: &str) -> ServiceResult<bool> {
-        Ok(self.store_first_password(password).await?.is_some())
+    /// Makes the first person, unless there is one already, and says whether it did.
+    pub async fn set_first_person(&self, name: &str, password: &str) -> ServiceResult<bool> {
+        Ok(self.store_first_person(name, password).await?.is_some())
     }
 
-    /// As [`Service::set_first_password`], returning the hash it stored.
-    pub(crate) async fn store_first_password(
+    /// [`Service::set_first_person`] with the name `admin`.
+    pub async fn set_first_password(&self, password: &str) -> ServiceResult<bool> {
+        self.set_first_person("admin", password).await
+    }
+
+    /// As [`Service::set_first_person`], returning the hash it stored.
+    pub(crate) async fn store_first_person(
         &self,
+        name: &str,
         password: &str,
     ) -> ServiceResult<Option<String>> {
+        let name = validate_name(name)?;
         let hash = hash(password).await?;
         let inserted = sqlx::query(
             "INSERT INTO users (id, name, name_key, password_hash) \
-             VALUES (?, 'admin', 'admin', ?) ON CONFLICT DO NOTHING",
+             VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
         )
         .bind(FIRST_PERSON.0)
+        .bind(&name)
+        .bind(name.to_lowercase())
         .bind(&hash)
         .execute(&self.pool)
         .await?;
@@ -92,7 +101,8 @@ impl Service {
 }
 
 /// Replaces the first person's password, turns their codes off, removes their passkeys and ends
-/// every session. Returns the names of the API keys, which stay valid.
+/// every session. With no person yet, makes one named `admin`. Returns the names of the API
+/// keys, which stay valid.
 pub async fn reset_password(pool: &SqlitePool, password: &str) -> ServiceResult<Vec<String>> {
     let hash = hash(password).await?;
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;

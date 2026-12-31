@@ -146,8 +146,13 @@ impl SignIn {
         .await
     }
 
-    /// Sets the first password and returns the token of a new session.
-    pub async fn set_up(&self, token: String, password: String) -> Result<String, SignInError> {
+    /// Makes the first person and returns the token of a new session.
+    pub async fn set_up(
+        &self,
+        token: String,
+        name: String,
+        password: String,
+    ) -> Result<String, SignInError> {
         if self.service.has_password().await? {
             return Err(SignInError::AlreadySetUp);
         }
@@ -162,7 +167,7 @@ impl SignIn {
             if !token_is_right {
                 return Err(SignInError::WrongSetupToken);
             }
-            let hash = service.store_first_password(&password).await?;
+            let hash = service.store_first_person(&name, &password).await?;
             let hash = hash.ok_or(SignInError::AlreadySetUp)?;
             // A reset since then has replaced this password, so its setter gets no session.
             let session = service.start_session_for(FIRST_PERSON, &hash, None).await?;

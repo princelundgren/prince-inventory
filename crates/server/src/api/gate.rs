@@ -6,7 +6,7 @@ use axum::http::{HeaderMap, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum_extra::extract::cookie::CookieJar;
-use prince_inventory_core::{PersonId, Scope};
+use prince_inventory_core::{Person, PersonId, Scope};
 use utoipa::Modify;
 use utoipa::openapi::OpenApi as Document;
 use utoipa::openapi::security::{
@@ -158,12 +158,15 @@ pub(super) async fn person_of(service: &Service, jar: &CookieJar) -> Result<Pers
     Ok(person.id)
 }
 
-/// Whether the request carries the cookie of a valid session.
-pub(super) async fn has_session(service: &Service, headers: &HeaderMap) -> Result<bool, ApiError> {
+/// Whose valid session the request carries the cookie of.
+pub(super) async fn signed_in_person(
+    service: &Service,
+    headers: &HeaderMap,
+) -> Result<Option<Person>, ApiError> {
     let Some(token) = session_token(headers) else {
-        return Ok(false);
+        return Ok(None);
     };
-    Ok(service.session_is_valid(&token).await?)
+    Ok(service.session_person(&token).await?)
 }
 
 /// The token of the first `Bearer` authorization; empty, so never valid, if it cannot be read.

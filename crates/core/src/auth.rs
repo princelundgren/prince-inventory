@@ -61,7 +61,7 @@ pub struct ApiKeyDraft {
     pub scope: Scope,
 }
 
-/// What asking for a new API key takes: its name and scope, the admin password again and, while
+/// What asking for a new API key takes: its name and scope, the password again and, while
 /// codes are on, a code from the authenticator app or a recovery code.
 /// Read from JSON, an unknown member is refused.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -117,14 +117,16 @@ pub enum SignInState {
 
 /// The answer to reading the session.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionState {
     pub state: SignInState,
     /// Whether one can sign in with a passkey at the `Host` asked.
     pub passkeys: bool,
+    /// Who is signed in; null unless the state is `signed_in`.
+    pub person: Option<Person>,
 }
 
-/// What a change to how to sign in takes: the admin password again and, while codes are on, a
+/// What a change to how to sign in takes: the password again and, while codes are on, a
 /// code from the authenticator app or a recovery code. Read from JSON, an unknown member is
 /// refused.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -221,7 +223,7 @@ pub struct Passkey {
     pub last_used_at: Option<String>,
 }
 
-/// What adding a passkey starts with: its name, the admin password again and, while codes are
+/// What adding a passkey starts with: its name, the password again and, while codes are
 /// on, a code from the authenticator app or a recovery code. Read from JSON, an unknown member is
 /// refused.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -363,12 +365,14 @@ impl fmt::Debug for LoginRequest {
     }
 }
 
-/// What first-run setup takes: the token the server printed, and the password to set.
+/// What first-run setup takes: the token the server printed, and the first person's name and
+/// password.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SetupRequest {
     pub token: String,
+    pub name: String,
     pub password: String,
 }
 
@@ -376,6 +380,7 @@ impl fmt::Debug for SetupRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SetupRequest")
             .field("token", &"[REDACTED]")
+            .field("name", &self.name)
             .field("password", &"[REDACTED]")
             .finish()
     }
@@ -394,6 +399,7 @@ mod tests {
         };
         let setup = SetupRequest {
             token: secret.clone(),
+            name: "Ann".to_owned(),
             password: secret.clone(),
         };
 
@@ -415,8 +421,8 @@ mod tests {
         assert!(login(r#"{"password":"p"}"#).is_ok());
         assert!(login(r#"{"password":"p","extra":1}"#).is_err());
         let setup = serde_json::from_str::<SetupRequest>;
-        assert!(setup(r#"{"token":"t","password":"p"}"#).is_ok());
-        assert!(setup(r#"{"token":"t","password":"p","extra":1}"#).is_err());
+        assert!(setup(r#"{"token":"t","name":"Ann","password":"p"}"#).is_ok());
+        assert!(setup(r#"{"token":"t","name":"Ann","password":"p","extra":1}"#).is_err());
     }
 
     #[test]

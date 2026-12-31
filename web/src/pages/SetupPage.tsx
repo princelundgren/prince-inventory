@@ -8,12 +8,13 @@ import { WelcomePage } from './WelcomePage';
 
 export function SetupPage() {
   const [token, setToken] = useState('');
+  const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [repeated, setRepeated] = useState('');
   const [hasSubmitted, setHasSubmitted] = useState(false);
   const queryClient = useQueryClient();
   const setup = useMutation({
-    mutationFn: () => setUp({ token: token.trim(), password }),
+    mutationFn: () => setUp({ token: token.trim(), name, password }),
     onSuccess: () => renewSession(queryClient),
   });
   const clearError = () => {
@@ -29,9 +30,9 @@ export function SetupPage() {
     <WelcomePage
       title="Set up PrinceInventory"
       tabTitle="Set up"
-      description="Choose the password that signs you in."
-      submitLabel="Set password"
-      canSubmit={token.trim() !== '' && password !== '' && repeated !== ''}
+      description="Choose your name and the password that signs you in."
+      submitLabel="Set up"
+      canSubmit={token.trim() !== '' && name.trim() !== '' && password !== '' && repeated !== ''}
       isSubmitting={setup.isPending}
       problem={isWrongToken ? null : (setup.error?.message ?? null)}
       onSubmit={() => {
@@ -52,6 +53,15 @@ export function SetupPage() {
           clearError();
         }}
         status={isWrongToken ? { type: 'error', message: 'The setup token is wrong.' } : undefined}
+      />
+      <TextInput
+        label="Name"
+        autoComplete="username"
+        value={name}
+        onChange={(value) => {
+          setName(value);
+          clearError();
+        }}
       />
       <TextInput
         label="Password"
