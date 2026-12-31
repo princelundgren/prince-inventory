@@ -44,6 +44,102 @@ pub struct Person {
     pub name: String,
 }
 
+/// A person who is not removed, as the others see them.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PersonSummary {
+    pub id: PersonId,
+    pub name: String,
+    /// Whether they have a password.
+    pub joined: bool,
+}
+
+/// What adding a person takes: their name, your password again and, while your codes are on, a
+/// code from the authenticator app or a recovery code. Read from JSON, an unknown member is
+/// refused.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewPerson {
+    pub name: String,
+    pub password: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+}
+
+impl fmt::Debug for NewPerson {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NewPerson")
+            .field("name", &self.name)
+            .field("password", &"[REDACTED]")
+            .field("code", &"[REDACTED]")
+            .finish()
+    }
+}
+
+/// The link a person joins by, whose token is in this answer only.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JoinLink {
+    pub person: Person,
+    /// Works once, at `<origin>/join#<token>`.
+    pub token: String,
+    /// UTC RFC 3339.
+    pub expires_at: String,
+}
+
+impl fmt::Debug for JoinLink {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("JoinLink")
+            .field("person", &self.person)
+            .field("token", &"[REDACTED]")
+            .field("expires_at", &self.expires_at)
+            .finish()
+    }
+}
+
+/// The token of a join link, to ask whose it is. Read from JSON, an unknown member is refused.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JoinToken {
+    pub token: String,
+}
+
+impl fmt::Debug for JoinToken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("JoinToken")
+            .field("token", &"[REDACTED]")
+            .finish()
+    }
+}
+
+/// Whose join link it is.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JoinName {
+    pub name: String,
+}
+
+/// What joining takes: the token of the link and the password to sign in with. Read from JSON,
+/// an unknown member is refused.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JoinRequest {
+    pub token: String,
+    pub password: String,
+}
+
+impl fmt::Debug for JoinRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("JoinRequest")
+            .field("token", &"[REDACTED]")
+            .field("password", &"[REDACTED]")
+            .finish()
+    }
+}
+
 /// What is known about an API key, its token aside. The timestamp is UTC RFC 3339.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -460,6 +556,40 @@ mod tests {
     }
 
     #[test]
+    fn debug_output_omits_the_secrets_of_people() {
+        let secret = "hunter2".to_owned();
+        let person = Person {
+            id: PersonId(2),
+            name: "Bo".to_owned(),
+        };
+
+        let printed = format!(
+            "{:?}{:?}",
+            NewPerson {
+                name: "Bo".to_owned(),
+                password: secret.clone(),
+                code: Some(secret.clone()),
+            },
+            JoinLink {
+                person,
+                token: secret.clone(),
+                expires_at: "2030-01-01T00:00:00.000Z".to_owned(),
+            },
+        ) + &format!(
+            "{:?}{:?}",
+            JoinToken {
+                token: secret.clone(),
+            },
+            JoinRequest {
+                token: secret.clone(),
+                password: secret.clone(),
+            },
+        );
+
+        assert!(!printed.contains(&secret), "{printed}");
+    }
+
+    #[test]
     fn requests_refuse_unknown_members() {
         let login = serde_json::from_str::<LoginRequest>;
         assert!(login(r#"{"password":"p"}"#).is_ok());
@@ -470,6 +600,15 @@ mod tests {
         let change = serde_json::from_str::<PasswordChange>;
         assert!(change(r#"{"password":"p","new_password":"n"}"#).is_ok());
         assert!(change(r#"{"password":"p","new_password":"n","extra":1}"#).is_err());
+        let new = serde_json::from_str::<NewPerson>;
+        assert!(new(r#"{"name":"Bo","password":"p"}"#).is_ok());
+        assert!(new(r#"{"name":"Bo","password":"p","extra":1}"#).is_err());
+        let token = serde_json::from_str::<JoinToken>;
+        assert!(token(r#"{"token":"t"}"#).is_ok());
+        assert!(token(r#"{"token":"t","extra":1}"#).is_err());
+        let join = serde_json::from_str::<JoinRequest>;
+        assert!(join(r#"{"token":"t","password":"p"}"#).is_ok());
+        assert!(join(r#"{"token":"t","password":"p","extra":1}"#).is_err());
         let name = serde_json::from_str::<PersonName>;
         assert!(name(r#"{"name":"Ann"}"#).is_ok());
         assert!(name(r#"{"name":"Ann","extra":1}"#).is_err());

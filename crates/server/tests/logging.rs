@@ -170,6 +170,42 @@ async fn setup_and_sign_ins_are_logged_without_their_secrets() {
 }
 
 #[tokio::test]
+async fn a_join_and_a_removal_are_logged_without_the_links_token() {
+    let (service, dir) = service().await;
+    service.set_first_password(PASSWORD).await.unwrap();
+    let session = service.start_session().await.unwrap();
+    let server = Server::start(dir.path());
+    let post = async |path: &str, body: serde_json::Value| {
+        let request = Client::new().post(format!("{}/{path}", server.base));
+        let request = request.header(header::COOKIE, format!("pinv_session={session}"));
+        request.json(&body).send().await.unwrap()
+    };
+    let added = post("people", json!({ "name": "Bo", "password": PASSWORD })).await;
+    let added: serde_json::Value = added.json().await.unwrap();
+    let token = added["token"].as_str().unwrap();
+    let asked = post("auth/join/name", json!({ "token": token })).await;
+    assert_eq!(asked.status(), StatusCode::OK);
+    let join = json!({ "token": token, "password": PASSWORD });
+    let joined = post("auth/join", join.clone()).await;
+    assert_eq!(joined.status(), StatusCode::NO_CONTENT);
+    let again = post("auth/join", join).await;
+    assert_eq!(again.status(), StatusCode::UNAUTHORIZED);
+    // Joining ended the session the request came with.
+    let session = service.start_session().await.unwrap();
+    let request = Client::new().post(format!("{}/people/2/remove", server.base));
+    let request = request.header(header::COOKIE, format!("pinv_session={session}"));
+    let removed = request.json(&json!({ "password": PASSWORD })).send().await;
+    assert_eq!(removed.unwrap().status(), StatusCode::NO_CONTENT);
+
+    let log = server.stop().join("\n");
+
+    for event in ["person added", "joined by a link", "person removed"] {
+        assert!(log.contains(event), "{event}: {log}");
+    }
+    assert!(!log.contains(token), "{log}");
+}
+
+#[tokio::test]
 async fn codes_are_logged_as_events_without_the_codes() {
     let (service, dir) = service().await;
     service.set_first_password(PASSWORD).await.unwrap();

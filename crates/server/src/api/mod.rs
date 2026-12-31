@@ -18,6 +18,7 @@ mod items;
 mod locations;
 mod mcp;
 mod passkeys;
+mod people;
 mod pictures;
 mod problem;
 mod search;
@@ -74,6 +75,8 @@ fn documented_routes() -> OpenApiRouter<Service> {
     let sign_in = OpenApiRouter::new()
         .routes(routes!(auth::set_up))
         .routes(routes!(auth::log_in))
+        .routes(routes!(auth::join_name))
+        .routes(routes!(auth::join))
         .routes(routes!(passkeys::start_sign_in))
         .routes(routes!(passkeys::finish_sign_in))
         .route_layer(DefaultBodyLimit::max(MAX_SIGN_IN_BODY_BYTES));
@@ -143,6 +146,9 @@ fn documented_routes() -> OpenApiRouter<Service> {
         .routes(routes!(passkeys::start_passkey))
         .routes(routes!(auth::change_password))
         .routes(routes!(auth::rename_me))
+        .routes(routes!(people::list_people, people::add_person))
+        .routes(routes!(people::new_join_link))
+        .routes(routes!(people::remove_person))
         .route_layer(DefaultBodyLimit::max(MAX_SIGN_IN_BODY_BYTES));
     let admin = OpenApiRouter::new()
         .routes(routes!(auth::log_out))

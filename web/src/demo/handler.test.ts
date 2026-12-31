@@ -54,6 +54,9 @@ describe('demo handler and store', () => {
     const passkeys = await handleDemoRequest<Passkey[]>('/api/v1/auth/passkeys', { method: 'GET' }, store);
     expect(passkeys).toEqual([]);
 
+    const people = await handleDemoRequest('/api/v1/people', { method: 'GET' }, store);
+    expect(people).toEqual([{ id: 1, name: 'admin', joined: true }]);
+
     for (const [method, path, body] of [
       ['POST', '/api/v1/auth/logout', undefined],
       ['POST', '/api/v1/auth/codes/start', { password: 'demo' }],
@@ -62,6 +65,9 @@ describe('demo handler and store', () => {
       ['POST', '/api/v1/auth/password', { password: 'demo', new_password: 'another password' }],
       ['PATCH', '/api/v1/auth/me', { name: 'Ann' }],
       ['POST', '/api/v1/export?format=json', undefined],
+      ['POST', '/api/v1/people', { name: 'Ann', password: 'demo' }],
+      ['POST', '/api/v1/people/2/join-link', { password: 'demo' }],
+      ['POST', '/api/v1/people/2/remove', { password: 'demo' }],
     ] as const) {
       await expect(handleDemoRequest(path, jsonInit(method, body), store)).rejects.toMatchObject({
         name: 'ApiError',

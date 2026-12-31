@@ -24,16 +24,22 @@ enum Level {
 
 use Level::{Admin, Manage, Public, Read, Write};
 
-const OPERATIONS: [(&str, &str, Level); 70] = [
+const OPERATIONS: [(&str, &str, Level); 76] = [
     ("get", "/api/v1/health", Public),
     ("get", "/api/v1/auth/session", Public),
     ("post", "/api/v1/auth/setup", Public),
     ("post", "/api/v1/auth/login", Public),
+    ("post", "/api/v1/auth/join", Public),
+    ("post", "/api/v1/auth/join/name", Public),
     ("post", "/api/v1/auth/login/passkey/start", Public),
     ("post", "/api/v1/auth/login/passkey", Public),
     ("post", "/api/v1/auth/logout", Admin),
     ("post", "/api/v1/auth/password", Admin),
     ("patch", "/api/v1/auth/me", Admin),
+    ("get", "/api/v1/people", Admin),
+    ("post", "/api/v1/people", Admin),
+    ("post", "/api/v1/people/{id}/join-link", Admin),
+    ("post", "/api/v1/people/{id}/remove", Admin),
     ("get", "/api/v1/api-keys", Admin),
     ("post", "/api/v1/api-keys", Admin),
     ("delete", "/api/v1/api-keys/{id}", Admin),
@@ -144,7 +150,7 @@ async fn unauthenticated(response: Response) {
 }
 
 #[tokio::test]
-async fn every_operation_but_six_needs_a_caller() {
+async fn every_operation_but_eight_needs_a_caller() {
     let (base, _service, _dir) = serve().await;
     let http = Client::new();
     let mut open = Vec::new();
@@ -164,6 +170,8 @@ async fn every_operation_but_six_needs_a_caller() {
         [
             "get /api/v1/auth/session",
             "get /api/v1/health",
+            "post /api/v1/auth/join",
+            "post /api/v1/auth/join/name",
             "post /api/v1/auth/login",
             "post /api/v1/auth/login/passkey",
             "post /api/v1/auth/login/passkey/start",

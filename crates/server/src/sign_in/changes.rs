@@ -4,8 +4,8 @@
 use std::time::{Duration, Instant};
 
 use prince_inventory_core::{
-    ApiKeyDraft, ApiKeyRequest, CodeSecret, CodesTurnedOn, Confirmation, NewApiKey, PasswordChange,
-    PersonId, RecoveryCodes,
+    ApiKeyDraft, ApiKeyRequest, CodeSecret, CodesTurnedOn, Confirmation, JoinLink, NewApiKey,
+    NewPerson, PasswordChange, PersonId, RecoveryCodes,
 };
 
 use super::{SignIn, SignInError};
@@ -130,6 +130,56 @@ impl SignIn {
             let code = change.code.as_deref();
             let done = service.change_password(&session, code, &checked, &change.new_password);
             done.await?.map_err(changed)
+        })
+        .await
+    }
+
+    /// Adds a person, who joins by the link this returns.
+    pub(crate) async fn add_person(
+        &self,
+        session: String,
+        request: NewPerson,
+    ) -> Result<JoinLink, SignInError> {
+        let service = self.service.clone();
+        self.in_turn(async move {
+            verify(&service, &session, &request.password).await?;
+            let code = request.code.as_deref();
+            let link = service.add_person(&session, code, &request.name);
+            link.await?.map_err(changed)
+        })
+        .await
+    }
+
+    /// A new link for a person who has not joined, which ends their old one.
+    pub(crate) async fn new_join_link(
+        &self,
+        session: String,
+        person: PersonId,
+        confirmation: Confirmation,
+    ) -> Result<JoinLink, SignInError> {
+        let service = self.service.clone();
+        self.in_turn(async move {
+            verify(&service, &session, &confirmation.password).await?;
+            let code = confirmation.code.as_deref();
+            let link = service.new_join_link(&session, code, person);
+            link.await?.map_err(changed)
+        })
+        .await
+    }
+
+    /// Removes a person other than the session's own.
+    pub(crate) async fn remove_person(
+        &self,
+        session: String,
+        person: PersonId,
+        confirmation: Confirmation,
+    ) -> Result<(), SignInError> {
+        let service = self.service.clone();
+        self.in_turn(async move {
+            verify(&service, &session, &confirmation.password).await?;
+            let code = confirmation.code.as_deref();
+            let removed = service.remove_person_for_session(&session, code, person);
+            removed.await?.map_err(changed)
         })
         .await
     }

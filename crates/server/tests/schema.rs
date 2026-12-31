@@ -55,6 +55,7 @@ async fn migrations_run_twice_and_create_the_tables() {
             "extra_field_definitions",
             "item_tags",
             "items",
+            "join_links",
             "locations",
             "passkeys",
             "pending_blobs",

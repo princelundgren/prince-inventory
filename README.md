@@ -32,6 +32,8 @@ docker logs prince-inventory
 
 The log shows a setup token. Open <http://localhost:8080>, enter it, your name and a password. Under **Settings → Sign-in**, you can change your name and password, turn on codes from an authenticator app, and add passkeys at `localhost` or an `https` public URL.
 
+To let others in, open **Settings → People**, choose **Add person** and send them the link, or let them scan its QR code. It works once, for 24 hours, and they choose their own password. Everyone has the same access. The link holds the address you have the app open at, so open it at one that reaches the server from their device.
+
 This server answers only on the computer it runs on. To use it from a phone or another computer, see [Reach it from other devices](#reach-it-from-other-devices).
 
 ### Update the server
@@ -195,7 +197,7 @@ This asks for a new password, turns your authenticator codes off, removes your p
 
 Once two or more people can sign in, add your name after `reset-password`. It also brings back a person who was removed.
 
-To remove someone, such as a person you do not know:
+To remove someone, choose **Remove** under **Settings → People**. From the server, such as to shut out a person you do not know before they sign in again:
 
 ```bash
 docker exec -it prince-inventory prince-inventory remove-person <name>

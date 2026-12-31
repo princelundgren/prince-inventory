@@ -1,4 +1,4 @@
-//! First-run setup, signing in and out, and changing your password and name.
+//! First-run setup, joining, signing in and out, and changing your password and name.
 
 use axum::Extension;
 use axum::extract::State;
@@ -6,7 +6,8 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
 use cookie::time::Duration;
 use prince_inventory_core::{
-    LoginRequest, PasswordChange, Person, PersonName, SessionState, SetupRequest, SignInState,
+    JoinName, JoinRequest, JoinToken, LoginRequest, PasswordChange, Person, PersonName,
+    SessionState, SetupRequest, SignInState,
 };
 
 use super::extract::{JsonBody, SecretBody};
@@ -68,6 +69,47 @@ pub(super) async fn set_up(
 ) -> Result<(StatusCode, CookieJar), ApiError> {
     let token = sign_in
         .set_up(request.token, request.name, request.password)
+        .await?;
+    Ok((
+        StatusCode::NO_CONTENT,
+        jar.add(session_cookie(token, &headers)),
+    ))
+}
+
+/// Whose join link this is
+#[utoipa::path(
+    post,
+    path = "/auth/join/name",
+    request_body = JoinToken,
+    responses((status = 200, description = "The name of the person the link is for", body = JoinName),
+        Problems)
+)]
+pub(super) async fn join_name(
+    Extension(sign_in): Extension<SignIn>,
+    SecretBody(request): SecretBody<JoinToken>,
+) -> Result<axum::Json<JoinName>, ApiError> {
+    let name = sign_in.join_name(&request.token).await?;
+    Ok(axum::Json(JoinName { name }))
+}
+
+/// Choose a password with a join link, and sign in
+#[utoipa::path(
+    post,
+    path = "/auth/join",
+    request_body = JoinRequest,
+    responses((status = 204, description = "Joined and signed in, with a session cookie"), Problems)
+)]
+pub(super) async fn join(
+    Extension(sign_in): Extension<SignIn>,
+    headers: HeaderMap,
+    jar: CookieJar,
+    SecretBody(request): SecretBody<JoinRequest>,
+) -> Result<(StatusCode, CookieJar), ApiError> {
+    let old_session = jar
+        .get(SESSION_COOKIE)
+        .map(|cookie| cookie.value().to_owned());
+    let token = sign_in
+        .join(request.token, request.password, old_session)
         .await?;
     Ok((
         StatusCode::NO_CONTENT,

@@ -30,7 +30,7 @@ interface WelcomePageProps {
   children: ReactNode;
 }
 
-/** The centred form that signing in and first-run setup share. */
+/** The centred form that signing in, joining and first-run setup share. */
 export function WelcomePage(props: WelcomePageProps) {
   const form = useRef<HTMLFormElement>(null);
   useFocusRefused(form, props.isSubmitting);
@@ -60,7 +60,12 @@ export function WelcomePage(props: WelcomePageProps) {
               <VStack gap={4} hAlign={isNarrow ? 'center' : 'start'}>
                 <Logo size={isNarrow ? 72 : 48} />
                 <VStack gap={1} hAlign={isNarrow ? 'center' : 'start'}>
-                  <Heading level={1}>{props.title}</Heading>
+                  <Heading
+                    level={1}
+                    style={{ overflowWrap: 'anywhere', textAlign: isNarrow ? 'center' : undefined }}
+                  >
+                    {props.title}
+                  </Heading>
                   <Text type="body" color="secondary">
                     {props.description}
                   </Text>

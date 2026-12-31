@@ -573,6 +573,75 @@
         ]
       }
     },
+    "/api/v1/auth/join": {
+      "post": {
+        "summary": "Choose a password with a join link, and sign in",
+        "operationId": "join",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Joined and signed in, with a session cookie"
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/join/name": {
+      "post": {
+        "summary": "Whose join link this is",
+        "operationId": "join_name",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinToken"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The name of the person the link is for",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinName"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/login": {
       "post": {
         "summary": "Sign in with the password, the name where one is needed and, while codes are on, a code",
@@ -3445,6 +3514,194 @@
         ]
       }
     },
+    "/api/v1/people": {
+      "get": {
+        "summary": "List the people who are not removed, by name",
+        "operationId": "list_people",
+        "responses": {
+          "200": {
+            "description": "The people",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PersonSummary"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Add a person, who joins by the link in this answer",
+        "operationId": "add_person",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPerson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The person's link",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The path of the person"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinLink"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/people/{id}/join-link": {
+      "post": {
+        "summary": "Make a new join link for a person who has not joined, which ends their old one",
+        "operationId": "new_join_link",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The person",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Confirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The person's new link",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinLink"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/people/{id}/remove": {
+      "post": {
+        "summary": "Remove another person, whose sessions, API keys and join links stop working",
+        "operationId": "remove_person",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The person",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Confirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The person is removed"
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/pictures": {
       "get": {
         "summary": "List the names of the picture library, in the order of their ids",
@@ -4878,6 +5135,70 @@
         },
         "additionalProperties": false
       },
+      "JoinLink": {
+        "type": "object",
+        "description": "The link a person joins by, whose token is in this answer only.",
+        "required": [
+          "person",
+          "token",
+          "expires_at"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "string",
+            "description": "UTC RFC 3339."
+          },
+          "person": {
+            "$ref": "#/components/schemas/Person"
+          },
+          "token": {
+            "type": "string",
+            "description": "Works once, at `<origin>/join#<token>`."
+          }
+        }
+      },
+      "JoinName": {
+        "type": "object",
+        "description": "Whose join link it is.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "JoinRequest": {
+        "type": "object",
+        "description": "What joining takes: the token of the link and the password to sign in with. Read from JSON,\nan unknown member is refused.",
+        "required": [
+          "token",
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "JoinToken": {
+        "type": "object",
+        "description": "The token of a join link, to ask whose it is. Read from JSON, an unknown member is refused.",
+        "required": [
+          "token"
+        ],
+        "properties": {
+          "token": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "Location": {
         "type": "object",
         "description": "A stored location. Timestamps are UTC RFC 3339.",
@@ -5084,6 +5405,29 @@
           "credential": {
             "type": "object",
             "description": "The `toJSON()` of the credential."
+          }
+        },
+        "additionalProperties": false
+      },
+      "NewPerson": {
+        "type": "object",
+        "description": "What adding a person takes: their name, your password again and, while your codes are on, a\ncode from the authenticator app or a recovery code. Read from JSON, an unknown member is\nrefused.",
+        "required": [
+          "name",
+          "password"
+        ],
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -5634,6 +5978,27 @@
           }
         },
         "additionalProperties": false
+      },
+      "PersonSummary": {
+        "type": "object",
+        "description": "A person who is not removed, as the others see them.",
+        "required": [
+          "id",
+          "name",
+          "joined"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/PersonId"
+          },
+          "joined": {
+            "type": "boolean",
+            "description": "Whether they have a password."
+          },
+          "name": {
+            "type": "string"
+          }
+        }
       },
       "Picture": {
         "type": "object",
