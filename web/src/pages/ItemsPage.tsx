@@ -18,6 +18,7 @@ import { useNavigate, useSearchParams } from 'react-router';
 import type { PageItem, PageItemItemsItem } from '../api/generated/model';
 import { isRefused } from '../api/query-client';
 import { GridIcon, ListIcon } from '../icons';
+import { itemCount } from '../items/filter-sheet';
 import { ITEM_COLUMNS } from '../items/item-columns';
 import { FilterError, listAddress, tryReadFilter, type ItemFilter } from '../items/item-filter';
 import { ItemFilterBar } from '../items/ItemFilterBar';
@@ -173,10 +174,6 @@ interface ItemsBodyProps {
   heading: RefObject<HTMLHeadingElement | null>;
 }
 
-function itemCount(total: number): string {
-  return total === 1 ? '1 item' : `${total} items`;
-}
-
 function ItemsBody({ filter, view, onViewChange, shownLocation, heading }: ItemsBodyProps) {
   const pageSize = pageSizeForView(view);
   const offset = alignOffsetForPageSize(filter.offset, pageSize);
@@ -187,7 +184,7 @@ function ItemsBody({ filter, view, onViewChange, shownLocation, heading }: Items
 
   return (
     <>
-      <FilterControls filter={filter} />
+      <FilterControls filter={filter} total={total} />
       <HStack gap={3} vAlign="center" hAlign="between" wrap="wrap">
         <Text type="supporting" color="secondary">
           {!total ? '' : itemCount(total)}
@@ -219,13 +216,13 @@ function ItemsBody({ filter, view, onViewChange, shownLocation, heading }: Items
   );
 }
 
-function FilterControls({ filter }: { filter: ItemFilter }) {
+function FilterControls({ filter, total }: { filter: ItemFilter; total: number | undefined }) {
   const navigate = useNavigate();
   const show = (changed: ItemFilter) => {
     const address = listAddress(changed);
     void navigate(address, { replace: address === listAddress(filter) });
   };
-  return <ItemFilterBar filter={filter} onChange={show} />;
+  return <ItemFilterBar filter={filter} total={total} onChange={show} />;
 }
 
 interface ItemListProps {

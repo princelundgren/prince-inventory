@@ -9,6 +9,7 @@ import {
   type PowerSearchHandle,
 } from '@astryxdesign/core/PowerSearch';
 import { Skeleton } from '@astryxdesign/core/Skeleton';
+import { StackItem } from '@astryxdesign/core/Stack';
 import type { SearchSource } from '@astryxdesign/core/Typeahead';
 import { VStack } from '@astryxdesign/core/VStack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -21,6 +22,7 @@ import {
 } from '../fields/fields-query';
 import { tagsQuery } from '../tags/tags-query';
 import { FilterButtons } from './FilterButtons';
+import { FilterSheet } from './FilterSheet';
 import {
   createFieldValueSearchSource,
   filterConfig,
@@ -29,25 +31,30 @@ import {
   withTokens,
 } from './filter-tokens';
 import type { ItemFilter } from './item-filter';
+import { NARROW } from './narrow-window';
 import { withKnownBounds } from './number-range';
 import { wantsSearchFocus } from './search-shortcut';
 
 interface ItemFilterBarProps {
   filter: ItemFilter;
+  /** How many items the list has, `undefined` while unknown. */
+  total: number | undefined;
   onChange: (filter: ItemFilter) => void;
 }
 
 /**
- * Unified smart search and filter bar with value-only autocomplete and faceted filter buttons.
+ * Unified smart search and filter bar with value-only autocomplete and faceted filter buttons, which
+ * a narrow window has behind one button beside the search.
  * Takes the focus when a navigation asks for the search, as the search shortcut's does.
  */
-export function ItemFilterBar({ filter, onChange }: ItemFilterBarProps) {
+export function ItemFilterBar({ filter, total, onChange }: ItemFilterBarProps) {
   const queryClient = useQueryClient();
   const search = useRef<PowerSearchHandle>(null);
   const location = useLocation();
   const navigationType = useNavigationType();
   // Browsers do not tell whether there is a keyboard; a mouse or trackpad suggests one.
   const hasFinePointer = useMediaQuery('(hover: hover) and (pointer: fine)');
+  const isNarrow = useMediaQuery(NARROW);
   useEffect(() => {
     if (wantsSearchFocus(location.state, navigationType)) {
       search.current?.focusTypeahead();
@@ -110,18 +117,32 @@ export function ItemFilterBar({ filter, onChange }: ItemFilterBarProps) {
           }
         />
       )}
-      <PowerSearch
-        handleRef={search}
-        endContent={hasFinePointer ? <Kbd keys="mod+k" /> : undefined}
-        label="Search and filter items"
-        placeholder="Search items, tags, or fields…"
-        startIcon="search"
-        config={config}
-        filters={tokens}
-        onChange={changeTokens}
-      />
+      <HStack gap={2} vAlign="start">
+        <StackItem size="fill" style={{ minWidth: 0 }}>
+          <PowerSearch
+            handleRef={search}
+            endContent={hasFinePointer ? <Kbd keys="mod+k" /> : undefined}
+            label="Search and filter items"
+            placeholder="Search items, tags, or fields…"
+            startIcon="search"
+            config={config}
+            filters={tokens}
+            onChange={changeTokens}
+          />
+        </StackItem>
+        {isNarrow && (
+          <FilterSheet
+            filter={buttonFilter}
+            tags={tags.data ?? []}
+            fields={fields.data ?? []}
+            total={total}
+            isDisabled={!isReady}
+            onChange={onChange}
+          />
+        )}
+      </HStack>
       {/* About as many as there are filter buttons, to wrap onto rows as they do. */}
-      {!isReady && failed.length === 0 && (
+      {!isNarrow && !isReady && failed.length === 0 && (
         <HStack gap={2} wrap="wrap" aria-hidden="true">
           {[0, 1, 2, 3, 4, 5].map((index) => (
             <Skeleton
@@ -133,7 +154,7 @@ export function ItemFilterBar({ filter, onChange }: ItemFilterBarProps) {
           ))}
         </HStack>
       )}
-      {isReady && (
+      {!isNarrow && isReady && (
         <FilterButtons
           filter={buttonFilter}
           tags={tags.data ?? []}
