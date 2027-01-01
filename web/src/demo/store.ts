@@ -12,6 +12,7 @@ import type {
   FieldDraft,
   FieldOrder,
   FieldPreset,
+  FilterButtons,
   FieldType,
   FieldValueCount,
   Item,
@@ -188,6 +189,7 @@ export class DemoStore {
   private picturePositions = new Map<number, number>();
   private comments = new Map<number, Comment>();
   private apiKeys = new Map<number, ApiKey>();
+  private filterButtons: FilterButtons = { filters: null };
 
   private nextItemId = 1;
   private nextLocationId = 1;
@@ -218,6 +220,7 @@ export class DemoStore {
     this.attachments = new Map(seed.attachments.map((att) => [att.id, clone(att)]));
     this.attachmentBlobs = new Map();
     this.picturePositions = new Map();
+    this.filterButtons = { filters: null };
     this.comments = new Map(seed.comments.map((comment) => [comment.id, clone(comment)]));
     this.apiKeys = new Map(seed.apiKeys.map((key) => [key.id, clone(key)]));
 
@@ -231,6 +234,15 @@ export class DemoStore {
     this.nextAttachmentId = maxId(this.attachments.keys()) + 1;
     this.nextCommentId = maxId(this.comments.keys()) + 1;
     this.nextApiKeyId = maxId(this.apiKeys.keys()) + 1;
+  }
+
+  getFilterButtons(): FilterButtons {
+    return clone(this.filterButtons);
+  }
+
+  setFilterButtons(buttons: FilterButtons): FilterButtons {
+    this.filterButtons = clone(buttons);
+    return this.getFilterButtons();
   }
 
   listItems(options: ItemQueryOptions): PageItem {

@@ -9,7 +9,6 @@ import {
   mergeFieldFacetOptions,
   mergeTagFacetOptions,
   organizeFacetOptions,
-  partitionFacetFields,
   toggleSelection,
   type FacetOption,
 } from './facet-options';
@@ -28,24 +27,6 @@ function field(key: string, rest: Partial<FieldDefinition> = {}): FieldDefinitio
     ...rest,
   };
 }
-
-test('partitionFacetFields prefers text, choice, and boolean up to maxVisible and moves the rest to more', () => {
-  const fields = [
-    field('brand', { field_type: 'text' }),
-    field('purchased', { field_type: 'date' }),
-    field('condition', { field_type: 'choice', choices: ['New', 'Good'] }),
-    field('warranty', { field_type: 'integer', unit: 'mo' }),
-    field('power', { field_type: 'choice', choices: ['Battery'], multi_choice: true }),
-    field('opened', { field_type: 'boolean' }),
-    field('model', { field_type: 'text' }),
-    field('supplier', { field_type: 'text' }),
-  ];
-
-  const { visible, more } = partitionFacetFields(fields, 5);
-
-  expect(visible.map((f) => f.key)).toEqual(['brand', 'condition', 'power', 'opened', 'model']);
-  expect(more.map((f) => f.key)).toEqual(['purchased', 'warranty', 'supplier']);
-});
 
 test('disjunctiveFilterParams keeps other constraints while excluding the current facet', () => {
   const filter = {

@@ -79,7 +79,7 @@ interface ItemsSkeletonProps {
 export function ItemsSkeleton({ view, isNarrow }: ItemsSkeletonProps) {
   if (view === 'gallery') {
     return (
-      <Grid columns={{ minWidth: 220, max: 4 }} gap={4}>
+      <Grid columns={{ minWidth: 220, max: 3 }} gap={4}>
         {PLACEHOLDERS.map(({ id }) => (
           <Card key={id} padding={0}>
             <AspectRatio ratio={4 / 3}>

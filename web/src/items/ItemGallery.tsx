@@ -29,7 +29,7 @@ interface ItemGalleryProps {
 /** Responsive grid of item cards using `md` thumbnails and independent inline quantity controls. */
 export function ItemGallery({ items, shownLocation }: ItemGalleryProps) {
   return (
-    <Grid columns={{ minWidth: 220, max: 4 }} gap={4} role="list" aria-label="Items">
+    <Grid columns={{ minWidth: 220, max: 3 }} gap={4} role="list" aria-label="Items">
       {items.map((item) => (
         <ItemCard key={item.id} item={item} shownLocation={shownLocation} />
       ))}

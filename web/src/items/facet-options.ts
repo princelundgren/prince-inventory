@@ -9,9 +9,6 @@ import type {
 } from '../api/generated/model';
 import type { ItemFilter } from './item-filter';
 
-/** Maximum number of custom field filter buttons shown directly in the row. */
-const MAX_VISIBLE_FIELD_BUTTONS = 5;
-
 /** Number of most-used options displayed above the A–Z divider when more than 5 exist. */
 const TOP_OPTIONS_LIMIT = 5;
 
@@ -32,44 +29,10 @@ export interface OrganizedFacetOptions {
   all: FacetOption[];
 }
 
-export interface PartitionedFacetFields {
-  visible: FieldDefinition[];
-  more: FieldDefinition[];
-}
-
 export interface FacetButtonSummary {
   label: string;
   badgeCount?: number;
   isActive: boolean;
-}
-
-/**
- * Splits item custom fields into the visible row (preferring `text`, `choice`, and `boolean`
- * in their configured display order, up to `maxVisible`) and the remaining fields for
- * the "More filters" popover.
- */
-export function partitionFacetFields(
-  fields: readonly FieldDefinition[],
-  maxVisible = MAX_VISIBLE_FIELD_BUTTONS,
-): PartitionedFacetFields {
-  const visible: FieldDefinition[] = [];
-  const more: FieldDefinition[] = [];
-  for (const field of fields) {
-    if (isPrimaryFacetType(field) && visible.length < maxVisible) {
-      visible.push(field);
-    } else {
-      more.push(field);
-    }
-  }
-  return { visible, more };
-}
-
-function isPrimaryFacetType(field: FieldDefinition): boolean {
-  return (
-    field.field_type === 'text' ||
-    field.field_type === 'choice' ||
-    field.field_type === 'boolean'
-  );
 }
 
 /**

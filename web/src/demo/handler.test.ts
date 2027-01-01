@@ -44,6 +44,17 @@ describe('demo handler and store', () => {
     vi.restoreAllMocks();
   });
 
+  test('keeps the filter buttons until the demo is reset', async () => {
+    const url = '/api/v1/auth/me/filter-buttons';
+    const read = () => handleDemoRequest(url, { method: 'GET' }, store);
+    expect(await read()).toEqual({ filters: null });
+    const put = await handleDemoRequest(url, jsonInit('PUT', { filters: ['archived'] }), store);
+    expect(put).toEqual({ filters: ['archived'] });
+    expect(await read()).toEqual({ filters: ['archived'] });
+    store.reset();
+    expect(await read()).toEqual({ filters: null });
+  });
+
   test('auth endpoints return signed-in demo state and reject unsupported auth mutations', async () => {
     const session = await handleDemoRequest<SessionState>('/api/v1/auth/session', { method: 'GET' }, store);
     expect(session).toEqual({ state: 'signed_in', passkeys: false, name_needed: false, person: { id: 1, name: 'admin' } });

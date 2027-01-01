@@ -67,6 +67,23 @@ export function PinIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+/** A pin to keep something with, unlike `PinIcon`, which marks a place. */
+export function PushpinIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      {...props}
+    >
+      <path d="M12 17v5M9 3h6l-1 7 4 3v3H6v-3l4-3z" />
+    </svg>
+  );
+}
+
 export function ListIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg

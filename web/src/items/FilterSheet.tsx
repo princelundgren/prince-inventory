@@ -13,13 +13,10 @@ import type { FieldDefinition, Tag } from '../api/generated/model';
 import { useFocusIfRemoved } from '../pages/use-focus-if-lost';
 import { archivedButtonSummary, dedupeFieldValues, formatFacetValueLabel } from './facet-options';
 import { ArchivedFacetPanel, FieldPanel, TagFacetPanel } from './FilterButtons';
+import { ARCHIVED_FILTER, TAG_FILTER, fieldFilterId } from './filter-buttons';
 import { filtersInUse, showItemsLabel, withoutFilters } from './filter-sheet';
 import { fieldFilterValues, type ItemFilter } from './item-filter';
 import { fieldBounds, isNumberField, numberFieldChoices } from './number-range';
-
-const TAG_ROW = 'tag';
-const ARCHIVED_ROW = 'archived';
-const fieldRow = (key: string) => `field:${key}`;
 
 interface FilterSheetProps {
   filter: ItemFilter;
@@ -53,11 +50,11 @@ export function FilterSheet({
   const rows = useRef(new Map<string, HTMLLIElement>());
   const previousRow = useRef<string | null>(null);
 
-  const field = fields.find(({ key }) => fieldRow(key) === openRow);
+  const field = fields.find(({ key }) => fieldFilterId(key) === openRow);
   const shownRow =
-    field !== undefined || openRow === TAG_ROW || openRow === ARCHIVED_ROW ? openRow : null;
+    field !== undefined || openRow === TAG_FILTER || openRow === ARCHIVED_FILTER ? openRow : null;
   const title =
-    field?.name ?? (shownRow === TAG_ROW ? 'Tag' : shownRow ? 'Archived' : 'Filters');
+    field?.name ?? (shownRow === TAG_FILTER ? 'Tag' : shownRow ? 'Archived' : 'Filters');
   const count = filtersInUse(filter);
 
   useEffect(() => {
@@ -161,10 +158,10 @@ export function FilterSheet({
           <StackItem size="fill">
             {shownRow === null ? (
               <List hasDividers density="spacious" edge="outset">
-                {tags.length > 0 && row(TAG_ROW, 'Tag', tagNames.join(', '))}
-                {fields.map((one) => row(fieldRow(one.key), one.name, chosenText(filter, one)))}
+                {tags.length > 0 && row(TAG_FILTER, 'Tag', tagNames.join(', '))}
+                {fields.map((one) => row(fieldFilterId(one.key), one.name, chosenText(filter, one)))}
                 {row(
-                  ARCHIVED_ROW,
+                  ARCHIVED_FILTER,
                   'Archived',
                   archived.isActive ? (filter.archived === 'only' ? 'Only' : 'Included') : '',
                 )}
@@ -176,7 +173,7 @@ export function FilterSheet({
                 filter={filter}
                 onChange={onChange}
               />
-            ) : shownRow === TAG_ROW ? (
+            ) : shownRow === TAG_FILTER ? (
               <TagFacetPanel key={clearCount} filter={filter} tags={tags} onChange={onChange} />
             ) : (
               <ArchivedFacetPanel filter={filter} onChange={onChange} />
