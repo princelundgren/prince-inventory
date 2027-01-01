@@ -4,7 +4,6 @@ const PAGES = {
   fields: 'Custom fields',
   'api-keys': 'API keys',
   people: 'People',
-  'sign-in': 'Sign-in',
 };
 
 /** Links between the pages of the settings. */

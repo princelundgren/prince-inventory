@@ -1,6 +1,6 @@
 ---
 status: live
-verified: 2026-12-31
+verified: 2027-01-01
 governs:
   - crates/server/migrations/001*
   - crates/server/src/sign_in.rs
@@ -11,7 +11,7 @@ governs:
   - crates/core/src/{auth,comment,archive,archive_reader}.rs
   - web/src/{sign-in,people}/**
   - web/src/SessionGate.tsx
-  - web/src/pages/{Setup,SignIn,SignInSettings,PeopleSettings,Join}Page.tsx
+  - web/src/pages/{Setup,SignIn,Account,PeopleSettings,Join}Page.tsx
 ---
 
 # Household sign-ins (#206)

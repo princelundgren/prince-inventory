@@ -18,9 +18,9 @@ import { passkeysQuery } from '../sign-in/passkeys-query';
 import { PasswordForm } from '../sign-in/PasswordForm';
 import { NotLoaded } from './missing-data';
 import { RecordPage } from './RecordPage';
-import { SettingsTabs } from './SettingsTabs';
 
-export function SignInSettingsPage() {
+/** The signed-in person's own name and ways to sign in, which only they change. */
+export function AccountPage() {
   const codes = useQuery(codesQuery);
   const passkeys = useQuery(passkeysQuery);
   const name = useQuery(sessionQuery).data?.person?.name ?? '';
@@ -28,11 +28,10 @@ export function SignInSettingsPage() {
   const [change, setChange] = useState<CodesChange | null>(null);
 
   if (codes.data === undefined || passkeys.data === undefined) {
-    return <NotLoaded title="Could not get the sign-in settings" queries={[codes, passkeys]} />;
+    return <NotLoaded title="Could not get your account" queries={[codes, passkeys]} />;
   }
   return (
-    <RecordPage title="Sign-in">
-      <SettingsTabs page="sign-in" />
+    <RecordPage title="Your account">
       {import.meta.env.VITE_DEMO === '1' && (
         <Banner
           status="info"

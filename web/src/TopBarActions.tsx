@@ -1,15 +1,23 @@
-import { Icon } from '@astryxdesign/core/Icon';
-import { IconButton } from '@astryxdesign/core/IconButton';
+import { Avatar } from '@astryxdesign/core/Avatar';
+import { DropdownMenu } from '@astryxdesign/core/DropdownMenu';
+import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { useToast } from '@astryxdesign/core/Toast';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { accountMenuItems } from './account-menu';
 import { logOut } from './api/generated/client';
 import { hasCode } from './api/request';
-import { renewSession } from './api/session';
-import { GearIcon, SignOutIcon } from './icons';
+import { renewSession, sessionQuery } from './api/session';
 
-function SignOutButton() {
+/**
+ * The end of the top bar: the signed-in person's menu, with their account, Settings and signing
+ * out. Renders nothing until the session names a person, and no signing out in the demo.
+ */
+export function TopBarActions() {
   const queryClient = useQueryClient();
   const showToast = useToast();
+  // Below Astryx's `md` breakpoint the name does not fit beside the app's.
+  const isNarrow = useMediaQuery('(max-width: 767px)');
+  const name = useQuery(sessionQuery).data?.person?.name;
   const signOut = useMutation({
     mutationFn: () => logOut(),
     onSuccess: () => renewSession(queryClient),
@@ -19,31 +27,26 @@ function SignOutButton() {
       }
     },
   });
-  return (
-    <IconButton
-      label="Sign out"
-      tooltip="Sign out"
-      icon={<Icon icon={SignOutIcon} />}
-      variant="ghost"
-      isLoading={signOut.isPending}
-      onClick={() => signOut.mutate()}
-    />
-  );
-}
 
-/** The end of the top bar: Settings, and signing out. */
-export function TopBarActions() {
+  if (name === undefined) {
+    return null;
+  }
   return (
-    <>
-      <IconButton
-        label="Settings"
-        tooltip="Settings"
-        icon={<Icon icon={GearIcon} />}
-        variant="ghost"
-        href="/settings/fields"
-      />
-      {/* The demo has no session to sign out of. */}
-      {import.meta.env.VITE_DEMO !== '1' && <SignOutButton />}
-    </>
+    <DropdownMenu
+      button={{
+        label: name,
+        // Hidden from screen readers: the button is named for the person already.
+        icon: <Avatar name={name} size="sm" tooltip={false} aria-hidden />,
+        isIconOnly: isNarrow,
+        variant: 'ghost',
+        isLoading: signOut.isPending,
+      }}
+      alignment="end"
+      items={accountMenuItems({
+        name,
+        isDemo: import.meta.env.VITE_DEMO === '1',
+        onSignOut: () => signOut.mutate(),
+      })}
+    />
   );
 }
