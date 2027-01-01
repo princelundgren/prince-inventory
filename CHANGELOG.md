@@ -2,11 +2,18 @@
 
 What changes for those who use PrinceInventory. Versions before 0.3.0 are on the [releases page](https://github.com/princelundgren/prince-inventory/releases).
 
-## Unreleased
+## v0.6.0
 
-- Before an upgrade changes the database, the server copies it beside itself and keeps the last 3 copies, to [go back](README.md#go-back-to-an-earlier-version) with. If the copy fails, the server does not start.
-- First-run setup asks for your name. An existing password, or one set by `PRINCE_INVENTORY_ADMIN_PASSWORD`, belongs to a person named `admin`, and the upgrade signs nobody out.
+The database and the backup format change (archive version 5): an older server does not start with the migrated database or read v5 backups. Existing v1 to v4 backups continue to restore, their comments without an author.
+
+### Breaking changes
+
 - **The API's `POST auth/setup` requires a `name`**, and `GET auth/session` says who is signed in, as `person`.
+
+### New
+
+- Before an upgrade changes the database, the server copies it beside itself and keeps the last 3 copies, to [go back](https://github.com/princelundgren/prince-inventory/blob/v0.6.0/README.md#go-back-to-an-earlier-version) with. If the copy fails, the server does not start.
+- First-run setup asks for your name. An existing password, or one set by `PRINCE_INVENTORY_ADMIN_PASSWORD`, belongs to a person named `admin`, and the upgrade signs nobody out.
 - Comments record who wrote them, shown in the web app and `pinv`, and given as `author` in the API and to AI apps. A comment added with an API key is by the key's owner, and existing comments belong to the first person. Exports list the people and keep who wrote each comment; a restore matches people by name and adds the others without a way to sign in.
 - Once two or more people can sign in, signing in with a password takes your name too, which the API's `POST auth/login` takes as `name`. `GET auth/session` says when, as `name_needed`.
 - Under Settings and Sign-in you change your name and your password, which signs out your other browsers. The API does the same, with `PATCH auth/me` and `POST auth/password`.
@@ -14,7 +21,6 @@ What changes for those who use PrinceInventory. Versions before 0.3.0 are on the
 - Under Settings and People you add and remove people. A new person gets a link or its QR code, and chooses their own password on the page it opens.
 - `prince-inventory reset-password [name]` resets one person's password, codes and passkeys, brings them back if they were removed, and lists the people. The name may be left out while only one person can sign in.
 - `prince-inventory remove-person <name>` removes a person from the server: their ways to sign in and their API keys are deleted, and their name stays on their comments.
-- **The backup format changes (archive version 5)**: an older server does not read it. Existing v1 to v4 backups continue to restore, their comments without an author.
 
 ## v0.5.0
 
