@@ -2422,7 +2422,7 @@ dependencies = [
 
 [[package]]
 name = "prince-inventory-cli"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "axum",
  "clap",
@@ -2443,7 +2443,7 @@ dependencies = [
 
 [[package]]
 name = "prince-inventory-client"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "prince-inventory-core",
  "reqwest",
@@ -2457,7 +2457,7 @@ dependencies = [
 
 [[package]]
 name = "prince-inventory-core"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "csv",
  "icu_properties",
@@ -2471,7 +2471,7 @@ dependencies = [
 
 [[package]]
 name = "prince-inventory-server"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "axum",
  "axum-extra",
