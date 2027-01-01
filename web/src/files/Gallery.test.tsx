@@ -68,11 +68,11 @@ test('only downloads a file of another type, and shows its name and kind', () =>
   expect(html).toContain('TXT · 1.2 kB');
 });
 
-test('shows the drawing while there is no picture, and a dropzone while there is no file', () => {
+test('shows the drawing while there is no picture, and a hinted button while there is no file', () => {
   const empty = render([], [], '/hammer.svg');
 
   expect(empty).toContain('src="/hammer.svg"');
-  expect(empty).toContain('data-mode="dropzone"');
+  expect(empty).toContain('or drop or paste them');
   expect(empty).not.toContain('All files (');
 
   expect(choices(render([manual], [], '/hammer.svg'))).toEqual([

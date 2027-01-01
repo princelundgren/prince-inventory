@@ -1,7 +1,8 @@
 import { Button } from '@astryxdesign/core/Button';
-import { FileInput } from '@astryxdesign/core/FileInput';
 import { useAnnounce } from '@astryxdesign/core/hooks';
+import { HStack } from '@astryxdesign/core/HStack';
 import { Icon } from '@astryxdesign/core/Icon';
+import { Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
 import { useCallback, useEffect, useRef } from 'react';
 import type { Attachment, EntityType } from '../api/generated/model';
@@ -15,7 +16,7 @@ import { usePageDrop } from './use-page-drop';
 interface FileUploadProps {
   entityType: EntityType;
   id: number;
-  /** Shows a square button of this side in place of the dropzone. */
+  /** Shows a square button of this side, without the label and the hint. */
   tileSize?: string;
   /** Called with the new files, before the record's files are read again. */
   onAdded?: (added: Attachment[]) => void;
@@ -24,7 +25,7 @@ interface FileUploadProps {
 /**
  * Attaches files to a record as soon as they are chosen, pasted on the window or dropped anywhere
  * in the main content while mounted, and finishes the upload even if the page is left meanwhile.
- * One per page: each would highlight a drag, but only one takes a drop outside their dropzones.
+ * One per page: each would highlight a drag, but only one would take the drop.
  */
 export function FileUpload({ entityType, id, tileSize, onAdded }: FileUploadProps) {
   const announce = useAnnounce();
@@ -71,49 +72,44 @@ export function FileUpload({ entityType, id, tileSize, onAdded }: FileUploadProp
   }, [startUpload]);
 
   const dropBox = usePageDrop(root, inFlight, startUpload);
+  const openPicker = () => picker.current?.click();
 
   return (
-    <VStack ref={root} width={tileSize ? undefined : '100%'} maxWidth={400}>
+    <VStack ref={root} width={tileSize ? undefined : '100%'}>
+      <input
+        ref={picker}
+        type="file"
+        multiple
+        hidden
+        onChange={(event) => {
+          startUpload(Array.from(event.target.files ?? []));
+          event.target.value = '';
+        }}
+      />
       {tileSize ? (
-        <>
-          <input
-            ref={picker}
-            type="file"
-            multiple
-            hidden
-            onChange={(event) => {
-              startUpload(Array.from(event.target.files ?? []));
-              event.target.value = '';
-            }}
-          />
+        <Button
+          label="Add files"
+          tooltip="Add files"
+          icon={<Icon icon={PlusIcon} />}
+          isIconOnly
+          isLoading={upload.isPending}
+          onClick={openPicker}
+          style={{
+            width: tileSize,
+            height: tileSize,
+            border: 'var(--border-width) dashed var(--color-border)',
+          }}
+        />
+      ) : (
+        <HStack gap={2} vAlign="center" hAlign="center" wrap="wrap">
           <Button
             label="Add files"
-            tooltip="Add files"
             icon={<Icon icon={PlusIcon} />}
-            isIconOnly
             isLoading={upload.isPending}
-            onClick={() => picker.current?.click()}
-            style={{
-              width: tileSize,
-              height: tileSize,
-              border: 'var(--border-width) dashed var(--color-border)',
-            }}
+            onClick={openPicker}
           />
-        </>
-      ) : (
-        <FileInput
-          label="Add files"
-          isLabelHidden
-          placeholder="Drop, paste or choose files"
-          mode="dropzone"
-          isMultiple
-          width="100%"
-          // One row: the dropzone's own tall layout outweighs a record's content.
-          controlStyle={{ flexDirection: 'row', paddingBlock: 'var(--spacing-2)' }}
-          value={upload.isPending ? upload.variables : []}
-          onChange={(files) => startUpload([files ?? []].flat())}
-          isLoading={upload.isPending}
-        />
+          <Text type="supporting">or drop or paste them</Text>
+        </HStack>
       )}
       {dropBox && <DropHighlight box={dropBox} />}
     </VStack>
