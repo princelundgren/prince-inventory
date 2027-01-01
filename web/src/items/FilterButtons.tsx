@@ -28,11 +28,12 @@ import {
   mergeFieldFacetOptions,
   mergeTagFacetOptions,
   organizeFacetOptions,
-  partitionFacetFields,
   toggleSelection,
   type FacetButtonSummary,
   type FacetOption,
 } from './facet-options';
+import { AllFiltersButton } from './AllFiltersButton';
+import { ARCHIVED_FILTER, TAG_FILTER, fieldFilterId } from './filter-buttons';
 import {
   MAX_FILTER_VALUES,
   fieldFilterValues,
@@ -43,7 +44,8 @@ import {
 import { fieldBounds, isNumberField, numberFieldSummary } from './number-range';
 import { NumberRangePanel } from './NumberRangePanel';
 
-const POPOVER_WIDTH = 280;
+/** The width of a filter popover. */
+export const POPOVER_WIDTH = 280;
 const SCROLL_THRESHOLD = 8;
 const SCROLL_HEIGHT = 280;
 const MAX_ROWS = 100;
@@ -52,22 +54,50 @@ interface FilterButtonsProps {
   filter: ItemFilter;
   tags: readonly Tag[];
   fields: readonly FieldDefinition[];
+  /** The ids of the filters that are buttons, in their order. */
+  pinned: readonly string[];
+  onTogglePin: (id: string) => void;
   onChange: (filter: ItemFilter) => void;
 }
 
-/** Compact row of faceted filter dropdown buttons directly beneath PowerSearch. */
-export function FilterButtons({ filter, tags, fields, onChange }: FilterButtonsProps) {
-  const { visible, more } = useMemo(() => partitionFacetFields(fields), [fields]);
-
+/** The pinned filters' buttons and **All filters**, as items of the row around them. */
+export function FilterButtons({
+  filter,
+  tags,
+  fields,
+  pinned,
+  onTogglePin,
+  onChange,
+}: FilterButtonsProps) {
   return (
-    <HStack gap={2} wrap="wrap" vAlign="center">
-      {tags.length > 0 && <TagFilterButton filter={filter} tags={tags} onChange={onChange} />}
-      {visible.map((field) => (
-        <FieldFilterButton key={field.key} field={field} filter={filter} onChange={onChange} />
-      ))}
-      <ArchivedFilterButton filter={filter} onChange={onChange} />
-      {more.length > 0 && <MoreFiltersButton fields={more} filter={filter} onChange={onChange} />}
-    </HStack>
+    <>
+      {pinned.map((id) => {
+        if (id === TAG_FILTER) {
+          return (
+            tags.length > 0 && (
+              <TagFilterButton key={id} filter={filter} tags={tags} onChange={onChange} />
+            )
+          );
+        }
+        if (id === ARCHIVED_FILTER) {
+          return <ArchivedFilterButton key={id} filter={filter} onChange={onChange} />;
+        }
+        const field = fields.find(({ key }) => fieldFilterId(key) === id);
+        return (
+          field && (
+            <FieldFilterButton key={id} field={field} filter={filter} onChange={onChange} />
+          )
+        );
+      })}
+      <AllFiltersButton
+        filter={filter}
+        tags={tags}
+        fields={fields}
+        pinned={pinned}
+        onTogglePin={onTogglePin}
+        onChange={onChange}
+      />
+    </>
   );
 }
 
@@ -124,7 +154,12 @@ function TagFilterButton({ filter, tags, onChange }: TagFilterButtonProps) {
 }
 
 /** The tags to filter by, with how many items each would leave. */
-export function TagFacetPanel({ filter, tags, onChange }: TagFilterButtonProps) {
+export function TagFacetPanel({
+  filter,
+  tags,
+  onChange,
+  headerStart,
+}: TagFilterButtonProps & { headerStart?: ReactNode }) {
   const selectedIds = useMemo(() => [...new Set(filter.tag ?? [])], [filter.tag]);
   const selectedValues = useMemo(() => selectedIds.map(String), [selectedIds]);
   const params = useMemo(() => disjunctiveFilterParams(filter, { kind: 'tag' }), [filter]);
@@ -143,6 +178,7 @@ export function TagFacetPanel({ filter, tags, onChange }: TagFilterButtonProps) 
       limitMessage={`At most ${MAX_FILTER_VALUES} tags can be chosen.`}
       isPending={counts.isPending}
       isError={counts.isLoadingError}
+      headerStart={headerStart}
       onToggle={(value) => {
         const id = Number(value);
         onChange(withTags(filter, toggleSelection(selectedIds, id)));
@@ -162,7 +198,9 @@ function FieldFilterButton({ field, filter, onChange }: FieldFilterButtonProps) 
   const [isOpen, setIsOpen] = useState(false);
   const selected = dedupeFieldValues(field, fieldFilterValues(filter, field.key));
   const selectedLabels = selected.map((raw) => formatFacetValueLabel(field, raw));
-  const summary = facetButtonSummary(field.name, selectedLabels);
+  const summary = isNumberField(field)
+    ? numberFieldSummary(field, selected, fieldBounds(filter, field.key))
+    : facetButtonSummary(field.name, selectedLabels);
 
   return (
     <Popover
@@ -176,7 +214,7 @@ function FieldFilterButton({ field, filter, onChange }: FieldFilterButtonProps) 
       label={`Filter by ${field.name}`}
       content={
         isOpen ? (
-          <FieldFacetPanel field={field} filter={filter} onChange={onChange} />
+          <FieldPanel field={field} filter={filter} onChange={onChange} />
         ) : null
       }
     >
@@ -254,20 +292,24 @@ export function ArchivedFacetPanel({
   filter,
   onChange,
   onDone,
-}: ArchivedFilterButtonProps & { onDone?: () => void }) {
+  headerStart,
+}: ArchivedFilterButtonProps & { onDone?: () => void; headerStart?: ReactNode }) {
   return (
     <VStack gap={2}>
-      {archivedButtonSummary(filter.archived).isActive && (
-        <HStack hAlign="end">
-          <Button
-            size="sm"
-            variant="ghost"
-            label="Clear"
-            onClick={() => {
-              onChange({ ...filter, archived: undefined, offset: undefined });
-              onDone?.();
-            }}
-          />
+      {(headerStart !== undefined || archivedButtonSummary(filter.archived).isActive) && (
+        <HStack hAlign={headerStart === undefined ? 'end' : 'between'} vAlign="center">
+          {headerStart}
+          {archivedButtonSummary(filter.archived).isActive && (
+            <Button
+              size="sm"
+              variant="ghost"
+              label="Clear"
+              onClick={() => {
+                onChange({ ...filter, archived: undefined, offset: undefined });
+                onDone?.();
+              }}
+            />
+          )}
         </HStack>
       )}
       <RadioList
@@ -287,92 +329,6 @@ export function ArchivedFacetPanel({
         <RadioListItem value={ListItemsArchived.only} label="Only archived" />
       </RadioList>
     </VStack>
-  );
-}
-
-interface MoreFiltersButtonProps {
-  fields: readonly FieldDefinition[];
-  filter: ItemFilter;
-  onChange: (filter: ItemFilter) => void;
-}
-
-function MoreFiltersButton({ fields, filter, onChange }: MoreFiltersButtonProps) {
-  const [isOpen, setIsOpen] = useState(false);
-  const [activeFieldKey, setActiveFieldKey] = useState<string | null>(null);
-  const activeField = fields.find((f) => f.key === activeFieldKey) ?? null;
-
-  const activeFieldCount = fields.filter((field) => {
-    const { min, max } = fieldBounds(filter, field.key);
-    return fieldFilterValues(filter, field.key).length > 0 || (min ?? max) !== undefined;
-  }).length;
-  const summary: FacetButtonSummary = {
-    label: 'More filters',
-    badgeCount: activeFieldCount > 0 ? activeFieldCount : undefined,
-    isActive: activeFieldCount > 0,
-  };
-
-  return (
-    <Popover
-      isOpen={isOpen}
-      onOpenChange={(open) => {
-        setIsOpen(open);
-        if (!open) {
-          setActiveFieldKey(null);
-        }
-      }}
-      placement="below"
-      alignment="start"
-      width={POPOVER_WIDTH}
-      padding={3}
-      presentation="adaptive"
-      label={activeField ? `Filter by ${activeField.name}` : 'More filters'}
-      content={
-        !isOpen ? null : activeField ? (
-          <FieldPanel
-            key={activeField.key}
-            field={activeField}
-            filter={filter}
-            onChange={onChange}
-            headerStart={
-              <Button
-                size="sm"
-                variant="ghost"
-                label={activeField.name}
-                icon={<Icon icon="chevronLeft" size="xsm" />}
-                onClick={() => setActiveFieldKey(null)}
-              />
-            }
-          />
-        ) : (
-          <VStack gap={1}>
-            {fields.map((field) => {
-              const exact = dedupeFieldValues(field, fieldFilterValues(filter, field.key));
-              const summary = isNumberField(field)
-                ? numberFieldSummary(field, exact, fieldBounds(filter, field.key))
-                : { label: field.name, badgeCount: exact.length || undefined };
-              return (
-                <Button
-                  key={field.key}
-                  size="sm"
-                  variant="ghost"
-                  width="100%"
-                  label={summary.label}
-                  endContent={
-                    <HStack gap={1} vAlign="center">
-                      {summary.badgeCount !== undefined && <Badge label={summary.badgeCount} />}
-                      <Icon icon="chevronRight" size="xsm" />
-                    </HStack>
-                  }
-                  onClick={() => setActiveFieldKey(field.key)}
-                />
-              );
-            })}
-          </VStack>
-        )
-      }
-    >
-      <FacetTriggerButton summary={summary} />
-    </Popover>
   );
 }
 

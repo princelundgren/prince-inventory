@@ -13,7 +13,7 @@ import { StackItem } from '@astryxdesign/core/Stack';
 import type { SearchSource } from '@astryxdesign/core/Typeahead';
 import { VStack } from '@astryxdesign/core/VStack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useLocation, useNavigationType } from 'react-router';
 import {
   fieldValuesQuery,
@@ -21,6 +21,8 @@ import {
   scopedFieldValuesQuery,
 } from '../fields/fields-query';
 import { tagsQuery } from '../tags/tags-query';
+import { pinnedFilters } from './filter-buttons';
+import { useFilterButtons } from './filter-buttons-query';
 import { FilterButtons } from './FilterButtons';
 import { FilterSheet } from './FilterSheet';
 import {
@@ -40,14 +42,16 @@ interface ItemFilterBarProps {
   /** How many items the list has, `undefined` while unknown. */
   total: number | undefined;
   onChange: (filter: ItemFilter) => void;
+  /** At the end of the row of filter buttons, which a narrow window does not have. */
+  rowEnd: ReactNode;
 }
 
 /**
- * Unified smart search and filter bar with value-only autocomplete and faceted filter buttons, which
- * a narrow window has behind one button beside the search.
+ * Unified smart search and filter bar with value-only autocomplete and the pinned filters' buttons.
+ * A narrow window has all filters behind one button beside the search instead.
  * Takes the focus when a navigation asks for the search, as the search shortcut's does.
  */
-export function ItemFilterBar({ filter, total, onChange }: ItemFilterBarProps) {
+export function ItemFilterBar({ filter, total, onChange, rowEnd }: ItemFilterBarProps) {
   const queryClient = useQueryClient();
   const search = useRef<PowerSearchHandle>(null);
   const location = useLocation();
@@ -62,6 +66,7 @@ export function ItemFilterBar({ filter, total, onChange }: ItemFilterBarProps) {
   }, [location, navigationType]);
   const tags = useQuery(tagsQuery);
   const fields = useQuery(itemFieldsQuery);
+  const { stored, choice, toggle } = useFilterButtons(!isNarrow);
   const archived = filter.archived && filter.archived !== 'exclude' ? filter.archived : undefined;
   const fieldValueSources = useMemo(() => {
     const sources: Record<string, SearchSource> = {};
@@ -91,7 +96,7 @@ export function ItemFilterBar({ filter, total, onChange }: ItemFilterBarProps) {
     () => withKnownBounds(withTokens(filter, tokens), fields.data ?? []),
     [filter, tokens, fields.data],
   );
-  const failed = [tags, fields].filter(({ isLoadingError }) => isLoadingError);
+  const failed = [tags, fields, ...(isNarrow ? [] : [stored])].filter(({ isLoadingError }) => isLoadingError);
   const isReady = failed.length === 0 && !tags.isPending && !fields.isPending;
   const changeTokens = (nextTokens: readonly PowerSearchFilter[]) => {
     const next = withLoadedTokens(filter, nextTokens, {
@@ -141,26 +146,36 @@ export function ItemFilterBar({ filter, total, onChange }: ItemFilterBarProps) {
           />
         )}
       </HStack>
-      {/* About as many as there are filter buttons, to wrap onto rows as they do. */}
-      {!isNarrow && !isReady && failed.length === 0 && (
-        <HStack gap={2} wrap="wrap" aria-hidden="true">
-          {[0, 1, 2, 3, 4, 5].map((index) => (
-            <Skeleton
-              key={index}
-              width="calc(var(--spacing-12) * 2)"
-              height="var(--size-element-sm)"
-              index={index}
+      {!isNarrow && (
+        <HStack gap={2} wrap="wrap" vAlign="center">
+          {isReady && choice !== undefined ? (
+            <FilterButtons
+              filter={buttonFilter}
+              tags={tags.data ?? []}
+              fields={fields.data ?? []}
+              pinned={pinnedFilters(choice, fields.data ?? [])}
+              onTogglePin={(id) => toggle(fields.data ?? [], id)}
+              onChange={onChange}
             />
-          ))}
+          ) : (
+            failed.length === 0 && (
+              // The default buttons and All filters.
+              <HStack gap={2} wrap="wrap" aria-hidden="true">
+                {[0, 1, 2, 3].map((index) => (
+                  <Skeleton
+                    key={index}
+                    width="calc(var(--spacing-12) * 2)"
+                    height="var(--size-element-sm)"
+                    index={index}
+                  />
+                ))}
+              </HStack>
+            )
+          )}
+          <HStack gap={3} vAlign="center" style={{ marginInlineStart: 'auto' }}>
+            {rowEnd}
+          </HStack>
         </HStack>
-      )}
-      {!isNarrow && isReady && (
-        <FilterButtons
-          filter={buttonFilter}
-          tags={tags.data ?? []}
-          fields={fields.data ?? []}
-          onChange={onChange}
-        />
       )}
     </VStack>
   );

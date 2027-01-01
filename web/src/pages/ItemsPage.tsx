@@ -13,7 +13,15 @@ import { Heading, Text } from '@astryxdesign/core/Text';
 import { Token } from '@astryxdesign/core/Token';
 import { VStack } from '@astryxdesign/core/VStack';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
-import { startTransition, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import {
+  startTransition,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import type { PageItem, PageItemItemsItem } from '../api/generated/model';
 import { isRefused } from '../api/query-client';
@@ -126,7 +134,7 @@ export function ItemsPage() {
   };
 
   return (
-    <VStack padding={6} gap={4}>
+    <VStack padding={6} gap={4} maxWidth={880}>
       <PageTitle page={title} />
       <HStack gap={3} vAlign="center" hAlign="between" wrap="wrap">
         <Heading
@@ -182,26 +190,35 @@ function ItemsBody({ filter, view, onViewChange, shownLocation, heading }: Items
   const isListRefused = items.error !== null && isRefused(items.error);
   const total = items.data !== undefined && !isListRefused ? items.data.total : undefined;
 
+  const isNarrow = useMediaQuery(NARROW);
+  const listControls = (
+    <>
+      <Text type="supporting" color="secondary">
+        {!total ? '' : itemCount(total)}
+      </Text>
+      <SegmentedControl label="Items view" size="sm" value={view} onChange={onViewChange}>
+        <SegmentedControlItem
+          value="list"
+          label="List"
+          icon={<Icon icon={ListIcon} size="sm" />}
+        />
+        <SegmentedControlItem
+          value="gallery"
+          label="Gallery"
+          icon={<Icon icon={GridIcon} size="sm" />}
+        />
+      </SegmentedControl>
+    </>
+  );
+
   return (
     <>
-      <FilterControls filter={filter} total={total} />
-      <HStack gap={3} vAlign="center" hAlign="between" wrap="wrap">
-        <Text type="supporting" color="secondary">
-          {!total ? '' : itemCount(total)}
-        </Text>
-        <SegmentedControl label="Items view" size="sm" value={view} onChange={onViewChange}>
-          <SegmentedControlItem
-            value="list"
-            label="List"
-            icon={<Icon icon={ListIcon} size="sm" />}
-          />
-          <SegmentedControlItem
-            value="gallery"
-            label="Gallery"
-            icon={<Icon icon={GridIcon} size="sm" />}
-          />
-        </SegmentedControl>
-      </HStack>
+      <FilterControls filter={filter} total={total} rowEnd={listControls} />
+      {isNarrow && (
+        <HStack gap={3} vAlign="center" hAlign="between" wrap="wrap">
+          {listControls}
+        </HStack>
+      )}
       <ItemList
         key={listAddress(alignedFilter)}
         filter={alignedFilter}
@@ -216,13 +233,21 @@ function ItemsBody({ filter, view, onViewChange, shownLocation, heading }: Items
   );
 }
 
-function FilterControls({ filter, total }: { filter: ItemFilter; total: number | undefined }) {
+function FilterControls({
+  filter,
+  total,
+  rowEnd,
+}: {
+  filter: ItemFilter;
+  total: number | undefined;
+  rowEnd: ReactNode;
+}) {
   const navigate = useNavigate();
   const show = (changed: ItemFilter) => {
     const address = listAddress(changed);
     void navigate(address, { replace: address === listAddress(filter) });
   };
-  return <ItemFilterBar filter={filter} total={total} onChange={show} />;
+  return <ItemFilterBar filter={filter} total={total} onChange={show} rowEnd={rowEnd} />;
 }
 
 interface ItemListProps {

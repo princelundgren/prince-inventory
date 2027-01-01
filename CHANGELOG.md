@@ -2,6 +2,10 @@
 
 What changes for those who use PrinceInventory. Versions before 0.3.0 are on the [releases page](https://github.com/princelundgren/prince-inventory/releases).
 
+## Unreleased
+
+- In a wide window you choose which filters are buttons above the items: **All filters** lists every filter, each with a pin, and your choice is saved with your account. The page is narrower, and the number of items and the **List** and **Gallery** switch are at the end of the same row.
+
 ## v0.8.0
 
 The web app changes. The database, the backup format, the API and the commands of `pinv` are as in v0.7.0.

@@ -7,6 +7,7 @@ import type {
   EntityType,
   FieldDraft,
   FieldOrder,
+  FilterButtons,
   HealthStatus,
   ItemDraft,
   ItemPatch,
@@ -76,6 +77,14 @@ export async function handleDemoRequest<T>(
   if (path === '/api/v1/people' && method === 'GET') {
     const people: PersonSummary[] = [{ id: 1, name: 'admin', joined: true }];
     return people as T;
+  }
+  if (path === '/api/v1/auth/me/filter-buttons') {
+    if (method === 'GET') {
+      return store.getFilterButtons() as T;
+    }
+    if (method === 'PUT') {
+      return store.setFilterButtons(readJson<FilterButtons>(init)) as T;
+    }
   }
   if (
     path.startsWith('/api/v1/auth/') ||
