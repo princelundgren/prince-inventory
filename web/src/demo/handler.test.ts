@@ -428,7 +428,7 @@ describe('demo handler and store', () => {
       { method: 'GET' },
       store,
     );
-    expect(seeded.total).toBe(1);
+    expect(seeded.total).toBe(6);
     expect(demoAttachmentUrl(seeded.items[0]!.id)).not.toBe('');
 
     const uploaded = await handleDemoRequest<Attachment>(
@@ -839,13 +839,30 @@ describe('demo handler and store', () => {
     ).rejects.toMatchObject({ status: 400, code: 'invalid_request' });
   });
 
+  test("shows the drill's product picture first, then its other pictures in order", async () => {
+    const drill = await handleDemoRequest<Item>('/api/v1/items/20', { method: 'GET' }, store);
+    const files = await handleDemoRequest<PageAttachment>(
+      '/api/v1/items/20/attachments',
+      { method: 'GET' },
+      store,
+    );
+    const names = drill.image_ids.map((id) => files.items.find((file) => file.id === id)?.filename);
+    expect(names).toEqual([
+      'drill-product.png',
+      'drill-dimensions.png',
+      'drill-on-workbench.png',
+      'drill-set-contents.png',
+      'drill-receipt.png',
+    ]);
+  });
+
   test('tracks primary_image_id on items/locations and serves demo thumbnails', async () => {
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:demo-thumb');
 
-    // Seeded files: item 20 -> attachment 1, a PDF; location 2 -> attachment 2, an image
+    // Seeded files: item 20 -> attachment 1, a PDF, and 2 to 6, images; location 2 -> attachment 7, an image
     const bench = await handleDemoRequest<Location>('/api/v1/locations/2', { method: 'GET' }, store);
-    expect(bench.primary_image_id).toBe(2);
+    expect(bench.primary_image_id).toBe(7);
 
     // A newly created item starts with no primary image
     const bare = await handleDemoRequest<Item>(
@@ -1025,8 +1042,8 @@ describe('demo handler and store', () => {
     expect(seed.locations).toHaveLength(32);
     expect(seed.tags).toHaveLength(21);
     expect(seed.fields).toHaveLength(11);
-    expect(seed.attachments).toHaveLength(12);
-    expect(new Set(seed.attachments.map((attachment) => attachment.sha256)).size).toBe(10);
+    expect(seed.attachments).toHaveLength(17);
+    expect(new Set(seed.attachments.map((attachment) => attachment.sha256)).size).toBe(15);
     expect(seed.comments).toHaveLength(54);
     expect(seed.comments.filter((comment) => comment.updated_at !== comment.created_at)).toHaveLength(
       19,
@@ -1038,7 +1055,7 @@ describe('demo handler and store', () => {
         .map((attachment) => [attachment.id, attachment.entity_type, attachment.entity_id]),
     ).toEqual([
       [1, 'item', 20],
-      [2, 'location', 2],
+      [2, 'item', 20],
     ]);
     expect(seed.items.find((item) => item.id === 21)).toMatchObject({
       name: 'Impact driver',

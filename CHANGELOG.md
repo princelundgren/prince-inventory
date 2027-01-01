@@ -5,6 +5,7 @@ What changes for those who use PrinceInventory. Versions before 0.3.0 are on the
 ## Unreleased
 
 - The two icons at the end of the top bar are now one menu under your name, with **Your account**, **Settings** and **Sign out**. Your name, password, codes and passkeys have moved from Settings to **Your account**.
+- In the live demo, the cordless drill has five pictures (the drill, its dimensions, where it is kept, what belongs with it and the receipt) and a two-page manual, to show what an item's gallery holds.
 
 ## v0.6.0
 

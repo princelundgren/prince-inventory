@@ -50,7 +50,12 @@
   "assets": {
     "audio-gear.png":{"mime_type":"image/png","sha256":"f60286bcbbd7f47534b940e8bc0adabe29a24f713146e2291ee60a88a11811e1","size_bytes":3876},
     "camping-tent.png":{"mime_type":"image/png","sha256":"fe7363459afc9d21ddd5da8277bb23bdfa12048d036c7a4f955fa6f078e15cc6","size_bytes":2644},
-    "drill-manual.pdf":{"mime_type":"application/pdf","sha256":"a75c01c3709c104d295821acc1be873f4c64e5d1cf04d251a836628214aa7387","size_bytes":1221},
+    "drill-dimensions.png":{"mime_type":"image/png","sha256":"9012267108550579a6cc8359442e4681508bbf4eba03c5d7092ff60ea8c884c6","size_bytes":60181},
+    "drill-manual.pdf":{"mime_type":"application/pdf","sha256":"fdd7f8b7886fb8fbf41345b29febf5621e7f00bc6ee997e1e54f5237bb9780f9","size_bytes":7918},
+    "drill-on-workbench.png":{"mime_type":"image/png","sha256":"432c66a80625fb3f8f407f6ceac1d69ae1d3a20aacbfaf897cbbfabb7030fb76","size_bytes":56746},
+    "drill-product.png":{"mime_type":"image/png","sha256":"654aea5c42aac139bbb8bfe42510bc652245a73880880065b0cc893c1c2cdb7a","size_bytes":24556},
+    "drill-receipt.png":{"mime_type":"image/png","sha256":"1ccb2688debf0ec5d42c66e4c1fdd238d201a75c740e2d5f761497eb0838d9c7","size_bytes":63053},
+    "drill-set-contents.png":{"mime_type":"image/png","sha256":"9cc1059eb7d30ee07f393cefe13a8411c4833a146606ddf556bd3f0ffc2989c5","size_bytes":52254},
     "electronics-sbc.png":{"mime_type":"image/png","sha256":"4c380252c8b30d7b50813c8a8f1fac0838297a119e3e7ade89e5160dedb494a6","size_bytes":3681},
     "garden-bike.png":{"mime_type":"image/png","sha256":"86563abd82bd63e0783be00a78bcd3c410687b671f8fe41882a5ccb86ab3fdf1","size_bytes":2545},
     "hand-tools.png":{"mime_type":"image/png","sha256":"8fd10d10d835b28152a2ed05f552f843b6de7d61369f92ad0e0f297b0f58ecc2","size_bytes":3550},
@@ -364,7 +369,12 @@
     {"name":"Phone charger","desc":"Four-port USB-C wall chargers.","at":"2026-02-28T17:27:00.000Z","tags":[2,14],"loc":10,"qty":2,"brand":"VoltCore","pwr":["Corded"],"warr":24,"model":"VC-PC11","picture":"usb-c-charger","upd":"2026-03-12T18:20:00.000Z"}
   ],
   "item_attachments": [
-    {"item":20,"asset":"drill-manual.pdf","at":"2025-02-14T10:06:00.000Z"}
+    {"item":20,"asset":"drill-manual.pdf","at":"2025-02-14T10:06:00.000Z"},
+    {"item":20,"asset":"drill-product.png","at":"2025-02-14T10:07:00.000Z"},
+    {"item":20,"asset":"drill-dimensions.png","at":"2025-02-14T10:08:00.000Z"},
+    {"item":20,"asset":"drill-on-workbench.png","at":"2025-02-14T10:09:00.000Z"},
+    {"item":20,"asset":"drill-set-contents.png","at":"2025-02-14T10:10:00.000Z"},
+    {"item":20,"asset":"drill-receipt.png","at":"2025-02-14T10:11:00.000Z"}
   ],
   "location_attachments": [
     {"loc":2,"asset":"workbench-shelf.png","at":"2025-02-01T09:06:00.000Z"},

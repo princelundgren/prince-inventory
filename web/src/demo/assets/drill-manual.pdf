@@ -3,55 +3,158 @@
 << /Type /Catalog /Pages 2 0 R >>
 endobj
 2 0 obj
-<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+<< /Type /Pages /Kids [5 0 R 7 0 R] /Count 2 >>
 endobj
 3 0 obj
-<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>
-endobj
-4 0 obj
 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
 endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
 5 0 obj
-<< /Length 676 >>
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 6 0 R >>
+endobj
+6 0 obj
+<< /Length 4452 >>
 stream
-BT
-/F1 18 Tf
-54 740 Td
-(18V Brushless Cordless Drill - Quick Reference) Tj
-/F1 11 Tf
-0 -28 Td
-(Sample manual bundled with PrinceInventory demo mode.) Tj
-0 -26 Td
-(Specifications:) Tj
-0 -18 Td
-(- Battery: 18V lithium-ion, 4.0 Ah pack) Tj
-0 -16 Td
-(- Chuck capacity: 13 mm keyless metal chuck) Tj
-0 -16 Td
-(- No-load speed: 0-550 / 0-1900 RPM, 21 clutch settings) Tj
-0 -16 Td
-(- Max torque: 65 Nm) Tj
-0 -26 Td
-(Care and Storage:) Tj
-0 -18 Td
-(- Store batteries at 40-60% charge in a dry place between 10 and 25 C.) Tj
-0 -16 Td
-(- Wipe ventilation slots clean after drilling masonry or drywall.) Tj
-0 -16 Td
-(- Remove the battery pack before changing bits or accessories.) Tj
-ET
+0.88 0.48 0.18 rg 0 812 595 30 re f
+1 1 1 rg BT /F2 11 Tf 48 822 Td (ApexTools AT-CD18BL) Tj ET
+0.15 0.19 0.22 rg BT /F2 22 Tf 48 772 Td (18 V Cordless Drill/Driver) Tj ET
+0.82 0.8 0.76 rg 48 40 499 1 re f
+0.4 0.44 0.48 rg BT /F1 8 Tf 48 26 Td (Sample manual bundled with the PrinceInventory demo. The product is fictional.) Tj ET
+0.4 0.44 0.48 rg BT /F1 8 Tf 520 26 Td (1 / 2) Tj ET
+0.4 0.44 0.48 rg BT /F1 10 Tf 48 752 Td (User manual. Keep it for the lifetime of the tool.) Tj ET
+0.88 0.48 0.18 rg 70.0 655.2 126.0 64.8 re f
+0.88 0.48 0.18 rg 115.0 559.8 45.0 104.4 re f
+0.15 0.19 0.22 rg 160.0 621.0 14.4 30.6 re f
+0.15 0.19 0.22 rg 194.2 658.8 19.8 55.800000000000004 re f
+0.4 0.44 0.48 rg 214.0 666.0 21.6 41.4 re f
+0.15 0.19 0.22 rg 235.6 678.6 7.2 16.2 re f
+0.15 0.19 0.22 rg 89.8 554.4 73.8 10.8 re f
+0.15 0.19 0.22 rg 86.2 514.8 81.0 40.5 re f
+0.15 0.19 0.22 rg 217.8 679.7 14 15 re f
+1 1 1 rg BT /F2 10 Tf 221.8 683.7 Td (1) Tj ET
+0.15 0.19 0.22 rg BT /F1 10 Tf 237.8 683.7 Td () Tj ET
+0.15 0.19 0.22 rg 197.1 679.7 14 15 re f
+1 1 1 rg BT /F2 10 Tf 201.1 683.7 Td (2) Tj ET
+0.15 0.19 0.22 rg BT /F1 10 Tf 217.1 683.7 Td () Tj ET
+0.15 0.19 0.22 rg 134.10000000000002 707.6 14 15 re f
+1 1 1 rg BT /F2 10 Tf 138.10000000000002 711.6 Td (3) Tj ET
+0.15 0.19 0.22 rg BT /F1 10 Tf 154.10000000000002 711.6 Td () Tj ET
+0.15 0.19 0.22 rg 160.2 630.2 14 15 re f
+1 1 1 rg BT /F2 10 Tf 164.2 634.2 Td (4) Tj ET
+0.15 0.19 0.22 rg BT /F1 10 Tf 180.2 634.2 Td () Tj ET
+0.15 0.19 0.22 rg 144.0 651.8 14 15 re f
+1 1 1 rg BT /F2 10 Tf 148.0 655.8 Td (5) Tj ET
+0.15 0.19 0.22 rg BT /F1 10 Tf 164.0 655.8 Td () Tj ET
+0.15 0.19 0.22 rg 119.7 528.5 14 15 re f
+1 1 1 rg BT /F2 10 Tf 123.7 532.5 Td (6) Tj ET
+0.15 0.19 0.22 rg BT /F1 10 Tf 139.7 532.5 Td () Tj ET
+0.15 0.19 0.22 rg 318 696 14 15 re f
+1 1 1 rg BT /F2 10 Tf 322 700 Td (1) Tj ET
+0.15 0.19 0.22 rg BT /F1 10 Tf 338 700 Td (13 mm keyless metal chuck) Tj ET
+0.15 0.19 0.22 rg 318 674 14 15 re f
+1 1 1 rg BT /F2 10 Tf 322 678 Td (2) Tj ET
+0.15 0.19 0.22 rg BT /F1 10 Tf 338 678 Td (Clutch collar, 21 settings) Tj ET
+0.15 0.19 0.22 rg 318 652 14 15 re f
+1 1 1 rg BT /F2 10 Tf 322 656 Td (3) Tj ET
+0.15 0.19 0.22 rg BT /F1 10 Tf 338 656 Td (Gear selector \(1 / 2\)) Tj ET
+0.15 0.19 0.22 rg 318 630 14 15 re f
+1 1 1 rg BT /F2 10 Tf 322 634 Td (4) Tj ET
+0.15 0.19 0.22 rg BT /F1 10 Tf 338 634 Td (Variable-speed trigger) Tj ET
+0.15 0.19 0.22 rg 318 608 14 15 re f
+1 1 1 rg BT /F2 10 Tf 322 612 Td (5) Tj ET
+0.15 0.19 0.22 rg BT /F1 10 Tf 338 612 Td (Forward / reverse button) Tj ET
+0.15 0.19 0.22 rg 318 586 14 15 re f
+1 1 1 rg BT /F2 10 Tf 322 590 Td (6) Tj ET
+0.15 0.19 0.22 rg BT /F1 10 Tf 338 590 Td (Battery, 18 V 4.0 Ah) Tj ET
+0.15 0.19 0.22 rg BT /F2 13 Tf 48 478 Td (In the box) Tj ET
+0.88 0.48 0.18 rg 48 470 499 1.5 re f
+0.15 0.19 0.22 rg BT /F1 10 Tf 48 452 Td (1 x drill/driver) Tj ET
+0.15 0.19 0.22 rg BT /F1 10 Tf 48 436 Td (2 x 18 V 4.0 Ah lithium-ion battery) Tj ET
+0.15 0.19 0.22 rg BT /F1 10 Tf 48 420 Td (1 x fast charger) Tj ET
+0.15 0.19 0.22 rg BT /F1 10 Tf 48 404 Td (1 x bit set) Tj ET
+0.15 0.19 0.22 rg BT /F2 13 Tf 48 368 Td (Specifications) Tj ET
+0.88 0.48 0.18 rg 48 360 499 1.5 re f
+0.15 0.19 0.22 rg BT /F2 10 Tf 48 340 Td (Voltage) Tj ET
+0.15 0.19 0.22 rg BT /F1 10 Tf 220 340 Td (18 V DC) Tj ET
+0.82 0.8 0.76 rg 48 334 499 0.5 re f
+0.15 0.19 0.22 rg BT /F2 10 Tf 48 321 Td (Chuck capacity) Tj ET
+0.15 0.19 0.22 rg BT /F1 10 Tf 220 321 Td (13 mm) Tj ET
+0.82 0.8 0.76 rg 48 315 499 0.5 re f
+0.15 0.19 0.22 rg BT /F2 10 Tf 48 302 Td (No-load speed) Tj ET
+0.15 0.19 0.22 rg BT /F1 10 Tf 220 302 Td (0-550 / 0-1900 rpm) Tj ET
+0.82 0.8 0.76 rg 48 296 499 0.5 re f
+0.15 0.19 0.22 rg BT /F2 10 Tf 48 283 Td (Max torque) Tj ET
+0.15 0.19 0.22 rg BT /F1 10 Tf 220 283 Td (65 Nm) Tj ET
+0.82 0.8 0.76 rg 48 277 499 0.5 re f
+0.15 0.19 0.22 rg BT /F2 10 Tf 48 264 Td (Clutch settings) Tj ET
+0.15 0.19 0.22 rg BT /F1 10 Tf 220 264 Td (21 + drill) Tj ET
+0.82 0.8 0.76 rg 48 258 499 0.5 re f
+0.15 0.19 0.22 rg BT /F2 10 Tf 48 245 Td (Size \(L x H x W\)) Tj ET
+0.15 0.19 0.22 rg BT /F1 10 Tf 220 245 Td (192 x 228 x 78 mm) Tj ET
+0.82 0.8 0.76 rg 48 239 499 0.5 re f
+0.15 0.19 0.22 rg BT /F2 10 Tf 48 226 Td (Battery) Tj ET
+0.15 0.19 0.22 rg BT /F1 10 Tf 220 226 Td (Lithium-ion, 4.0 Ah) Tj ET
+0.82 0.8 0.76 rg 48 220 499 0.5 re f
+0.15 0.19 0.22 rg BT /F2 10 Tf 48 207 Td (Charging time) Tj ET
+0.15 0.19 0.22 rg BT /F1 10 Tf 220 207 Td (About 60 minutes) Tj ET
+0.82 0.8 0.76 rg 48 201 499 0.5 re f
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 8 0 R >>
+endobj
+8 0 obj
+<< /Length 2580 >>
+stream
+0.88 0.48 0.18 rg 0 812 595 30 re f
+1 1 1 rg BT /F2 11 Tf 48 822 Td (ApexTools AT-CD18BL) Tj ET
+0.15 0.19 0.22 rg BT /F2 22 Tf 48 772 Td (Use and care) Tj ET
+0.82 0.8 0.76 rg 48 40 499 1 re f
+0.4 0.44 0.48 rg BT /F1 8 Tf 48 26 Td (Sample manual bundled with the PrinceInventory demo. The product is fictional.) Tj ET
+0.4 0.44 0.48 rg BT /F1 8 Tf 520 26 Td (2 / 2) Tj ET
+0.15 0.19 0.22 rg BT /F2 13 Tf 48 730 Td (Drilling and driving) Tj ET
+0.88 0.48 0.18 rg 48 722 499 1.5 re f
+0.15 0.19 0.22 rg BT /F1 10 Tf 48 704 Td (1. Set the direction. The middle position locks the trigger.) Tj ET
+0.15 0.19 0.22 rg BT /F1 10 Tf 48 688 Td (2. Gear 1 for driving screws and large holes, gear 2 for small holes.) Tj ET
+0.15 0.19 0.22 rg BT /F1 10 Tf 48 672 Td (3. For screws, start at a low clutch setting and raise it until the screw seats.) Tj ET
+0.15 0.19 0.22 rg BT /F1 10 Tf 48 656 Td (4. Open the chuck, insert the bit, and close the chuck firmly.) Tj ET
+0.15 0.19 0.22 rg BT /F2 13 Tf 48 612 Td (Charging) Tj ET
+0.88 0.48 0.18 rg 48 604 499 1.5 re f
+0.15 0.19 0.22 rg BT /F1 10 Tf 48 586 Td (Press the release and slide the battery off the handle, then onto the charger.) Tj ET
+0.15 0.19 0.22 rg BT /F1 10 Tf 48 570 Td (Red light: charging. Green light: full.) Tj ET
+0.15 0.19 0.22 rg BT /F1 10 Tf 48 554 Td (Charge between 10 and 40 C. Let a hot battery cool first.) Tj ET
+0.15 0.19 0.22 rg BT /F2 13 Tf 48 510 Td (Care and storage) Tj ET
+0.88 0.48 0.18 rg 48 502 499 1.5 re f
+0.15 0.19 0.22 rg BT /F1 10 Tf 48 484 Td (Store batteries at 40-60 % charge in a dry place between 10 and 25 C.) Tj ET
+0.15 0.19 0.22 rg BT /F1 10 Tf 48 468 Td (Wipe the ventilation slots after drilling masonry or drywall.) Tj ET
+0.15 0.19 0.22 rg BT /F1 10 Tf 48 452 Td (Remove the battery before changing bits or cleaning.) Tj ET
+0.15 0.19 0.22 rg BT /F2 13 Tf 48 408 Td (Safety) Tj ET
+0.88 0.48 0.18 rg 48 400 499 1.5 re f
+0.15 0.19 0.22 rg BT /F1 10 Tf 48 382 Td (Wear eye protection. Clamp the workpiece.) Tj ET
+0.15 0.19 0.22 rg BT /F1 10 Tf 48 366 Td (Check walls for cables and pipes before drilling.) Tj ET
+0.15 0.19 0.22 rg BT /F1 10 Tf 48 350 Td (Do not use a damaged battery or charger.) Tj ET
+0.15 0.19 0.22 rg BT /F2 13 Tf 48 306 Td (Warranty) Tj ET
+0.88 0.48 0.18 rg 48 298 499 1.5 re f
+0.15 0.19 0.22 rg BT /F1 10 Tf 48 280 Td (36 months from the date of purchase. Keep the receipt as proof.) Tj ET
+0.15 0.19 0.22 rg BT /F1 10 Tf 48 264 Td (Batteries worn by normal use are not covered.) Tj ET
+0.15 0.19 0.22 rg BT /F1 10 Tf 48 248 Td (Spare parts: https://example.com/tools/drill-18v) Tj ET
 endstream
 endobj
 xref
-0 6
+0 9
 0000000000 65535 f 
 0000000009 00000 n 
 0000000058 00000 n 
-0000000115 00000 n 
-0000000241 00000 n 
-0000000311 00000 n 
+0000000121 00000 n 
+0000000191 00000 n 
+0000000266 00000 n 
+0000000402 00000 n 
+0000004906 00000 n 
+0000005042 00000 n 
 trailer
-<< /Size 6 /Root 1 0 R >>
+<< /Size 9 /Root 1 0 R >>
 startxref
-1037
+7674
 %%EOF
