@@ -8,9 +8,8 @@ import { commentsQuery } from '../comments/comments-query';
 import { shownFields } from '../fields/field-values';
 import { FieldValue } from '../fields/FieldValue';
 import { locationFieldsQuery } from '../fields/fields-query';
-import { FileList } from '../files/FileList';
 import { filesQuery } from '../files/files-query';
-import { HeroPhoto } from '../files/HeroPhoto';
+import { Gallery } from '../files/Gallery';
 import { readWholeNumber } from '../items/item-filter';
 import { LocationActions } from '../locations/LocationActions';
 import { locationQuery } from '../locations/locations-query';
@@ -78,13 +77,7 @@ function LocationDetails({ location, fields, files, comments }: LocationDetailsP
       <LocationActions location={location} />
       <RecordOverview
         photo={
-          location.primary_image_id !== null && (
-            <HeroPhoto
-              primaryImageId={location.primary_image_id}
-              name={location.name}
-              files={files}
-            />
-          )
+          <Gallery entityType="location" id={location.id} name={location.name} files={files} />
         }
         description={
           location.description !== '' && <Description text={location.description} />
@@ -101,7 +94,6 @@ function LocationDetails({ location, fields, files, comments }: LocationDetailsP
           )
         }
       />
-      <FileList entityType="location" id={location.id} files={files} />
       <CommentList entityType="location" id={location.id} comments={comments} />
     </RecordPage>
   );
