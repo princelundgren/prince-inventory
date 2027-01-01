@@ -1,4 +1,4 @@
-//! First-run setup, joining, signing in and out, and changing your password and name.
+//! First-run setup, joining, signing in and out, and what you change about yourself.
 
 use axum::Extension;
 use axum::extract::State;
@@ -6,8 +6,8 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
 use cookie::time::Duration;
 use prince_inventory_core::{
-    JoinName, JoinRequest, JoinToken, LoginRequest, PasswordChange, Person, PersonName,
-    SessionState, SetupRequest, SignInState,
+    FilterButtons, JoinName, JoinRequest, JoinToken, LoginRequest, PasswordChange, Person,
+    PersonName, SessionState, SetupRequest, SignInState,
 };
 
 use super::extract::{JsonBody, SecretBody};
@@ -191,6 +191,40 @@ pub(super) async fn rename_me(
 ) -> Result<axum::Json<Person>, ApiError> {
     let person = service.rename(&session_of(&jar)?, &request.name).await?;
     Ok(axum::Json(person))
+}
+
+/// The item-list filters you chose as buttons
+#[utoipa::path(
+    get,
+    path = "/auth/me/filter-buttons",
+    responses((status = 200, description = "Your choice, null if you made none",
+        body = FilterButtons), Problems)
+)]
+pub(super) async fn filter_buttons(
+    State(service): State<Service>,
+    jar: CookieJar,
+) -> Result<axum::Json<FilterButtons>, ApiError> {
+    let buttons = service.filter_buttons(&session_of(&jar)?).await?;
+    Ok(axum::Json(buttons))
+}
+
+/// Choose which item-list filters are buttons
+#[utoipa::path(
+    put,
+    path = "/auth/me/filter-buttons",
+    request_body = FilterButtons,
+    responses((status = 200, description = "Your choice as stored", body = FilterButtons),
+        Problems)
+)]
+pub(super) async fn set_filter_buttons(
+    State(service): State<Service>,
+    jar: CookieJar,
+    JsonBody(request): JsonBody<FilterButtons>,
+) -> Result<axum::Json<FilterButtons>, ApiError> {
+    let buttons = service
+        .set_filter_buttons(&session_of(&jar)?, request)
+        .await?;
+    Ok(axum::Json(buttons))
 }
 
 /// `Secure` only for a page served over HTTPS, since a browser drops it otherwise. The

@@ -148,6 +148,12 @@ pub enum ValidationError {
         max = MAX_FILTER_VALUES
     )]
     TooManyFilterValues,
+    #[error("a filter button is tag, archived or field:<key>")]
+    InvalidFilterButton,
+    #[error("a filter button can be given once")]
+    DuplicateFilterButton,
+    #[error("at most {max} filter buttons can be given", max = MAX_FILTER_BUTTONS)]
+    TooManyFilterButtons,
     #[error("only integer and float fields take a unit")]
     UnitNotAllowed,
     #[error("unit must not be blank or longer than {max} characters", max = MAX_NAME_LEN)]

@@ -2,7 +2,7 @@
 //! asked for, and the write stops the write.
 //! Over HTTP the gate and the check refuse such a caller first, so only here can it come between.
 
-use prince_inventory_core::{ApiKeyDraft, ApiKeyId, PasskeyId, PersonId, Scope};
+use prince_inventory_core::{ApiKeyDraft, ApiKeyId, FilterButtons, PasskeyId, PersonId, Scope};
 use sqlx::SqlitePool;
 use tempfile::TempDir;
 use url::Url;
@@ -123,6 +123,7 @@ impl Checked {
              UNION ALL SELECT 'recovery ' || code_hash FROM recovery_codes \
              UNION ALL SELECT 'passkey ' || name || ' ' || counter FROM passkeys \
              UNION ALL SELECT 'key ' || name FROM api_keys \
+             UNION ALL SELECT 'buttons ' || coalesce(filter_buttons, '-') FROM users \
              UNION ALL SELECT 'handle ' || hex(passkey_user_id) FROM users",
         )
         .fetch_all(&self.pool)
@@ -267,6 +268,26 @@ async fn nobody_is_renamed_after_a_reset_or_removal() {
         let before = ann.stored().await;
 
         let outcome = ann.service.rename(&ann.session, "Annie").await;
+
+        assert!(
+            matches!(outcome, Err(ServiceError::CallerGone)),
+            "{meanwhile:?} did not stop it"
+        );
+        assert_eq!(ann.stored().await, before, "{meanwhile:?}");
+    }
+}
+
+#[tokio::test]
+async fn no_filter_buttons_are_stored_after_a_reset_or_removal() {
+    for meanwhile in [Meanwhile::Reset, Meanwhile::Removal] {
+        let ann = checked().await;
+        ann.then(meanwhile).await;
+        let before = ann.stored().await;
+
+        let none = FilterButtons {
+            filters: Some(Vec::new()),
+        };
+        let outcome = ann.service.set_filter_buttons(&ann.session, none).await;
 
         assert!(
             matches!(outcome, Err(ServiceError::CallerGone)),

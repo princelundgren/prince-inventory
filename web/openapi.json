@@ -801,6 +801,80 @@
         ]
       }
     },
+    "/api/v1/auth/me/filter-buttons": {
+      "get": {
+        "summary": "The item-list filters you chose as buttons",
+        "operationId": "filter_buttons",
+        "responses": {
+          "200": {
+            "description": "Your choice, null if you made none",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilterButtons"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "put": {
+        "summary": "Choose which item-list filters are buttons",
+        "operationId": "set_filter_buttons",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilterButtons"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Your choice as stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilterButtons"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/auth/passkeys": {
       "get": {
         "summary": "List passkeys by name",
@@ -4850,6 +4924,26 @@
       "Filename": {
         "type": "string",
         "description": "The name a file was uploaded with: a single path component, kept as metadata only."
+      },
+      "FilterButtons": {
+        "type": "object",
+        "description": "A person's choice of the item-list filters that are buttons. Read from JSON, an unknown member\nis refused.",
+        "required": [
+          "filters"
+        ],
+        "properties": {
+          "filters": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "`tag`, `archived` or `field:<key>`, in the order of the buttons; null for the default, empty\nfor no buttons."
+          }
+        },
+        "additionalProperties": false
       },
       "FirstCode": {
         "type": "object",

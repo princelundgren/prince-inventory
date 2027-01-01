@@ -1,14 +1,83 @@
+use std::collections::HashSet;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    ArchivedFilter, EntityType, FieldDefinition, FieldKey, FieldType, LocationId, TagId,
-    ValidationError,
+    ArchivedFilter, EntityType, FieldDefinition, FieldKey, FieldType, LocationId,
+    MAX_FIELDS_PER_ENTITY, TagId, ValidationError,
 };
 
 /// The most tags, custom field values, lower bounds and upper bounds, each counted on its own, one
 /// [`ItemFilter`] can ask for.
 pub const MAX_FILTER_VALUES: usize = 20;
+/// The most item-list filters that can be buttons: one for each item field, tags and archived.
+pub const MAX_FILTER_BUTTONS: usize = MAX_FIELDS_PER_ENTITY + 2;
+
+/// A filter of the item list that can be a button, as `tag`, `archived` or `field:<key>`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub enum FilterButton {
+    Tag,
+    Archived,
+    /// A custom field, which need not exist.
+    Field(FieldKey),
+}
+
+impl TryFrom<String> for FilterButton {
+    type Error = ValidationError;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        match value.as_str() {
+            "tag" => Ok(Self::Tag),
+            "archived" => Ok(Self::Archived),
+            other => {
+                let key = other
+                    .strip_prefix("field:")
+                    .ok_or(ValidationError::InvalidFilterButton)?;
+                Ok(Self::Field(FieldKey::parse(key)?))
+            }
+        }
+    }
+}
+
+impl From<FilterButton> for String {
+    fn from(button: FilterButton) -> Self {
+        match button {
+            FilterButton::Tag => "tag".to_owned(),
+            FilterButton::Archived => "archived".to_owned(),
+            FilterButton::Field(key) => format!("field:{}", key.as_str()),
+        }
+    }
+}
+
+/// A person's choice of the item-list filters that are buttons. Read from JSON, an unknown member
+/// is refused.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilterButtons {
+    /// `tag`, `archived` or `field:<key>`, in the order of the buttons; null for the default, empty
+    /// for no buttons.
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<Vec<String>>, required = true))]
+    pub filters: Option<Vec<FilterButton>>,
+}
+
+impl FilterButtons {
+    /// Fails for more than [`MAX_FILTER_BUTTONS`] filters, or for one given twice.
+    pub fn check(&self) -> Result<(), ValidationError> {
+        let filters = self.filters.as_deref().unwrap_or_default();
+        if filters.len() > MAX_FILTER_BUTTONS {
+            return Err(ValidationError::TooManyFilterButtons);
+        }
+        let mut seen = HashSet::new();
+        if !filters.iter().all(|filter| seen.insert(filter)) {
+            return Err(ValidationError::DuplicateFilterButton);
+        }
+        Ok(())
+    }
+}
 
 /// How multiple tag filters combine.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

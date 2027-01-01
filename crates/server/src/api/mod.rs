@@ -154,6 +154,7 @@ fn documented_routes() -> OpenApiRouter<Service> {
         .routes(routes!(auth::log_out))
         .routes(routes!(api_keys::revoke_api_key))
         .routes(routes!(passkeys::remove_passkey))
+        .routes(routes!(auth::filter_buttons, auth::set_filter_buttons))
         .merge(changes);
     let v1 = public
         .merge(at(Access::Read, read))
