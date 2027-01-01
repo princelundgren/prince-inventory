@@ -2,7 +2,9 @@
 
 What changes for those who use PrinceInventory. Versions before 0.3.0 are on the [releases page](https://github.com/princelundgren/prince-inventory/releases).
 
-## Unreleased
+## v0.9.0
+
+The database changes: an older server does not start with the migrated database. The backup format and the commands of `pinv` are as in v0.8.0, and backups do not keep your choice of filter buttons. The API adds `GET` and `PUT auth/me/filter-buttons`, which read and save that choice.
 
 - In a wide window you choose which filters are buttons above the items: **All filters** lists every filter, each with a pin, and your choice is saved with your account. The page is narrower, and the number of items and the **List** and **Gallery** switch are at the end of the same row.
 
