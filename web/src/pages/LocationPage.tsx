@@ -1,4 +1,3 @@
-import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router';
 import type { Attachment, Comment, FieldDefinition, Location } from '../api/generated/model';
@@ -6,17 +5,17 @@ import { hasCode } from '../api/request';
 import { CommentList } from '../comments/CommentList';
 import { commentsQuery } from '../comments/comments-query';
 import { shownFields } from '../fields/field-values';
-import { FieldValue } from '../fields/FieldValue';
 import { locationFieldsQuery } from '../fields/fields-query';
 import { filesQuery } from '../files/files-query';
 import { Gallery } from '../files/Gallery';
 import { readWholeNumber } from '../items/item-filter';
 import { LocationActions } from '../locations/LocationActions';
 import { locationQuery } from '../locations/locations-query';
-import { LocationTrail } from '../locations/LocationTrail';
+import { WhereCard } from '../locations/WhereCard';
 import { Description } from '../text/Description';
 import { LocationNotFound, NotLoaded } from './missing-data';
-import { RecordOverview, RecordPage } from './RecordPage';
+import { RecordFields } from './RecordFields';
+import { RecordPage } from './RecordPage';
 import { RecordSkeleton } from './RecordSkeleton';
 
 export function LocationPage() {
@@ -66,34 +65,23 @@ interface LocationDetailsProps {
 }
 
 function LocationDetails({ location, fields, files, comments }: LocationDetailsProps) {
-  const shown = shownFields(location.extra, fields);
-
   return (
     <RecordPage
-      hasOverview
       title={location.name}
-      place={location.parent_id !== null && <LocationTrail id={location.parent_id} />}
-    >
-      <LocationActions location={location} />
-      <RecordOverview
-        photo={
+      overview={{
+        gallery: (
           <Gallery entityType="location" id={location.id} name={location.name} files={files} />
-        }
-        description={
-          location.description !== '' && <Description text={location.description} />
-        }
-        details={
-          shown.length > 0 && (
-            <MetadataList>
-              {shown.map(({ key, name, value }) => (
-                <MetadataListItem key={key} label={name}>
-                  <FieldValue value={value} />
-                </MetadataListItem>
-              ))}
-            </MetadataList>
-          )
-        }
-      />
+        ),
+        summary: (
+          <>
+            <LocationActions location={location} />
+            {location.parent_id !== null && <WhereCard locationId={location.parent_id} />}
+            {location.description !== '' && <Description text={location.description} />}
+            <RecordFields values={shownFields(location.extra, fields)} />
+          </>
+        ),
+      }}
+    >
       <CommentList entityType="location" id={location.id} comments={comments} />
     </RecordPage>
   );
