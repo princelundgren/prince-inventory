@@ -10,9 +10,8 @@ import { commentsQuery } from '../comments/comments-query';
 import { shownFields } from '../fields/field-values';
 import { FieldValue } from '../fields/FieldValue';
 import { itemFieldsQuery } from '../fields/fields-query';
-import { FileList } from '../files/FileList';
 import { filesQuery } from '../files/files-query';
-import { HeroPhoto } from '../files/HeroPhoto';
+import { Gallery } from '../files/Gallery';
 import { ItemActions } from '../items/ItemActions';
 import { readWholeNumber } from '../items/item-filter';
 import { pictureFailure, shownPicture } from '../items/item-picture';
@@ -21,7 +20,6 @@ import { ItemTags } from '../items/ItemTags';
 import { PictureRetry } from '../items/PictureRetry';
 import { QuantityControl } from '../items/QuantityControl';
 import { LocationTrail } from '../locations/LocationTrail';
-import { ItemDrawing } from '../pictures/ItemDrawing';
 import { useDrawing } from '../pictures/use-drawing';
 import { Description } from '../text/Description';
 import { ItemNotFound, NotLoaded } from './missing-data';
@@ -102,16 +100,14 @@ function ItemDetails({ item, tags, fields, files, comments }: ItemDetailsProps) 
       <ItemActions item={item} />
       <RecordOverview
         photo={
-          item.primary_image_id !== null ? (
-            <HeroPhoto
-              primaryImageId={item.primary_image_id}
-              imageIds={item.image_ids}
-              name={item.name}
-              files={files}
-            />
-          ) : (
-            (drawing.isPending || drawing.url !== undefined) && <ItemDrawing url={drawing.url} />
-          )
+          <Gallery
+            entityType="item"
+            id={item.id}
+            name={item.name}
+            files={files}
+            imageIds={item.image_ids}
+            drawing={item.primary_image_id === null ? drawing : undefined}
+          />
         }
         description={item.description !== '' && <Description text={item.description} />}
         details={
@@ -130,7 +126,6 @@ function ItemDetails({ item, tags, fields, files, comments }: ItemDetailsProps) 
           </MetadataList>
         }
       />
-      <FileList entityType="item" id={item.id} files={files} />
       <CommentList entityType="item" id={item.id} comments={comments} />
     </RecordPage>
   );
