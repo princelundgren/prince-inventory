@@ -123,7 +123,8 @@ function TagFilterButton({ filter, tags, onChange }: TagFilterButtonProps) {
   );
 }
 
-function TagFacetPanel({ filter, tags, onChange }: TagFilterButtonProps) {
+/** The tags to filter by, with how many items each would leave. */
+export function TagFacetPanel({ filter, tags, onChange }: TagFilterButtonProps) {
   const selectedIds = useMemo(() => [...new Set(filter.tag ?? [])], [filter.tag]);
   const selectedValues = useMemo(() => selectedIds.map(String), [selectedIds]);
   const params = useMemo(() => disjunctiveFilterParams(filter, { kind: 'tag' }), [filter]);
@@ -228,7 +229,6 @@ interface ArchivedFilterButtonProps {
 function ArchivedFilterButton({ filter, onChange }: ArchivedFilterButtonProps) {
   const [isOpen, setIsOpen] = useState(false);
   const summary = archivedButtonSummary(filter.archived);
-  const current = filter.archived ?? ListItemsArchived.exclude;
 
   return (
     <Popover
@@ -241,43 +241,52 @@ function ArchivedFilterButton({ filter, onChange }: ArchivedFilterButtonProps) {
       presentation="adaptive"
       label="Filter archived items"
       content={
-        <VStack gap={2}>
-          {summary.isActive && (
-            <HStack hAlign="end">
-              <Button
-                size="sm"
-                variant="ghost"
-                label="Clear"
-                onClick={() => {
-                  onChange({ ...filter, archived: undefined, offset: undefined });
-                  setIsOpen(false);
-                }}
-              />
-            </HStack>
-          )}
-          <RadioList
-            label="Archived items"
-            isLabelHidden
-            size="sm"
-            value={current}
-            onChange={(value) => {
-              const next =
-                value === ListItemsArchived.exclude
-                  ? undefined
-                  : (value as ListItemsArchived);
-              onChange({ ...filter, archived: next, offset: undefined });
-              setIsOpen(false);
-            }}
-          >
-            <RadioListItem value={ListItemsArchived.exclude} label="Hide archived" />
-            <RadioListItem value={ListItemsArchived.include} label="Include archived" />
-            <RadioListItem value={ListItemsArchived.only} label="Only archived" />
-          </RadioList>
-        </VStack>
+        <ArchivedFacetPanel filter={filter} onChange={onChange} onDone={() => setIsOpen(false)} />
       }
     >
       <FacetTriggerButton summary={summary} />
     </Popover>
+  );
+}
+
+/** Whether archived items are hidden, included or shown alone. `onDone` is called on a choice. */
+export function ArchivedFacetPanel({
+  filter,
+  onChange,
+  onDone,
+}: ArchivedFilterButtonProps & { onDone?: () => void }) {
+  return (
+    <VStack gap={2}>
+      {archivedButtonSummary(filter.archived).isActive && (
+        <HStack hAlign="end">
+          <Button
+            size="sm"
+            variant="ghost"
+            label="Clear"
+            onClick={() => {
+              onChange({ ...filter, archived: undefined, offset: undefined });
+              onDone?.();
+            }}
+          />
+        </HStack>
+      )}
+      <RadioList
+        label="Archived items"
+        isLabelHidden
+        size="sm"
+        value={filter.archived ?? ListItemsArchived.exclude}
+        onChange={(value) => {
+          const next =
+            value === ListItemsArchived.exclude ? undefined : (value as ListItemsArchived);
+          onChange({ ...filter, archived: next, offset: undefined });
+          onDone?.();
+        }}
+      >
+        <RadioListItem value={ListItemsArchived.exclude} label="Hide archived" />
+        <RadioListItem value={ListItemsArchived.include} label="Include archived" />
+        <RadioListItem value={ListItemsArchived.only} label="Only archived" />
+      </RadioList>
+    </VStack>
   );
 }
 
@@ -319,7 +328,7 @@ function MoreFiltersButton({ fields, filter, onChange }: MoreFiltersButtonProps)
       label={activeField ? `Filter by ${activeField.name}` : 'More filters'}
       content={
         !isOpen ? null : activeField ? (
-          <MoreFieldPanel
+          <FieldPanel
             key={activeField.key}
             field={activeField}
             filter={filter}
@@ -367,7 +376,8 @@ function MoreFiltersButton({ fields, filter, onChange }: MoreFiltersButtonProps)
   );
 }
 
-function MoreFieldPanel(props: FieldFilterButtonProps & { headerStart: ReactNode }) {
+/** The filter of one field: a number range or a list of values. */
+export function FieldPanel(props: FieldFilterButtonProps & { headerStart?: ReactNode }) {
   return isNumberField(props.field) ? (
     <NumberRangePanel {...props} />
   ) : (
