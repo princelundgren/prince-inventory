@@ -35,7 +35,10 @@ export function RecordSkeleton() {
         }
         summary={
           <VStack gap={4}>
-            <Skeleton width="60%" height="var(--size-element-md)" index={4} />
+            <VStack gap={1}>
+              <Skeleton width="60%" height="var(--size-element-md)" index={4} />
+              <Skeleton width="90%" height="var(--spacing-5)" index={4} />
+            </VStack>
             <HStack gap={2}>
               <Skeleton width="25%" height="var(--size-element-md)" index={5} />
               <Skeleton width="25%" height="var(--size-element-md)" index={6} />

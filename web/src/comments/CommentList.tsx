@@ -3,6 +3,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { useAnnounce } from '@astryxdesign/core/hooks';
 import { HStack } from '@astryxdesign/core/HStack';
 import { List, ListItem } from '@astryxdesign/core/List';
+import { StackItem } from '@astryxdesign/core/Stack';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { Timestamp } from '@astryxdesign/core/Timestamp';
@@ -62,7 +63,9 @@ function CommentListInner({ entityType, id, comments }: CommentListProps) {
 
   return (
     <VStack gap={2}>
-      <Heading level={2}>Comments</Heading>
+      <Heading level={3} accessibilityLevel={2}>
+        Comments
+      </Heading>
       {comments.length === 0 ? (
         <Text color="secondary">No comments yet</Text>
       ) : (
@@ -178,25 +181,25 @@ function CommentRow({
       align="start"
       label={<Description text={comment.body} />}
       description={
-        <Text type="supporting">
-          <Timestamp value={comment.created_at} format="date_time" />
-          {comment.author && ` by ${comment.author.name}`}
-          {comment.author?.removed && ' (removed)'}
-          {isCommentEdited(comment) && ' (edited)'}
-        </Text>
-      }
-      endContent={
-        <HStack gap={1}>
-          <Button
-            ref={editButton}
-            label={`Edit comment: ${excerpt}`}
-            size="sm"
-            variant="ghost"
-            onClick={startEditing}
-          >
-            Edit
-          </Button>
-          <DeleteCommentButton id={comment.id} excerpt={excerpt} />
+        <HStack gap={2} vAlign="center" wrap="wrap">
+          <Text type="supporting">
+            <Timestamp value={comment.created_at} format="date_time" />
+            {comment.author && ` by ${comment.author.name}`}
+            {comment.author?.removed && ' (removed)'}
+            {isCommentEdited(comment) && ' (edited)'}
+          </Text>
+          <HStack gap={1}>
+            <Button
+              ref={editButton}
+              label={`Edit comment: ${excerpt}`}
+              size="sm"
+              variant="ghost"
+              onClick={startEditing}
+            >
+              Edit
+            </Button>
+            <DeleteCommentButton id={comment.id} excerpt={excerpt} />
+          </HStack>
         </HStack>
       }
     />
@@ -279,8 +282,8 @@ function AddCommentForm({
   }
 
   return (
-    <HStack as="form" gap={2} vAlign="end" wrap="wrap" onSubmit={handleSubmit}>
-      <VStack width="100%" maxWidth={480}>
+    <HStack as="form" gap={2} vAlign="end" onSubmit={handleSubmit}>
+      <StackItem size="fill" style={{ minWidth: 0 }}>
         <TextArea
           label="Add a comment"
           isLabelHidden
@@ -293,14 +296,16 @@ function AddCommentForm({
           maxLength={shownCommentLimit(body)}
           isDisabled={add.isPending}
         />
-      </VStack>
+      </StackItem>
       <Button
         label="Add comment"
         type="submit"
         variant="secondary"
         isDisabled={!canSubmitComment(body)}
         isLoading={add.isPending}
-      />
+      >
+        Add
+      </Button>
     </HStack>
   );
 }

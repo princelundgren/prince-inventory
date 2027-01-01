@@ -12,15 +12,15 @@ export function LocationTrail({ id }: { id: number }) {
     return isPending ? '…' : 'Unknown';
   }
   return (
-    <Breadcrumbs label="Location" style={{ overflowWrap: 'anywhere' }}>
+    <Breadcrumbs label="Location" separator="›" style={{ overflowWrap: 'anywhere' }}>
       {path.map((location) => (
         <BreadcrumbItem
           key={location.id}
           href={`/locations/${location.id}`}
           isCurrent={false}
         >
-          {/* Coloured and underlined as the app's other links, which a crumb is not by itself. */}
-          <Text type="inherit" color="accent" style={{ textDecoration: 'underline' }}>
+          {/* Coloured as the app's other links, which a crumb is not by itself. */}
+          <Text type="inherit" color="accent" weight="bold">
             {location.name}
           </Text>
         </BreadcrumbItem>
