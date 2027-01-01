@@ -31,8 +31,8 @@ export const princeInventoryTheme = {
     "--font-size-3xl": "1.8125rem",
     "--font-size-4xl": "2.1875rem",
     "--font-size-5xl": "2.625rem",
-    "--text-heading-1-size": "var(--font-size-2xl)",
-    "--text-heading-1-weight": "var(--font-weight-semibold)",
+    "--text-heading-1-size": "var(--font-size-3xl)",
+    "--text-heading-1-weight": "var(--font-weight-bold)",
     "--text-heading-1-leading": "1.3333",
     "--text-heading-2-size": "var(--font-size-xl)",
     "--text-heading-2-weight": "var(--font-weight-semibold)",
@@ -172,7 +172,7 @@ export const princeInventoryTheme = {
     "--color-data-gray-5": "light-dark(#474747, #474747)",
     "--color-background-surface": "light-dark(#ffffff, #202027)",
     "--color-background-body": "light-dark(#f0f0f2, #16161d)",
-    "--color-background-card": "light-dark(#ffffff, #16161d)",
+    "--color-background-card": "var(--color-background-surface)",
     "--color-background-popover": "light-dark(#ffffff, #16161d)",
     "--color-background-muted": "light-dark(#f0f0f2, #16161d)",
     "--color-background-inverted": "light-dark(#16161d, #f0f0f2)",
@@ -429,6 +429,12 @@ export const princeInventoryTheme = {
       "variant:destructive": {
         "backgroundColor": "var(--color-error-muted)",
         "color": "var(--color-on-error-muted)"
+      },
+      "variant:secondary": {
+        "backgroundColor": "var(--color-background-card)",
+        "borderWidth": "var(--border-width)",
+        "borderStyle": "solid",
+        "borderColor": "var(--color-border)"
       }
     },
     "badge": {
@@ -612,6 +618,12 @@ export const princeInventoryTheme = {
     "section": {
       "base": {
         "padding": "var(--spacing-3)"
+      }
+    },
+    "avatar-fallback": {
+      "base": {
+        "backgroundColor": "var(--color-accent)",
+        "color": "var(--color-on-accent)"
       }
     }
   },

@@ -109,8 +109,8 @@
     --font-size-4xl: var(--_scaled-font-size-4xl);
     --_scaled-font-size-5xl: calc(2.625rem * var(--_dynamic-type-large-title, 1));
     --font-size-5xl: var(--_scaled-font-size-5xl);
-    --text-heading-1-size: var(--font-size-2xl);
-    --text-heading-1-weight: var(--font-weight-semibold);
+    --text-heading-1-size: var(--font-size-3xl);
+    --text-heading-1-weight: var(--font-weight-bold);
     --text-heading-1-leading: 1.3333;
     --text-heading-2-size: var(--font-size-xl);
     --text-heading-2-weight: var(--font-weight-semibold);
@@ -250,7 +250,7 @@
     --color-data-gray-5: light-dark(#474747, #474747);
     --color-background-surface: light-dark(#ffffff, #202027);
     --color-background-body: light-dark(#f0f0f2, #16161d);
-    --color-background-card: light-dark(#ffffff, #16161d);
+    --color-background-card: var(--color-background-surface);
     --color-background-popover: light-dark(#ffffff, #16161d);
     --color-background-muted: light-dark(#f0f0f2, #16161d);
     --color-background-inverted: light-dark(#16161d, #f0f0f2);
@@ -762,6 +762,13 @@
   .astryx-button[data-variant="destructive"] {
     background-color: var(--color-error-muted);
     color: var(--color-on-error-muted);
+  }
+
+  .astryx-button[data-variant="secondary"] {
+    background-color: var(--color-background-card);
+    border-width: var(--border-width);
+    border-style: solid;
+    border-color: var(--color-border);
   }
 
   .astryx-badge[data-variant="neutral"] {
@@ -1564,6 +1571,11 @@
     --astryx-section-padding: var(--spacing-3);
   }
 
+  .astryx-avatar-fallback {
+    background-color: var(--color-accent);
+    color: var(--color-on-accent);
+  }
+
   .astryx-text[data-color="primary"] { color: var(--color-text-primary); }
 
   .astryx-heading[data-color="primary"] { color: var(--color-text-primary); }
@@ -1777,7 +1789,7 @@
     --color-data-gray-5: light-dark(#474747, #474747);
     --color-background-surface: light-dark(#ffffff, #202027);
     --color-background-body: light-dark(#f0f0f2, #16161d);
-    --color-background-card: light-dark(#ffffff, #16161d);
+    --color-background-card: var(--color-background-surface);
     --color-background-popover: light-dark(#ffffff, #16161d);
     --color-background-muted: light-dark(#f0f0f2, #16161d);
     --color-background-inverted: light-dark(#16161d, #f0f0f2);

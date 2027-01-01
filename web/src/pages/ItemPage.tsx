@@ -21,7 +21,6 @@ import { PictureRetry } from '../items/PictureRetry';
 import { QuantityControl } from '../items/QuantityControl';
 import { WhereCard } from '../locations/WhereCard';
 import { useDrawing } from '../pictures/use-drawing';
-import { Description } from '../text/Description';
 import { ItemNotFound, NotLoaded } from './missing-data';
 import { RecordFields } from './RecordFields';
 import { RecordPage } from './RecordPage';
@@ -92,6 +91,7 @@ function ItemDetails({ item, tags, fields, files, comments }: ItemDetailsProps) 
     <RecordPage
       title={item.name}
       badge={item.archived && <Token label="Archived" />}
+      description={item.description}
       overview={{
         notice:
           failure !== undefined && !hasNewPicture && <PictureRetry item={item} failure={failure} />,
@@ -107,13 +107,12 @@ function ItemDetails({ item, tags, fields, files, comments }: ItemDetailsProps) 
         ),
         summary: (
           <>
-            <HStack gap={3} vAlign="center">
+            <HStack gap={3} vAlign="center" hAlign="between">
               <Text color="secondary">Quantity</Text>
-              <QuantityControl item={item} />
+              <QuantityControl item={item} size="lg" />
             </HStack>
             <ItemActions item={item} />
             {item.location_id !== null && <WhereCard locationId={item.location_id} />}
-            {item.description !== '' && <Description text={item.description} />}
             <RecordFields values={shownFields(item.extra, fields)} />
             <ItemTags itemId={item.id} tags={tags} />
           </>

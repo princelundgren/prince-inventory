@@ -2,6 +2,11 @@
 
 What changes for those who use PrinceInventory. Versions before 0.3.0 are on the [releases page](https://github.com/princelundgren/prince-inventory/releases).
 
+## Unreleased
+
+- A record without files has an **Add files** button in place of the dropzone. Dropping files anywhere on the page, and pasting them, still adds them.
+- The pages of items and locations are two cards, one with the gallery and the details and one with the comments: a wider gallery, the description directly under the name, larger quantity buttons, and **Edit** and **Delete** beside each comment's time. Secondary buttons have a border throughout the app.
+
 ## v0.9.0
 
 The database changes: an older server does not start with the migrated database. The backup format and the commands of `pinv` are as in v0.8.0, and backups do not keep your choice of filter buttons. The API adds `GET` and `PUT auth/me/filter-buttons`, which read and save that choice.

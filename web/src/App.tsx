@@ -5,7 +5,7 @@ import { Theme } from '@astryxdesign/core/theme';
 import { TopNav, TopNavHeading } from '@astryxdesign/core/TopNav';
 import { QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import { createBrowserRouter, createHashRouter, Link, Navigate, Outlet, ScrollRestoration } from 'react-router';
+import { createBrowserRouter, createHashRouter, Link, Navigate, Outlet, ScrollRestoration, useMatches } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { createQueryClient } from './api/query-client';
 import { defaultThemeSlug, themes } from './astryx-themes';
@@ -52,7 +52,11 @@ function Frame() {
   );
 }
 
+/** The route handle of a record's page, whose cards stand on the page's background. */
+const RECORD_PAGE = 'record';
+
 function Layout() {
+  const isRecordPage = useMatches().some((match) => match.handle === RECORD_PAGE);
   return (
     <>
       {/* What is scrolled into view, as by the Tab key, stops below the top bar. */}
@@ -61,6 +65,7 @@ function Layout() {
         // The page itself scrolls, which is what the router can restore.
         height="auto"
         contentPadding={0}
+        variant={isRecordPage ? 'wash' : 'elevated'}
         banner={import.meta.env.VITE_DEMO === '1' ? <DemoBanner /> : undefined}
         sideNav={<LocationNav />}
         topNav={
@@ -123,10 +128,10 @@ const router = createRouter([
           { path: '/', element: <ItemsPage /> },
           { path: '/account', element: <AccountPage /> },
           { path: '/items/new', element: <NewItemPage /> },
-          { path: '/items/:id', element: <ItemPage /> },
+          { path: '/items/:id', element: <ItemPage />, handle: RECORD_PAGE },
           { path: '/items/:id/edit', element: <EditItemPage /> },
           { path: '/locations/new', element: <NewLocationPage /> },
-          { path: '/locations/:id', element: <LocationPage /> },
+          { path: '/locations/:id', element: <LocationPage />, handle: RECORD_PAGE },
           { path: '/locations/:id/edit', element: <EditLocationPage /> },
           { path: '/settings/api-keys', element: <ApiKeysPage /> },
           { path: '/settings/fields', element: <FieldSettingsPage /> },

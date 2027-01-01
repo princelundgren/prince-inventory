@@ -7,7 +7,11 @@ import type { ShownValue } from './field-values';
 export function FieldValue({ value }: { value: ShownValue }) {
   switch (value.kind) {
     case 'text':
-      return <Text style={{ whiteSpace: 'pre-line' }}>{value.text}</Text>;
+      return (
+        <Text weight="semibold" style={{ whiteSpace: 'pre-line' }}>
+          {value.text}
+        </Text>
+      );
     case 'link':
       return (
         <Link href={value.url} isExternalLink>

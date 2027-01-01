@@ -12,7 +12,6 @@ import { readWholeNumber } from '../items/item-filter';
 import { LocationActions } from '../locations/LocationActions';
 import { locationQuery } from '../locations/locations-query';
 import { WhereCard } from '../locations/WhereCard';
-import { Description } from '../text/Description';
 import { LocationNotFound, NotLoaded } from './missing-data';
 import { RecordFields } from './RecordFields';
 import { RecordPage } from './RecordPage';
@@ -68,6 +67,7 @@ function LocationDetails({ location, fields, files, comments }: LocationDetailsP
   return (
     <RecordPage
       title={location.name}
+      description={location.description}
       overview={{
         gallery: (
           <Gallery entityType="location" id={location.id} name={location.name} files={files} />
@@ -76,7 +76,6 @@ function LocationDetails({ location, fields, files, comments }: LocationDetailsP
           <>
             <LocationActions location={location} />
             {location.parent_id !== null && <WhereCard locationId={location.parent_id} />}
-            {location.description !== '' && <Description text={location.description} />}
             <RecordFields values={shownFields(location.extra, fields)} />
           </>
         ),
