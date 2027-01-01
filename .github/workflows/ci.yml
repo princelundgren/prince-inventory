@@ -106,6 +106,13 @@ jobs:
             echo "Production web/dist contains demo code or assets" >&2
             exit 1
           fi
+          for asset in web/src/demo/assets/*; do
+            name=${asset##*/}
+            if compgen -G "web/dist/assets/${name%.*}-*.${name##*.}" >/dev/null; then
+              echo "Production web/dist contains the demo asset $name" >&2
+              exit 1
+            fi
+          done
 
       - name: Build demo
         env:

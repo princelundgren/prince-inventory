@@ -10,7 +10,12 @@ import type {
 } from '../api/generated/model';
 import audioGearUrl from './assets/audio-gear.png?no-inline';
 import campingTentUrl from './assets/camping-tent.png?no-inline';
+import drillDimensionsUrl from './assets/drill-dimensions.png?no-inline';
 import drillManualUrl from './assets/drill-manual.pdf?no-inline';
+import drillOnWorkbenchUrl from './assets/drill-on-workbench.png?no-inline';
+import drillProductUrl from './assets/drill-product.png?no-inline';
+import drillReceiptUrl from './assets/drill-receipt.png?no-inline';
+import drillSetContentsUrl from './assets/drill-set-contents.png?no-inline';
 import electronicsSbcUrl from './assets/electronics-sbc.png?no-inline';
 import gardenBikeUrl from './assets/garden-bike.png?no-inline';
 import handToolsUrl from './assets/hand-tools.png?no-inline';
@@ -121,7 +126,12 @@ interface RawSeedData {
 const ASSET_URLS: Record<string, string> = {
   'audio-gear.png': audioGearUrl,
   'camping-tent.png': campingTentUrl,
+  'drill-dimensions.png': drillDimensionsUrl,
   'drill-manual.pdf': drillManualUrl,
+  'drill-on-workbench.png': drillOnWorkbenchUrl,
+  'drill-product.png': drillProductUrl,
+  'drill-receipt.png': drillReceiptUrl,
+  'drill-set-contents.png': drillSetContentsUrl,
   'electronics-sbc.png': electronicsSbcUrl,
   'garden-bike.png': gardenBikeUrl,
   'hand-tools.png': handToolsUrl,
@@ -188,7 +198,7 @@ export function createDemoSeed(): DemoSeed {
     attachmentUrls[id] = url;
   };
 
-  // Preserve well-known attachment IDs 1 and 2 on item 20 and location 2.
+  // Items' files come first, so that attachment 1 is item 20's manual.
   for (const itemAtt of data.item_attachments) {
     pushAttachment('item', itemAtt.item, itemAtt.asset, itemAtt.at);
   }

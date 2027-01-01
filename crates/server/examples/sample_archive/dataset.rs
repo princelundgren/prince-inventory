@@ -282,7 +282,7 @@ fn expand_seed(raw: RawSeedData) -> Result<InventoryDocument, Box<dyn Error>> {
         Ok(())
     };
 
-    // Preserve well-known attachment IDs 1 and 2 matching web/src/demo/seed.ts.
+    // Items' files come first, as in web/src/demo/seed.ts, so that both give the same IDs.
     for item_att in &raw.item_attachments {
         push_attachment(
             AttachmentTarget::Item(ItemId(item_att.item)),
