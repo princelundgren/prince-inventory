@@ -2,7 +2,9 @@
 
 What changes for those who use PrinceInventory. Versions before 0.3.0 are on the [releases page](https://github.com/princelundgren/prince-inventory/releases).
 
-## Unreleased
+## v0.8.0
+
+The web app changes. The database, the backup format, the API and the commands of `pinv` are as in v0.7.0.
 
 - In a narrow window, such as a phone's, the row of filter buttons above the items is now one **Filters** button beside the search, which opens all filters in a sheet from the bottom.
 
