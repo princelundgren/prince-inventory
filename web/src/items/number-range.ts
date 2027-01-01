@@ -80,12 +80,11 @@ export function withKnownBounds(
   return { ...filter, field_min: known(filter.field_min), field_max: known(filter.field_max) };
 }
 
-/** A number field's button: its range and exact values, with the unit. */
-export function numberFieldSummary(
-  { name, unit }: FieldDefinition,
+/** The chosen range, if any, and the exact values of a number field, without the unit. */
+export function numberFieldChoices(
   exact: readonly string[],
   { min, max }: FieldBounds,
-): FacetButtonSummary {
+): string[] {
   const range =
     min !== undefined && max !== undefined
       ? `${min}–${max}`
@@ -94,7 +93,16 @@ export function numberFieldSummary(
         : max !== undefined
           ? `up to ${max}`
           : undefined;
-  const chosen = range === undefined ? [...exact] : [range, ...exact];
+  return range === undefined ? [...exact] : [range, ...exact];
+}
+
+/** A number field's button: its range and exact values, with the unit. */
+export function numberFieldSummary(
+  { name, unit }: FieldDefinition,
+  exact: readonly string[],
+  bounds: FieldBounds,
+): FacetButtonSummary {
+  const chosen = numberFieldChoices(exact, bounds);
   if (chosen.length === 0) {
     return { label: name, isActive: false };
   }

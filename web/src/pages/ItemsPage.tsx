@@ -35,6 +35,7 @@ import {
   type ItemsView,
 } from '../items/items-view';
 import { labelsAddress } from '../items/label';
+import { NARROW } from '../items/narrow-window';
 import { QuantityControl } from '../items/QuantityControl';
 import { rowLink } from '../items/row-link';
 import { LocationLabel } from '../locations/LocationLabel';
@@ -42,9 +43,6 @@ import { locationOptions, locationsQuery } from '../locations/locations-query';
 import { LoadingRegion } from './LoadingRegion';
 import { PageTitle } from './PageTitle';
 import { useFocusIfLost } from './use-focus-if-lost';
-
-/** Windows where the list shows rows, since the table's columns do not fit. */
-const NARROW = '(max-width: 768px)';
 
 const columns = (shownLocation: ShownLocation): TableColumn<PageItemItemsItem>[] => [
   {
