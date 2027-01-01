@@ -8,8 +8,10 @@ export function DemoBanner() {
   const showToast = useToast();
 
   async function reset() {
-    const { resetDemoStore } = await import('./store');
-    resetDemoStore();
+    if (import.meta.env.VITE_DEMO === '1') {
+      const { resetDemoStore } = await import('./store');
+      resetDemoStore();
+    }
     queryClient.removeQueries({ type: 'inactive' });
     await queryClient.resetQueries();
     showToast({ body: 'Demo data reset' });
