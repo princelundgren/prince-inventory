@@ -2,6 +2,10 @@
 
 What changes for those who use PrinceInventory. Versions before 0.3.0 are on the [releases page](https://github.com/princelundgren/prince-inventory/releases).
 
+## Unreleased
+
+- The two icons at the end of the top bar are now one menu under your name, with **Your account**, **Settings** and **Sign out**. Your name, password, codes and passkeys have moved from Settings to **Your account**.
+
 ## v0.6.0
 
 The database and the backup format change (archive version 5): an older server does not start with the migrated database or read v5 backups. Existing v1 to v4 backups continue to restore, their comments without an author.

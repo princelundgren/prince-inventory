@@ -5,7 +5,7 @@ import { Theme } from '@astryxdesign/core/theme';
 import { TopNav, TopNavHeading } from '@astryxdesign/core/TopNav';
 import { QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import { createBrowserRouter, createHashRouter, Link, Outlet, ScrollRestoration } from 'react-router';
+import { createBrowserRouter, createHashRouter, Link, Navigate, Outlet, ScrollRestoration } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { createQueryClient } from './api/query-client';
 import { defaultThemeSlug, themes } from './astryx-themes';
@@ -13,6 +13,7 @@ import { DemoBanner } from './demo/DemoBanner';
 import { SearchShortcut } from './items/SearchShortcut';
 import { Logo } from './Logo';
 import { LocationNav } from './locations/LocationNav';
+import { AccountPage } from './pages/AccountPage';
 import { ApiKeysPage } from './pages/ApiKeysPage';
 import { EditFieldPage, NewFieldPage } from './pages/FieldFormPage';
 import { FieldSettingsPage } from './pages/FieldSettingsPage';
@@ -25,7 +26,6 @@ import { EditLocationPage, NewLocationPage } from './pages/LocationFormPage';
 import { LocationPage } from './pages/LocationPage';
 import { PageTitle } from './pages/PageTitle';
 import { PeopleSettingsPage } from './pages/PeopleSettingsPage';
-import { SignInSettingsPage } from './pages/SignInSettingsPage';
 import { SessionGate } from './SessionGate';
 import { TopBarActions } from './TopBarActions';
 
@@ -121,6 +121,7 @@ const router = createRouter([
         element: <Layout />,
         children: [
           { path: '/', element: <ItemsPage /> },
+          { path: '/account', element: <AccountPage /> },
           { path: '/items/new', element: <NewItemPage /> },
           { path: '/items/:id', element: <ItemPage /> },
           { path: '/items/:id/edit', element: <EditItemPage /> },
@@ -130,7 +131,8 @@ const router = createRouter([
           { path: '/settings/api-keys', element: <ApiKeysPage /> },
           { path: '/settings/fields', element: <FieldSettingsPage /> },
           { path: '/settings/people', element: <PeopleSettingsPage /> },
-          { path: '/settings/sign-in', element: <SignInSettingsPage /> },
+          // Where the account page was before.
+          { path: '/settings/sign-in', element: <Navigate to="/account" replace /> },
           ...(['item', 'location'] as const).flatMap((entityType) => [
             {
               path: `/settings/fields/${entityType}/new`,

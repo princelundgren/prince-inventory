@@ -84,35 +84,3 @@ export function GridIcon(props: SVGProps<SVGSVGElement>) {
     </svg>
   );
 }
-
-export function GearIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.75}
-      strokeLinejoin="round"
-      {...props}
-    >
-      <path d="M10.2 5.2 10.5 2.6h3l.3 2.6 1.7.7 2.1-1.6 2.1 2.1-1.6 2.1.7 1.7 2.6.3v3l-2.6.3-.7 1.7 1.6 2.1-2.1 2.1-2.1-1.6-1.7.7-.3 2.6h-3l-.3-2.6-1.7-.7-2.1 1.6-2.1-2.1 1.6-2.1-.7-1.7-2.6-.3v-3l2.6-.3.7-1.7-1.6-2.1 2.1-2.1 2.1 1.6Z" />
-      <circle cx="12" cy="12" r="3" />
-    </svg>
-  );
-}
-
-export function SignOutIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      {...props}
-    >
-      <path d="M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4M15 8l4 4-4 4M19 12H9" />
-    </svg>
-  );
-}

@@ -30,7 +30,7 @@ docker run -d --name prince-inventory --restart unless-stopped \
 docker logs prince-inventory
 ```
 
-The log shows a setup token. Open <http://localhost:8080>, enter it, your name and a password. Under **Settings → Sign-in**, you can change your name and password, turn on codes from an authenticator app, and add passkeys at `localhost` or an `https` public URL.
+The log shows a setup token. Open <http://localhost:8080>, enter it, your name and a password. Under your name at the top right, **Your account**, you can change your name and password, turn on codes from an authenticator app, and add passkeys at `localhost` or an `https` public URL.
 
 To let others in, open **Settings → People**, choose **Add person** and send them the link, or let them scan its QR code. It works once, for 24 hours, and they choose their own password. Everyone has the same access. The link holds the address you have the app open at, so open it at one that reaches the server from their device.
 
@@ -187,7 +187,7 @@ To copy the files instead, stop the server first, and copy the whole volume.
 
 ## Forgot the password, or lost the authenticator app?
 
-If you lost the app, sign in with a passkey, or with a recovery code instead of a code. To replace the app, open **Settings → Sign-in**, turn codes off, which takes a recovery code that is not used yet, and turn them on again with the new app. If you cannot sign in, or have no recovery code left to turn codes off, or do not know the password:
+If you lost the app, sign in with a passkey, or with a recovery code instead of a code. To replace the app, open **Your account** from the menu under your name, turn codes off, which takes a recovery code that is not used yet, and turn them on again with the new app. If you cannot sign in, or have no recovery code left to turn codes off, or do not know the password:
 
 ```bash
 docker exec -it prince-inventory prince-inventory reset-password
