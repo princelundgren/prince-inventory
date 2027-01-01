@@ -53,6 +53,8 @@ fn openapi_prints_every_route_and_creates_no_files() {
         "post /api/v1/auth/logout",
         "post /api/v1/auth/password",
         "patch /api/v1/auth/me",
+        "get /api/v1/auth/me/filter-buttons",
+        "put /api/v1/auth/me/filter-buttons",
         "get /api/v1/people",
         "post /api/v1/people",
         "post /api/v1/people/{id}/join-link",

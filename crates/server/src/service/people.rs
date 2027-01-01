@@ -2,10 +2,12 @@
 //! one by name and removing one.
 
 use prince_inventory_core::{
-    JoinLink, MAX_ARCHIVE_PEOPLE, Person, PersonId, PersonSummary, validate_name,
+    FilterButton, FilterButtons, JoinLink, MAX_ARCHIVE_PEOPLE, Person, PersonId, PersonSummary,
+    validate_name,
 };
 use sqlx::SqlitePool;
 use sqlx::sqlite::SqliteConnection;
+use sqlx::types::Json;
 
 use super::admin::hash;
 use super::codes::Outcome;
@@ -73,6 +75,42 @@ impl Service {
             .map_err(|error| name_taken(error, &name))?;
         tx.commit().await?;
         Ok(Person { id, name })
+    }
+
+    /// The filter buttons the session's person chose.
+    pub(crate) async fn filter_buttons(&self, session: &str) -> ServiceResult<FilterButtons> {
+        // One transaction, so that a removal cannot come between the two reads.
+        let mut tx = self.pool.begin().await?;
+        let live = live_session(&mut *tx, session).await?;
+        let id = live.ok_or(ServiceError::CallerGone)?.person.id;
+        let stored: Option<Json<Vec<FilterButton>>> =
+            sqlx::query_scalar("SELECT filter_buttons FROM users WHERE id = ?")
+                .bind(id.0)
+                .fetch_one(&mut *tx)
+                .await?;
+        tx.commit().await?;
+        Ok(FilterButtons {
+            filters: stored.map(|Json(filters)| filters),
+        })
+    }
+
+    /// Stores the filter buttons of the session's person; `None` takes their choice back.
+    pub(crate) async fn set_filter_buttons(
+        &self,
+        session: &str,
+        buttons: FilterButtons,
+    ) -> ServiceResult<FilterButtons> {
+        buttons.check()?;
+        let mut tx = self.begin_write().await?;
+        let live = live_session(&mut *tx, session).await?;
+        let id = live.ok_or(ServiceError::CallerGone)?.person.id;
+        sqlx::query("UPDATE users SET filter_buttons = ? WHERE id = ?")
+            .bind(buttons.filters.as_ref().map(Json))
+            .bind(id.0)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(buttons)
     }
 
     /// Everyone who is not removed, by name.
@@ -304,8 +342,8 @@ pub async fn remove_person_named(pool: &SqlitePool, name: &str) -> ServiceResult
     Ok(stored)
 }
 
-/// Deletes the person's password, codes, passkeys, sessions, API keys, join link and the links
-/// they made, and keeps their name.
+/// Deletes the person's password, codes, passkeys, sessions, API keys, filter buttons, join link
+/// and the links they made, and keeps their name.
 /// One who never joined and wrote no comment is deleted outright. Returns their name. Fails with
 /// a conflict for one already removed and for the only person who can sign in. `conn` must be in
 /// a write transaction.
@@ -353,7 +391,7 @@ pub(crate) async fn remove_person(
             .fetch_one(&mut *conn)
             .await?;
     let sql = if joined || wrote {
-        "UPDATE users SET password_hash = NULL, \
+        "UPDATE users SET password_hash = NULL, filter_buttons = NULL, \
          removed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"
     } else {
         "DELETE FROM users WHERE id = ?"
