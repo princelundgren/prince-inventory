@@ -26,14 +26,13 @@ import { DeleteFileDialog, FileButtons } from './FileButtons';
 import { thumbnailAddress } from './files-query';
 import { FileUpload } from './FileUpload';
 import { coverOrder, galleryFiles, typeText } from './gallery-files';
+import { NARROW_GALLERY, THUMBNAIL } from './gallery-layout';
 import { lightboxImages, slideIndex } from './lightbox-media';
 import { useImageFallback } from './use-image-fallback';
 
-const THUMBNAIL = 'calc(var(--size-element-lg) * 1.5)';
 /** A thumbnail with its card around it, and room for the focus ring. */
 const RAIL = `calc(${THUMBNAIL} + var(--spacing-5))`;
 const DRAWING = 'drawing';
-const NARROW = '(max-width: 767px)';
 
 interface GalleryProps {
   entityType: EntityType;
@@ -52,7 +51,7 @@ interface GalleryProps {
  * with the picked one. Takes new files by button, drop and paste, so a page has at most one.
  */
 export function Gallery({ entityType, id, name, files, imageIds, drawing }: GalleryProps) {
-  const isNarrow = useMediaQuery(NARROW);
+  const isNarrow = useMediaQuery(NARROW_GALLERY);
   const [pickedKey, setPickedKey] = useState<string>();
   const [isViewing, setIsViewing] = useState(false);
   const [isListing, setIsListing] = useState(false);

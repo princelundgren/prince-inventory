@@ -1,4 +1,5 @@
-import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
+import { HStack } from '@astryxdesign/core/HStack';
+import { Text } from '@astryxdesign/core/Text';
 import { Token } from '@astryxdesign/core/Token';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -8,7 +9,6 @@ import { hasCode } from '../api/request';
 import { CommentList } from '../comments/CommentList';
 import { commentsQuery } from '../comments/comments-query';
 import { shownFields } from '../fields/field-values';
-import { FieldValue } from '../fields/FieldValue';
 import { itemFieldsQuery } from '../fields/fields-query';
 import { filesQuery } from '../files/files-query';
 import { Gallery } from '../files/Gallery';
@@ -19,11 +19,12 @@ import { itemQuery, itemTagsQuery } from '../items/item-query';
 import { ItemTags } from '../items/ItemTags';
 import { PictureRetry } from '../items/PictureRetry';
 import { QuantityControl } from '../items/QuantityControl';
-import { LocationTrail } from '../locations/LocationTrail';
+import { WhereCard } from '../locations/WhereCard';
 import { useDrawing } from '../pictures/use-drawing';
 import { Description } from '../text/Description';
 import { ItemNotFound, NotLoaded } from './missing-data';
-import { RecordOverview, RecordPage } from './RecordPage';
+import { RecordFields } from './RecordFields';
+import { RecordPage } from './RecordPage';
 import { RecordSkeleton } from './RecordSkeleton';
 
 export function ItemPage() {
@@ -89,17 +90,12 @@ function ItemDetails({ item, tags, fields, files, comments }: ItemDetailsProps) 
   }
   return (
     <RecordPage
-      hasOverview
       title={item.name}
       badge={item.archived && <Token label="Archived" />}
-      place={item.location_id !== null && <LocationTrail id={item.location_id} />}
-    >
-      {failure !== undefined && !hasNewPicture && (
-        <PictureRetry item={item} failure={failure} />
-      )}
-      <ItemActions item={item} />
-      <RecordOverview
-        photo={
+      overview={{
+        notice:
+          failure !== undefined && !hasNewPicture && <PictureRetry item={item} failure={failure} />,
+        gallery: (
           <Gallery
             entityType="item"
             id={item.id}
@@ -108,24 +104,22 @@ function ItemDetails({ item, tags, fields, files, comments }: ItemDetailsProps) 
             imageIds={item.image_ids}
             drawing={item.primary_image_id === null ? drawing : undefined}
           />
-        }
-        description={item.description !== '' && <Description text={item.description} />}
-        details={
-          <MetadataList>
-            <MetadataListItem label="Quantity">
+        ),
+        summary: (
+          <>
+            <HStack gap={3} vAlign="center">
+              <Text color="secondary">Quantity</Text>
               <QuantityControl item={item} />
-            </MetadataListItem>
-            <MetadataListItem label="Tags">
-              <ItemTags itemId={item.id} tags={tags} />
-            </MetadataListItem>
-            {shownFields(item.extra, fields).map(({ key, name, value }) => (
-              <MetadataListItem key={key} label={name}>
-                <FieldValue value={value} />
-              </MetadataListItem>
-            ))}
-          </MetadataList>
-        }
-      />
+            </HStack>
+            <ItemActions item={item} />
+            {item.location_id !== null && <WhereCard locationId={item.location_id} />}
+            {item.description !== '' && <Description text={item.description} />}
+            <RecordFields values={shownFields(item.extra, fields)} />
+            <ItemTags itemId={item.id} tags={tags} />
+          </>
+        ),
+      }}
+    >
       <CommentList entityType="item" id={item.id} comments={comments} />
     </RecordPage>
   );

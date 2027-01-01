@@ -7,6 +7,7 @@ What changes for those who use PrinceInventory. Versions before 0.3.0 are on the
 - The two icons at the end of the top bar are now one menu under your name, with **Your account**, **Settings** and **Sign out**. Your name, password, codes and passkeys have moved from Settings to **Your account**.
 - In the live demo, the cordless drill has five pictures (the drill, its dimensions, where it is kept, what belongs with it and the receipt) and a two-page manual, to show what an item's gallery holds.
 - The pages of items and locations show every file in one gallery in place of the photo and the **Files** list: pick a thumbnail to see it, and open, download or delete it under the preview. **All files** lists them with size and date, and **Make cover** sets an item's first picture.
+- The pages of items and locations have the gallery on the left and the rest beside it, with a **Where it is** card that shows the location's picture. Its names now lead to the location's page; **Show items** there lists what is in it. **Archive** and **Delete** are in a **⋯** menu, and tags are chips with a **Tag** button to change them.
 
 ## v0.6.0
 

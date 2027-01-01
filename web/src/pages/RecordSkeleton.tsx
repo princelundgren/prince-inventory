@@ -1,41 +1,54 @@
 import { AspectRatio } from '@astryxdesign/core/AspectRatio';
+import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { HStack } from '@astryxdesign/core/HStack';
 import { Skeleton } from '@astryxdesign/core/Skeleton';
+import { Stack, StackItem } from '@astryxdesign/core/Stack';
 import { VStack } from '@astryxdesign/core/VStack';
+import { NARROW_GALLERY, THUMBNAIL } from '../files/gallery-layout';
 import { LoadingRegion } from './LoadingRegion';
-import { OVERVIEW_MAX_WIDTH, RecordOverview } from './RecordPage';
+import { RecordFrame } from './RecordPage';
 
-/** The outline of the page of an item or a location while it loads, as for one with a photo. */
+/** The outline of the page of an item or a location while it loads, as for one with files. */
 export function RecordSkeleton() {
+  const isNarrow = useMediaQuery(NARROW_GALLERY);
+  const thumbnails = (
+    <Stack key="rail" direction={isNarrow ? 'horizontal' : 'vertical'} gap={2}>
+      {[0, 1, 2].map((index) => (
+        <Skeleton key={index} width={THUMBNAIL} height={THUMBNAIL} index={index} />
+      ))}
+    </Stack>
+  );
+  const preview = (
+    <StackItem key="preview" size="fill">
+      <AspectRatio ratio={1}>
+        <Skeleton index={3} />
+      </AspectRatio>
+    </StackItem>
+  );
   return (
-    <VStack padding={6} maxWidth={OVERVIEW_MAX_WIDTH}>
-      <LoadingRegion>
-        <VStack gap={2}>
-          <Skeleton width="60%" height="var(--size-element-md)" />
-          <Skeleton width="40%" height="var(--spacing-5)" index={1} />
-        </VStack>
-        <HStack gap={2}>
-          <Skeleton width="25%" height="var(--size-element-md)" index={2} />
-          <Skeleton width="25%" height="var(--size-element-md)" index={3} />
-        </HStack>
-        <RecordOverview
-          photo={
-            <VStack maxWidth={640}>
-              <AspectRatio ratio={3 / 2}>
-                <Skeleton index={4} />
-              </AspectRatio>
-            </VStack>
-          }
-          details={
-            <VStack gap={4}>
-              {[5, 6, 7, 8, 9].map((index) => (
-                <Skeleton key={index} width="80%" height="var(--spacing-5)" index={index} />
-              ))}
-            </VStack>
-          }
-        />
-        <Skeleton height="var(--spacing-12)" index={10} />
-      </LoadingRegion>
-    </VStack>
+    <LoadingRegion>
+      <RecordFrame
+        gallery={
+          <Stack direction={isNarrow ? 'vertical' : 'horizontal'} gap={3}>
+            {isNarrow ? [preview, thumbnails] : [thumbnails, preview]}
+          </Stack>
+        }
+        summary={
+          <VStack gap={4}>
+            <Skeleton width="60%" height="var(--size-element-md)" index={4} />
+            <HStack gap={2}>
+              <Skeleton width="25%" height="var(--size-element-md)" index={5} />
+              <Skeleton width="25%" height="var(--size-element-md)" index={6} />
+            </HStack>
+            <Skeleton height="var(--spacing-12)" index={7} />
+            {[8, 9, 10].map((index) => (
+              <Skeleton key={index} width="80%" height="var(--spacing-5)" index={index} />
+            ))}
+          </VStack>
+        }
+      >
+        <Skeleton height="var(--spacing-12)" index={11} />
+      </RecordFrame>
+    </LoadingRegion>
   );
 }
