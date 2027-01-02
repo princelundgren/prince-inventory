@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
-import { apiFilter, dayStart } from './days';
+import { apiFilter, dayStart, localDay } from './days';
 
 describe('in Europe/Stockholm', () => {
   beforeAll(() => {
@@ -17,6 +17,11 @@ describe('in Europe/Stockholm', () => {
 
   test('the next day starts at its midnight also after a day of 23 hours', () => {
     expect(dayStart('2027-03-28', 1)).toBe('2027-03-28T22:00:00.000Z');
+  });
+
+  test('an instant belongs to the local day it falls on', () => {
+    expect(localDay('2027-01-01T23:00:00.000Z')).toBe('2027-01-02');
+    expect(localDay('2027-01-01T22:59:59.999Z')).toBe('2027-01-01');
   });
 
   test('there is no start of a day that does not exist', () => {

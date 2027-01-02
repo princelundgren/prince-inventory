@@ -19,7 +19,7 @@ import { archivedButtonSummary, dedupeFieldValues, type FacetButtonSummary } fro
 import { ARCHIVED_FILTER, TAG_FILTER, fieldFilterId, filtersWithoutButton } from './filter-buttons';
 import { ArchivedFacetPanel, FieldPanel, POPOVER_WIDTH, TagFacetPanel } from './FilterButtons';
 import { fieldFilterValues, type ItemFilter } from './item-filter';
-import { fieldBounds, isNumberField, numberFieldSummary } from './number-range';
+import { fieldBounds, isRangeField, numberFieldSummary } from './number-range';
 
 /** With more rows than this the list scrolls. */
 const SCROLL_THRESHOLD = 10;
@@ -70,7 +70,7 @@ export function AllFiltersButton({
       return {
         id: fieldFilterId(field.key),
         name: field.name,
-        summary: isNumberField(field)
+        summary: isRangeField(field)
           ? numberFieldSummary(field, exact, fieldBounds(filter, field.key))
           : countSummary(field.name, exact.length),
       };

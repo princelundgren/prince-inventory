@@ -43,7 +43,10 @@ export interface FacetButtonSummary {
  */
 export function disjunctiveFilterParams(
   filter: ItemFilter,
-  exclude: { kind: 'tag' } | { kind: 'field'; key: string },
+  exclude:
+    | { kind: 'tag' }
+    | { kind: 'field'; key: string }
+    | { kind: 'property'; property: 'quantity' | 'created' | 'updated' },
 ): ListFieldValuesParams & ListTagCountsParams {
   const { name, quantity_min, quantity_max, ...times } = apiFilter(filter);
   const { created_from, created_before, updated_from, updated_before } = times;
@@ -57,7 +60,11 @@ export function disjunctiveFilterParams(
     updated_before,
   };
   const params: ListFieldValuesParams & ListTagCountsParams = Object.fromEntries(
-    Object.entries(properties).filter(([, value]) => value !== undefined),
+    Object.entries(properties).filter(
+      ([key, value]) =>
+        value !== undefined &&
+        !(exclude.kind === 'property' && key.startsWith(`${exclude.property}_`)),
+    ),
   );
   const q = filter.q?.trim();
   if (q) {
@@ -72,40 +79,28 @@ export function disjunctiveFilterParams(
   if (filter.nested !== undefined) {
     params.nested = filter.nested;
   }
-  if (exclude.kind === 'field') {
-    const prefix = `${exclude.key}=`;
-    const others = (entries: string[] | undefined) => {
-      const kept = (entries ?? []).filter((raw) => !raw.startsWith(prefix));
-      return kept.length > 0 ? kept : undefined;
-    };
-    if (filter.tag && filter.tag.length > 0) {
-      params.tag = filter.tag;
-      if (filter.tag_mode !== undefined) {
-        params.tag_mode = filter.tag_mode;
-      }
+  if (exclude.kind !== 'tag' && filter.tag && filter.tag.length > 0) {
+    params.tag = filter.tag;
+    if (filter.tag_mode !== undefined) {
+      params.tag_mode = filter.tag_mode;
     }
-    const fields = others(filter.field);
-    if (fields) {
-      params.field = fields;
-    }
-    const minimums = others(filter.field_min);
-    if (minimums) {
-      params.field_min = minimums;
-    }
-    const maximums = others(filter.field_max);
-    if (maximums) {
-      params.field_max = maximums;
-    }
-  } else {
-    if (filter.field && filter.field.length > 0) {
-      params.field = filter.field;
-    }
-    if (filter.field_min && filter.field_min.length > 0) {
-      params.field_min = filter.field_min;
-    }
-    if (filter.field_max && filter.field_max.length > 0) {
-      params.field_max = filter.field_max;
-    }
+  }
+  const others = (entries: string[] | undefined) => {
+    const prefix = exclude.kind === 'field' ? `${exclude.key}=` : undefined;
+    const kept = (entries ?? []).filter((raw) => prefix === undefined || !raw.startsWith(prefix));
+    return kept.length > 0 ? kept : undefined;
+  };
+  const fields = others(filter.field);
+  if (fields) {
+    params.field = fields;
+  }
+  const minimums = others(filter.field_min);
+  if (minimums) {
+    params.field_min = minimums;
+  }
+  const maximums = others(filter.field_max);
+  if (maximums) {
+    params.field_max = maximums;
   }
   return params;
 }

@@ -257,3 +257,29 @@ test('option counts keep the item property filters', () => {
     updated_before: expect.stringMatching(/^2027-01-0[23]T/),
   });
 });
+
+test('disjunctiveFilterParams leaves out only the bounds of the property it is asked for', () => {
+  const filter = {
+    tag: [1],
+    field: ['brand=ApexTools'],
+    quantity_min: 2,
+    quantity_max: 5,
+    created_from: '2027-01-01',
+    created_to: '2027-01-02',
+    name: 'saw',
+  };
+  expect(disjunctiveFilterParams(filter, { kind: 'property', property: 'quantity' })).toEqual({
+    tag: [1],
+    field: ['brand=ApexTools'],
+    name: 'saw',
+    created_from: expect.any(String),
+    created_before: expect.any(String),
+  });
+  expect(disjunctiveFilterParams(filter, { kind: 'property', property: 'created' })).toEqual({
+    tag: [1],
+    field: ['brand=ApexTools'],
+    name: 'saw',
+    quantity_min: 2,
+    quantity_max: 5,
+  });
+});

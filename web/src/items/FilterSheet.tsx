@@ -19,7 +19,7 @@ import { ArchivedFacetPanel, FieldPanel, TagFacetPanel } from './FilterButtons';
 import { ARCHIVED_FILTER, TAG_FILTER, fieldFilterId } from './filter-buttons';
 import { filtersInUse, showItemsLabel, withoutFilters } from './filter-sheet';
 import { fieldFilterValues, type ItemFilter } from './item-filter';
-import { fieldBounds, isNumberField, numberFieldChoices } from './number-range';
+import { fieldBounds, isRangeField, numberFieldChoices } from './number-range';
 
 interface FilterSheetProps {
   filter: ItemFilter;
@@ -244,7 +244,7 @@ export function FilterSheet({
 /** What a field's row shows as chosen, empty for nothing. */
 function chosenText(filter: ItemFilter, field: FieldDefinition): string {
   const exact = dedupeFieldValues(field, fieldFilterValues(filter, field.key));
-  if (!isNumberField(field)) {
+  if (!isRangeField(field)) {
     return exact.map((raw) => formatFacetValueLabel(field, raw)).join(', ');
   }
   const unit = field.unit ? ` ${field.unit}` : '';

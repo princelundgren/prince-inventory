@@ -1175,6 +1175,43 @@ describe('demo item property filters', () => {
     expect(await names(twoItems(), `name=${encodeURIComponent('ÅNG')}`)).toEqual(['Ångstrykjärn']);
   });
 
+  test('gives the ends of the matching items', async () => {
+    const store = twoItems();
+    const ranges = (query: string) =>
+      handleDemoRequest(`/api/v1/items/ranges?${query}`, { method: 'GET' }, store);
+    const since = 'created_from=2090-01-01T00:00:00Z';
+    const added = { low: '2090-01-01T23:00:00.000Z', high: '2090-01-01T23:00:00.000Z' };
+    expect(await ranges(since)).toEqual({
+      quantity: { low: 0, high: 2 },
+      created_at: added,
+      updated_at: added,
+    });
+    expect(await ranges(`${since}&quantity_min=1`)).toMatchObject({ quantity: { low: 2, high: 2 } });
+    expect(await ranges(`${since}&q=`)).toEqual({
+      quantity: null,
+      created_at: null,
+      updated_at: null,
+    });
+  });
+
+  test('includes both days of a date field range', async () => {
+    const store = twoItems();
+    store.createField('item', 'filed', {
+      name: 'Filed',
+      field_type: 'date',
+      unit: null,
+      choices: [],
+      multi_choice: false,
+      default_value: null,
+      sort_order: 99,
+    });
+    store.createItem({ name: 'Filed lamp', extra: { filed: '2027-01-02' } });
+    const both = 'field_min=filed%3D2027-01-02&field_max=filed%3D2027-01-02';
+    expect(await names(store, both)).toEqual(['Filed lamp']);
+    expect(await names(store, 'field_max=filed%3D2027-01-01')).toEqual([]);
+    await expect(list(store, 'field_min=filed%3D2027')).rejects.toMatchObject({ status: 422 });
+  });
+
   test('includes both ends of a quantity range', async () => {
     const store = twoItems();
     const since = 'created_from=2090-01-01T00:00:00Z';

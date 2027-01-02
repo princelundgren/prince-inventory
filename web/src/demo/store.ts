@@ -18,6 +18,7 @@ import type {
   Item,
   ItemDraft,
   ItemPatch,
+  ItemRanges,
   ListItemsArchived,
   ListItemsTagMode,
   Location,
@@ -45,7 +46,7 @@ import {
   setDemoAttachmentUrl,
 } from './attachment-urls';
 import { createDemoSeed, demoAuthor } from './seed';
-import { isNumberField, parseNumber } from '../items/number-range';
+import { dayNumber, isRangeField, parseNumber } from '../items/number-range';
 
 const MAX_NAME_LEN = 255;
 const MAX_DESCRIPTION_LEN = 16384;
@@ -757,6 +758,25 @@ export class DemoStore {
     return paginate(list, limit, offset);
   }
 
+  itemRanges(options?: FieldValueQueryOptions): ItemRanges {
+    const matching = this.matchingItems(options);
+    const span = <T extends number | string>(values: T[]): { low: T; high: T } | null => {
+      const [first, ...rest] = values;
+      if (first === undefined) {
+        return null;
+      }
+      return {
+        low: rest.reduce((low, value) => (value < low ? value : low), first),
+        high: rest.reduce((high, value) => (value > high ? value : high), first),
+      };
+    };
+    return {
+      quantity: span(matching.map((item) => item.quantity)),
+      created_at: span(matching.map((item) => item.created_at)),
+      updated_at: span(matching.map((item) => item.updated_at)),
+    };
+  }
+
   listTagCounts(options?: FieldValueQueryOptions): TagCount[] {
     const matching = this.matchingItems(options);
 
@@ -1332,7 +1352,9 @@ export class DemoStore {
       }
       const meets = (bound: FieldBound, holds: (value: number, bound: number) => boolean) => {
         const value = item.extra[bound.key];
-        return typeof value === 'number' && holds(value, bound.number);
+        // A date field holds days, which compare as their numbers.
+        const held = typeof value === 'string' ? dayNumber(value) : value;
+        return typeof held === 'number' && holds(held, bound.number);
       };
       if (
         !minimums.every((minimum) => meets(minimum, (value, bound) => value >= bound)) ||
@@ -1853,15 +1875,17 @@ interface FieldBound {
 function parseFieldBound(definitions: FieldDefinition[], raw: string): FieldBound {
   const separator = raw.indexOf('=');
   if (separator <= 0) {
-    throw new ApiError(422, 'validation', `field bound '${raw}' must be key=number`);
+    throw new ApiError(422, 'validation', `field bound '${raw}' must be key=value`);
   }
   const def = requireDefinedField(definitions, raw.slice(0, separator));
-  if (!isNumberField(def)) {
-    throw new ApiError(422, 'validation', `field '${def.key}' holds no numbers`);
+  if (!isRangeField(def)) {
+    throw new ApiError(422, 'validation', `field '${def.key}' holds no numbers or dates`);
   }
-  const number = parseNumber(raw.slice(separator + 1));
+  const read = def.field_type === 'date' ? dayNumber : parseNumber;
+  const number = read(raw.slice(separator + 1));
   if (number === undefined) {
-    throw new ApiError(422, 'validation', `field '${def.key}' must be a number`);
+    const expected = def.field_type === 'date' ? 'a date' : 'a number';
+    throw new ApiError(422, 'validation', `field '${def.key}' must be ${expected}`);
   }
   return { key: def.key, number };
 }
