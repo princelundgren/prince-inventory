@@ -57,7 +57,7 @@ describe('demo handler and store', () => {
 
   test('auth endpoints return signed-in demo state and reject unsupported auth mutations', async () => {
     const session = await handleDemoRequest<SessionState>('/api/v1/auth/session', { method: 'GET' }, store);
-    expect(session).toEqual({ state: 'signed_in', passkeys: false, name_needed: false, person: { id: 1, name: 'admin' } });
+    expect(session).toEqual({ state: 'signed_in', passkeys: false, name_needed: false, person: { id: 1, name: 'Demo User' } });
 
     const codes = await handleDemoRequest<CodesState>('/api/v1/auth/codes', { method: 'GET' }, store);
     expect(codes).toEqual({ on: false, recovery_codes_left: 0 });
@@ -66,7 +66,7 @@ describe('demo handler and store', () => {
     expect(passkeys).toEqual([]);
 
     const people = await handleDemoRequest('/api/v1/people', { method: 'GET' }, store);
-    expect(people).toEqual([{ id: 1, name: 'admin', joined: true }]);
+    expect(people).toEqual([{ id: 1, name: 'Demo User', joined: true }]);
 
     for (const [method, path, body] of [
       ['POST', '/api/v1/auth/logout', undefined],
@@ -973,7 +973,7 @@ describe('demo handler and store', () => {
       store,
     );
     expect(added.body).toBe('Lubricated planetary gearbox');
-    expect(added.author).toEqual({ id: 1, name: 'admin', removed: false });
+    expect(added.author).toEqual({ id: 1, name: 'Demo User', removed: false });
     expect(initial.items[0]?.author).toEqual(added.author);
 
     const foundByNew = await handleDemoRequest<PageItem>(

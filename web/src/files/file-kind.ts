@@ -1,15 +1,18 @@
-export type FileKind = 'image' | 'pdf' | 'other';
+export type FileKind = 'image' | 'pdf' | 'text' | 'other';
 
 /** The images that the server lets a browser show. */
 export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif'];
 
-/** How the server sends a file with this media type: as an image, as a PDF or as a download. */
+/** How the server sends a file with this media type: as an image, a PDF, plain text or a download. */
 export function fileKind(mimeType: string): FileKind {
   const essence = mimeType.replace(/;.*/s, '').trim().toLowerCase();
   if (IMAGE_TYPES.includes(essence)) {
     return 'image';
   }
-  return essence === 'application/pdf' ? 'pdf' : 'other';
+  if (essence === 'application/pdf') {
+    return 'pdf';
+  }
+  return essence === 'text/plain' ? 'text' : 'other';
 }
 
 const UNITS = ['byte', 'kilobyte', 'megabyte', 'gigabyte'];

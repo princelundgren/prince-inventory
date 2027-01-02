@@ -60,32 +60,60 @@ test('opens an image or a PDF in a new tab and downloads it', () => {
   expect(link(render([front]), 'Open front.png')).toContain('target="_blank"');
 });
 
-test('only downloads a file of another type, and shows its name and kind', () => {
-  const html = render([notes]);
+/** The opening tag of the button with this name, which is its `aria-label`, or else its text. */
+const button = (html: string, label: string) =>
+  [...html.matchAll(/(<button [^>]*>)(.*?)<\/button>/g)].find(
+    ([, tag = '', content = '']) =>
+      tag.includes(`aria-label="${label}"`) ||
+      (!tag.includes('aria-label=') && content.replace(/<[^>]*>/g, '') === label),
+  )?.[1] ?? '';
 
-  expect(html).not.toContain('Open notes.txt');
-  expect(html).toMatch(/<a[^>]*download="notes.txt"/);
-  expect(html).toContain('TXT · 1.2 kB');
+test('opens a text file in a new tab', () => {
+  expect(link(render([notes]), 'Open notes.txt')).toContain('target="_blank"');
+});
+
+test('only downloads a file of another type, and shows its name and kind', () => {
+  const html = render([file(4, 'notes.zip', 'application/zip')]);
+
+  expect(link(html, 'Open notes.zip')).toBe('');
+  expect(button(html, 'Open notes.zip')).toContain('aria-disabled="true"');
+  expect(html).toMatch(/<a[^>]*download="notes.zip"/);
+  expect(html).toContain('ZIP · 1.2 kB');
 });
 
 test('keeps the same frame without files, with the drawing and a hint', () => {
   const empty = render([], [], '/hammer.svg');
 
   expect(empty).toContain('src="/hammer.svg"');
-  expect(empty).toContain('Built-in picture. Drop or paste files to add them.');
+  expect(empty).toContain('Drag files here or paste them.');
+  expect(empty).not.toContain('>Built-in picture');
   expect(empty).toContain('aria-label="Add files"');
   expect(choices(empty)).toEqual(['Built-in picture, 1 of 1']);
   const bare = render([]);
   expect(bare).toContain('No files yet');
-  expect(bare).toContain('Drop or paste files to add them.');
+  expect(bare).toContain('Drag files here or paste them.');
   expect(bare).not.toContain('Built-in picture');
   expect(bare).toContain('aria-label="Add files"');
   expect(choices(bare)).toEqual([]);
-  expect(empty).not.toContain('All files (');
+  for (const label of ['Previous file', 'Next file', 'All files (0)', 'Open', 'Download', 'More']) {
+    expect(button(empty, label)).toContain('aria-disabled="true"');
+    expect(button(bare, label)).toContain('aria-disabled="true"');
+  }
 
   expect(choices(render([manual], [], '/hammer.svg'))).toEqual([
     'Built-in picture, 1 of 2',
     'manual.pdf, 2 of 2',
   ]);
   expect(render([front], [2], '/hammer.svg')).not.toContain('/hammer.svg');
+});
+
+test('has arrows on the preview that work when there is another file to step to', () => {
+  const next = button(render([front, manual], [2]), 'Next file');
+  expect(next).toMatch(/^<button /);
+  expect(next).not.toContain('aria-disabled');
+  expect(button(render([front], [2]), 'Next file')).toContain('aria-disabled="true"');
+});
+
+test('opens the built-in drawing like a picture', () => {
+  expect(render([], [], '/hammer.svg')).toContain('aria-label="View picture of Drill"');
 });

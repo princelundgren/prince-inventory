@@ -261,7 +261,7 @@ async fn served_as(base: &str, service: &Service, name: &str, mime_type: &str) -
 }
 
 #[tokio::test]
-async fn only_safe_images_and_pdfs_are_shown_inline() {
+async fn only_safe_images_pdfs_and_plain_text_are_shown_inline() {
     let (base, service, _dir) = serve().await;
 
     for (mime_type, sent_as) in [
@@ -273,6 +273,11 @@ async fn only_safe_images_and_pdfs_are_shown_inline() {
         ("application/pdf", "application/pdf"),
         // A browser reads the last type of a comma-separated list, so no parameter is passed on.
         ("IMAGE/PNG ; a=b, text/html", "image/png"),
+        ("text/plain", "text/plain; charset=utf-8"),
+        (
+            "TEXT/PLAIN; charset=utf-7, text/html",
+            "text/plain; charset=utf-8",
+        ),
     ] {
         let (content_type, disposition) = served_as(&base, &service, "a", mime_type).await;
         assert_eq!(content_type, sent_as, "{mime_type}");
@@ -285,7 +290,7 @@ async fn only_safe_images_and_pdfs_are_shown_inline() {
         "Image/SVG+XML;charset=utf-8",
         "text/html;image/png",
         "application/octet-stream",
-        "text/plain",
+        "text/csv",
     ] {
         let (content_type, disposition) = served_as(&base, &service, "a", mime_type).await;
         assert_eq!(content_type, "application/octet-stream", "{mime_type}");
@@ -308,7 +313,7 @@ async fn a_file_name_cannot_break_out_of_the_disposition_header() {
         ),
         ("a\u{2028}b'c*", "a_b'c*", "a%E2%80%A8b%27c%2A"),
     ] {
-        let (_, disposition) = served_as(&base, &service, name, "text/plain").await;
+        let (_, disposition) = served_as(&base, &service, name, "text/csv").await;
         let expected = format!("attachment; filename=\"{ascii}\"; filename*=UTF-8''{encoded}");
         assert_eq!(disposition, expected);
     }

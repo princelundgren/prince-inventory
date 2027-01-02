@@ -30,9 +30,9 @@ docker run -d --name prince-inventory --restart unless-stopped \
 docker logs prince-inventory
 ```
 
-The log shows a setup token. Open <http://localhost:8080>, enter it, your name and a password. Under your name at the top right, **Your account**, you can change your name and password, turn on codes from an authenticator app, and add passkeys at `localhost` or an `https` public URL.
+The log shows a setup token. Open <http://localhost:8080>, enter it, your name and a password. Under your initials at the top right, **Your account**, you can change your name and password, turn on codes from an authenticator app, and add passkeys at `localhost` or an `https` public URL.
 
-To let others in, open **Settings → People**, choose **Add person** and send them the link, or let them scan its QR code. It works once, for 24 hours, and they choose their own password. Everyone has the same access. The link holds the address you have the app open at, so open it at one that reaches the server from their device.
+To let others in, open **Household settings → People**, choose **Add person** and send them the link, or let them scan its QR code. It works once, for 24 hours, and they choose their own password. Everyone has the same access. The link holds the address you have the app open at, so open it at one that reaches the server from their device.
 
 This server answers only on the computer it runs on. To use it from a phone or another computer, see [Reach it from other devices](#reach-it-from-other-devices).
 
@@ -118,7 +118,7 @@ pinv --version
 
 ### Connect it to the server
 
-1. In the web app, go to **Settings → API keys** and create a key. The steps below need `write`. `read` can look and export, `write` can also change items, locations, tags, comments and files, and `manage` can also change custom fields and import.
+1. In the web app, go to **Household settings → API keys** and create a key. The steps below need `write`. `read` can look and export, `write` can also change items, locations, tags, comments and files, and `manage` can also change custom fields and import.
 2. Copy the key, which is shown only once, and save it. Paste it after the second command, then press Enter and Ctrl-D:
 
    ```bash
@@ -187,7 +187,7 @@ To copy the files instead, stop the server first, and copy the whole volume.
 
 ## Forgot the password, or lost the authenticator app?
 
-If you lost the app, sign in with a passkey, or with a recovery code instead of a code. To replace the app, open **Your account** from the menu under your name, turn codes off, which takes a recovery code that is not used yet, and turn them on again with the new app. If you cannot sign in, or have no recovery code left to turn codes off, or do not know the password:
+If you lost the app, sign in with a passkey, or with a recovery code instead of a code. To replace the app, open **Your account** from the menu under your initials, turn codes off, which takes a recovery code that is not used yet, and turn them on again with the new app. If you cannot sign in, or have no recovery code left to turn codes off, or do not know the password:
 
 ```bash
 docker exec -it prince-inventory prince-inventory reset-password
@@ -197,7 +197,7 @@ This asks for a new password, turns your authenticator codes off, removes your p
 
 Once two or more people can sign in, add your name after `reset-password`. It also brings back a person who was removed.
 
-To remove someone, choose **Remove** under **Settings → People**. From the server, such as to shut out a person you do not know before they sign in again:
+To remove someone, choose **Remove** under **Household settings → People**. From the server, such as to shut out a person you do not know before they sign in again:
 
 ```bash
 docker exec -it prince-inventory prince-inventory remove-person <name>

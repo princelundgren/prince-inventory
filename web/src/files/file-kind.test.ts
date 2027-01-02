@@ -6,6 +6,8 @@ test.each([
   ['IMAGE/JPEG ; q=1', 'image'],
   ['image/svg+xml', 'other'],
   ['application/pdf', 'pdf'],
+  ['Text/Plain; charset=latin1', 'text'],
+  ['text/csv', 'other'],
   ['application/octet-stream', 'other'],
 ])('shows %s as %s', (mimeType, kind) => {
   expect(fileKind(mimeType)).toBe(kind);

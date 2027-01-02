@@ -8,29 +8,36 @@ import { fileKind } from './file-kind';
 import { contentAddress } from './files-query';
 
 /**
- * Opens an image or a PDF in a new tab, and downloads any file. Other types have no Open, since
- * the server sends them as downloads.
+ * Opens an image, a PDF or plain text in a new tab, and downloads any file. Both buttons are always
+ * there: disabled without a file, and **Open** also for other types, which the server sends as
+ * downloads.
  */
-export function FileButtons({ file: { id, filename, mime_type } }: { file: Attachment }) {
+export function FileButtons({ file }: { file: Attachment | undefined }) {
   // Plain anchors: the router's link would prepend `#` under hash routing.
-  const address = contentAddress(id);
+  const address = file && contentAddress(file.id);
   // Spread, since `ButtonProps` does not type the anchor's `download`, which the link gets.
-  const saveAs = { download: filename };
+  const saveAs = { download: file?.filename };
   return (
     <>
-      {fileKind(mime_type) !== 'other' && (
-        <Button
-          label={`Open ${filename}`}
-          size="sm"
-          as="a"
-          href={address}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Open
-        </Button>
-      )}
-      <Button label={`Download ${filename}`} size="sm" as="a" href={address} {...saveAs}>
+      <Button
+        label={file ? `Open ${file.filename}` : 'Open'}
+        size="sm"
+        as="a"
+        href={address}
+        target="_blank"
+        rel="noopener noreferrer"
+        isDisabled={!file || fileKind(file.mime_type) === 'other'}
+      >
+        Open
+      </Button>
+      <Button
+        label={file ? `Download ${file.filename}` : 'Download'}
+        size="sm"
+        as="a"
+        href={address}
+        isDisabled={!file}
+        {...saveAs}
+      >
         Download
       </Button>
     </>
