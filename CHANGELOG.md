@@ -9,6 +9,7 @@ What changes for those who use PrinceInventory. Versions before 0.3.0 are on the
 - The API can open an item by its code, with `GET /api/v1/items/by-code/{code}`, and tells a signed-in browser the first public URL.
 - Backups are of format version 6, which older versions cannot restore. Backups made by earlier versions still restore, and their items get new codes.
 - An item's location is now its parent, which breaks scripts and clients: the API and `--json` say `parent_id` instead of `location_id`, the item filter is `parent=` instead of `location=`, the MCP tools take `parent_id`, and `pinv` takes `--parent` and `--parent-id` for items. Saved web addresses with `location=` stop working: the list says it cannot be shown, and the location has to be chosen again.
+- **API keys** has a new layout: your keys first, then the command line, AI apps and the API, each with this server's address to copy and a link to its instructions on princeworks.app.
 - The live demo shows the latest release, no longer work that is not released yet.
 
 ## v0.12.0

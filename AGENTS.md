@@ -62,5 +62,6 @@ cargo test --workspace --features prince-inventory-server/embed-web
 
 1. Set the version in `Cargo.toml` and `web/package.json`. Update `web/openapi.json`, which also updates `Cargo.lock`; commit both. Write `THIRD-PARTY-LICENSES.txt` again with the command in `docs/design.md`, "Third-party licenses". Rename `## Unreleased` in `CHANGELOG.md` to `## vX.Y.Z`: that section becomes the text of the release.
 2. Merge, then push the tag `vX.Y.Z` on the merge commit. It publishes the container image and `pinv`, with one version for both, and deploys the live demo.
+3. When the API changed, update the copy of `web/openapi.json` behind the API reference on princeworks.app.
 
 A pushed tag cannot be moved or deleted. If a release fails and needs a fix, it gets the next version. If only `publish-homebrew-formula` fails because of `HOMEBREW_TAP_TOKEN`, renew the secret and rerun the failed jobs.
