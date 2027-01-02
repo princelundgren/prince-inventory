@@ -8,8 +8,8 @@ import { hasCode } from './api/request';
 import { renewSession, sessionQuery } from './api/session';
 
 /**
- * The end of the top bar: the signed-in person's menu, with their account, Settings and signing
- * out. Renders nothing until the session names a person, and no signing out in the demo.
+ * The end of the top bar: the signed-in person's menu, with their account, the household settings
+ * and signing out. Renders nothing until the session names a person, and no signing out in the demo.
  */
 export function TopBarActions() {
   const queryClient = useQueryClient();

@@ -467,7 +467,7 @@ The first version signs in, browses, searches and filters. What [Changing things
 | `/settings/people` | People: adding, new join links and removing |
 | `/account` | Your account: name, password, codes and passkeys |
 
-The top bar ends in one menu for the signed-in person, shown as their initials alone, which leads to Your account and Settings and signs out. The menu opens under their name. The item list leads to a new item and to the page of the location it shows, and the sidebar to a new location. A new item starts in the location that the list shows (`/items/new?location={id}`).
+The top bar ends in one menu for the signed-in person, shown as their initials alone, which leads to Your account and Household settings and signs out. Their name heads Your account alone, so that the household's settings do not read as their own. The item list leads to a new item and to the page of the location it shows, and the sidebar to a new location. A new item starts in the location that the list shows (`/items/new?location={id}`).
 
 **Forms** are pages, not dialogs: an item form has a control for every custom field, which a dialog on a phone has no room for, and the browser's back button leaves it.
 
@@ -498,9 +498,9 @@ The top bar ends in one menu for the signed-in person, shown as their initials a
 
 **API keys**: A key is created with a name, a scope, the password and, while codes are on, a code, and shown once, in a dialog that closes only by its button; leaving the page while it is open asks first. The Clipboard API works only in a secure context, `https` or `localhost`, so elsewhere the key is selected for copying by hand.
 
-**Name and password**: Your account changes your own. It is apart from Settings, whose pages are about what everyone shares. A rename drops everything the app holds and asks for the session again, since comments carry the name.
+**Name and password**: Your account changes your own. It is apart from Household settings, whose pages are about what everyone shares. A rename drops everything the app holds and asks for the session again, since comments carry the name.
 
-**People**: The Settings page lists those not removed. It adds a person, makes a new link for one who has not joined and removes anyone but yourself, each in a dialog that takes the password and, while codes are on, a code. A link is shown once, with its QR code and a way to copy it, in a dialog that closes only by its buttons; leaving the page while it is open asks first. The link holds the address the app is open at.
+**People**: Household settings lists those not removed. It adds a person, makes a new link for one who has not joined and removes anyone but yourself, each in a dialog that takes the password and, while codes are on, a code. A link is shown once, with its QR code and a way to copy it, in a dialog that closes only by its buttons; leaving the page while it is open asks first. The link holds the address the app is open at.
 
 **Codes and passkeys**: The page shows what is on and advises codes while they are off. Turning codes on shows the secret as a QR code and as text, and asks for the first code. The recovery codes appear in a dialog that closes only by its button, as a new API key does. The sign-in page asks for the code after the password, in a field that phones fill in (`one-time-code`) and that takes a recovery code too. It offers a passkey first when `GET auth/session` says there is one, and starts only on a click. The browser's functions for passkeys exist since Safari 18.4, Chrome 129 and Firefox 119. Where the browser or the address has none, Your account says why. Only the server knows whether an `https` address is one of its public URLs, so there the page says why only after someone tries to add a passkey.
 
