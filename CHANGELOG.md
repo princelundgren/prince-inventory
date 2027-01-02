@@ -6,6 +6,7 @@ What changes for those who use PrinceInventory. Versions before 0.3.0 are on the
 
 - Every item has a label code of 10 characters, which never changes. The API, `pinv` with `--json` and the MCP `get_item` tool show it as `code`. An upgrade gives one to every item.
 - Backups are of format version 6, which older versions cannot restore. Backups made by earlier versions still restore, and their items get new codes.
+- The live demo shows the latest release, no longer work that is not released yet.
 
 ## v0.12.0
 
