@@ -1,5 +1,4 @@
 import { Button } from '@astryxdesign/core/Button';
-import { Card } from '@astryxdesign/core/Card';
 import { Center } from '@astryxdesign/core/Center';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { HStack } from '@astryxdesign/core/HStack';
@@ -51,6 +50,7 @@ import { rowLink } from '../items/row-link';
 import { LocationLabel } from '../locations/LocationLabel';
 import { locationOptions, locationsQuery } from '../locations/locations-query';
 import { LoadingRegion } from './LoadingRegion';
+import { PageCard, PageColumn } from './PageColumn';
 import { PageTitle } from './PageTitle';
 import { useFocusIfLost } from './use-focus-if-lost';
 
@@ -108,7 +108,6 @@ export function ItemsPage() {
   const filter = tryReadFilter(params);
   const [view, setView] = useState<ItemsView>(() => readItemsView());
   const heading = useRef<HTMLHeadingElement>(null);
-  const isNarrow = useMediaQuery(NARROW);
   const { data: tree, isPending } = useQuery(locationsQuery);
   const locations = useMemo(
     () => new Map(locationOptions(tree ?? []).map((location) => [location.id, location])),
@@ -136,14 +135,9 @@ export function ItemsPage() {
   };
 
   return (
-    <VStack
-      padding={isNarrow ? 3 : 6}
-      width="100%"
-      maxWidth={960}
-      style={{ marginInline: 'auto' }}
-    >
+    <PageColumn maxWidth={960}>
       <PageTitle page={title} />
-      <Card padding={isNarrow ? 3 : 5}>
+      <PageCard>
         <VStack gap={4}>
           <HStack gap={3} vAlign="center" hAlign="between" wrap="wrap">
             <Heading
@@ -180,8 +174,8 @@ export function ItemsPage() {
             />
           )}
         </VStack>
-      </Card>
-    </VStack>
+      </PageCard>
+    </PageColumn>
   );
 }
 

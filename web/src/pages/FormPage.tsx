@@ -13,6 +13,7 @@ import { readRefusal } from '../api/refusal';
 import { hasCode } from '../api/request';
 import { readAgain, writeFailure } from '../api/use-write';
 import { LeaveGuard } from './LeaveGuard';
+import { PageCard, PageColumn } from './PageColumn';
 import { PageTitle } from './PageTitle';
 import { useFocusIfLost } from './use-focus-if-lost';
 import { showDescriptions } from './use-focus-refused';
@@ -123,53 +124,57 @@ export function FormPage(props: FormPageProps) {
   };
 
   return (
-    <VStack padding={6} gap={4} maxWidth={640}>
+    <PageColumn maxWidth={640}>
       <PageTitle page={title} />
       {/* What is focused or scrolled into view stops above the bar with Save and Cancel. */}
       <style>
         {'html { scroll-padding-bottom: calc(var(--size-element-lg) + var(--spacing-8)); }'}
       </style>
-      <Heading level={1} ref={heading} tabIndex={-1} style={{ outline: 'none' }}>
-        {title}
-      </Heading>
-      <form
-        ref={form}
-        noValidate
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!saving.isPending) {
-            submit();
-          }
-        }}
-      >
+      <PageCard>
         <VStack gap={4}>
-          <FormLayout inert={saving.isPending}>{children(problemOf)}</FormLayout>
-          {saving.isError && !hasCode(saving.error, 'unauthenticated') && (
-            <Banner ref={banner} role="alert" status="error" title={failure(saving.error)} />
-          )}
-          <HStack
-            gap={2}
-            paddingBlock={3}
-            style={{
-              position: 'sticky',
-              bottom: 0,
-              // Above the layers that inputs have of their own.
-              zIndex: 1,
-              backgroundColor: 'var(--color-background-surface)',
-              borderTop: 'var(--border-width) solid var(--color-border)',
+          <Heading level={1} ref={heading} tabIndex={-1} style={{ outline: 'none' }}>
+            {title}
+          </Heading>
+          <form
+            ref={form}
+            noValidate
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!saving.isPending) {
+                submit();
+              }
             }}
           >
-            <Button
-              ref={saveButton}
-              label="Save"
-              type="submit"
-              variant="primary"
-              isLoading={saving.isPending}
-            />
-            <Button label="Cancel" href={cancelHref} />
-          </HStack>
+            <VStack gap={4}>
+              <FormLayout inert={saving.isPending}>{children(problemOf)}</FormLayout>
+              {saving.isError && !hasCode(saving.error, 'unauthenticated') && (
+                <Banner ref={banner} role="alert" status="error" title={failure(saving.error)} />
+              )}
+              <HStack
+                gap={2}
+                paddingBlock={3}
+                style={{
+                  position: 'sticky',
+                  bottom: 0,
+                  // Above the layers that inputs have of their own.
+                  zIndex: 1,
+                  backgroundColor: 'var(--color-background-surface)',
+                  borderTop: 'var(--border-width) solid var(--color-border)',
+                }}
+              >
+                <Button
+                  ref={saveButton}
+                  label="Save"
+                  type="submit"
+                  variant="primary"
+                  isLoading={saving.isPending}
+                />
+                <Button label="Cancel" href={cancelHref} />
+              </HStack>
+            </VStack>
+          </form>
         </VStack>
-      </form>
+      </PageCard>
       <LeaveGuard
         isNeeded={() => hasChanges && !isSaved.current}
         title={saving.isPending ? 'Leave while saving?' : 'Leave without saving?'}
@@ -179,6 +184,6 @@ export function FormPage(props: FormPageProps) {
             : 'What you changed in this form will be lost.'
         }
       />
-    </VStack>
+    </PageColumn>
   );
 }
