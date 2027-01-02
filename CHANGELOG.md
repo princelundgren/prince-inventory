@@ -5,6 +5,7 @@ What changes for those who use PrinceInventory. Versions before 0.3.0 are on the
 ## Unreleased
 
 - A plain text file opens in the browser with **Open**, instead of only downloading.
+- The picture on an item's or a location's page has arrows on hover that step through its files, and a magnifying glass that shows it can be opened and zoomed. The arrows and the buttons around the picture stay in place with one file or none, greyed out. A built-in picture opens full screen too, and the hint under an empty gallery is reworded.
 - A date field can default to today's date instead of a fixed date: **Fill in today's date** in the web app, or `--default-value today` in `pinv`. The web app's forms for new items and locations start with your date; otherwise the server fills in the date in UTC. While a field defaults to today, an older server cannot create a record without a value for that field, or restore a backup holding such a field, and an older `pinv` cannot edit the field unless the same command removes or replaces that default.
 - The account menu in the top bar shows your initials only; your name is at the top of the open menu.
 - **Settings** in that menu is now **Household settings**, set apart from your own account, since everyone shares it.

@@ -5,6 +5,7 @@ import { ClickableCard } from '@astryxdesign/core/ClickableCard';
 import { useAnnounce, useMediaQuery } from '@astryxdesign/core/hooks';
 import { HStack } from '@astryxdesign/core/HStack';
 import { Icon } from '@astryxdesign/core/Icon';
+import { IconButton } from '@astryxdesign/core/IconButton';
 import { Lightbox } from '@astryxdesign/core/Lightbox';
 import { MoreMenu } from '@astryxdesign/core/MoreMenu';
 import { SelectableCard } from '@astryxdesign/core/SelectableCard';
@@ -12,7 +13,7 @@ import { SelectableCardGroup } from '@astryxdesign/core/SelectableCardGroup';
 import { Stack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { patchItem } from '../api/generated/client';
 import type { Attachment, EntityType } from '../api/generated/model';
 import { useWrite } from '../api/use-write';
@@ -56,15 +57,23 @@ export function Gallery({ entityType, id, name, files, imageIds, drawing }: Gall
   const [isViewing, setIsViewing] = useState(false);
   const [isListing, setIsListing] = useState(false);
   const [deleting, setDeleting] = useState<Attachment>();
+  const [isHovered, setIsHovered] = useState(false);
+  const [hasKeyboardFocus, setHasKeyboardFocus] = useState(false);
+  const hasNoHover = useMediaQuery('(hover: none)');
+  const railRef = useRef<HTMLDivElement>(null);
 
   const ordered = galleryFiles(files, imageIds);
-  const media = lightboxImages(ordered);
+  const images = lightboxImages(ordered);
   const hasDrawing =
-    media.length === 0 && drawing !== undefined && (drawing.isPending || drawing.url !== undefined);
+    images.length === 0 && drawing !== undefined && (drawing.isPending || drawing.url !== undefined);
+  const drawingUrl = hasDrawing ? drawing?.url : undefined;
+  // The drawing is there only while there are no images, so it is a slide of its own.
+  const media =
+    drawingUrl === undefined ? images : [{ src: drawingUrl, alt: `Built-in picture of ${name}` }];
   const keys = [...(hasDrawing ? [DRAWING] : []), ...ordered.map((file) => String(file.id))];
   const shownKey = pickedKey !== undefined && keys.includes(pickedKey) ? pickedKey : keys[0];
   const shown = ordered.find((file) => String(file.id) === shownKey);
-  const index = slideIndex(media, shown?.id ?? 0);
+  const index = slideIndex(images, shown?.id ?? 0);
   const hasFiles = ordered.length > 0;
   // A dialog that lost what it shows is closed, so that the next file does not reopen it.
   if (isListing && !hasFiles) {
@@ -73,14 +82,43 @@ export function Gallery({ entityType, id, name, files, imageIds, drawing }: Gall
   if (isViewing && media.length === 0) {
     setIsViewing(false);
   }
+  const areArrowsShown = isHovered || hasKeyboardFocus;
+  const step = (by: -1 | 1) => {
+    const next = (keys.indexOf(shownKey ?? '') + by + keys.length) % keys.length;
+    setPickedKey(keys[next]);
+    railRef.current
+      ?.querySelectorAll('[data-thumbnail]')
+      [next]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  };
 
   const preview = (
     <VStack key="preview" gap={2} style={{ flex: 1, minWidth: 0 }}>
-      <VStack style={{ position: 'relative' }}>
+      <VStack
+        style={{ position: 'relative' }}
+        // Not on enter, which misses a pointer already resting there as the page appears. A finger
+        // does not hover: its tap would only flash the arrows.
+        onPointerMove={(event) => setIsHovered(event.pointerType !== 'touch')}
+        onPointerLeave={() => setIsHovered(false)}
+        onFocus={(event) => setHasKeyboardFocus(event.target.matches(':focus-visible'))}
+        onBlur={() => setHasKeyboardFocus(false)}
+      >
         {shownKey === undefined ? (
           <NoFiles />
         ) : shown === undefined ? (
-          <ItemDrawing url={drawing?.url} />
+          drawingUrl === undefined ? (
+            <ItemDrawing url={undefined} />
+          ) : (
+            <ClickableCard
+              label={`View picture of ${name}`}
+              aria-haspopup="dialog"
+              padding={0}
+              width="100%"
+              onClick={() => setIsViewing(true)}
+              style={{ cursor: 'zoom-in' }}
+            >
+              <ItemDrawing url={drawingUrl} />
+            </ClickableCard>
+          )
         ) : fileKind(shown.mime_type) === 'image' ? (
           <PicturePreview
             file={shown}
@@ -94,39 +132,45 @@ export function Gallery({ entityType, id, name, files, imageIds, drawing }: Gall
         ) : (
           <FilePreview file={shown} />
         )}
-        {hasFiles && (
-          <Button
-            label={`All files (${ordered.length})`}
-            size="sm"
-            aria-haspopup="dialog"
-            onClick={() => setIsListing(true)}
-            style={{
-              position: 'absolute',
-              insetInlineEnd: 'var(--spacing-2)',
-              insetBlockEnd: 'var(--spacing-2)',
-            }}
-          />
-        )}
+        {!hasNoHover &&
+          (['start', 'end'] as const).map((side) => (
+            <PreviewArrow
+              key={side}
+              side={side}
+              isShown={areArrowsShown}
+              isDisabled={keys.length < 2}
+              onClick={() => step(side === 'start' ? -1 : 1)}
+            />
+          ))}
+        <Button
+          label={`All files (${ordered.length})`}
+          size="sm"
+          aria-haspopup="dialog"
+          isDisabled={!hasFiles}
+          onClick={() => setIsListing(true)}
+          style={{
+            position: 'absolute',
+            insetInlineEnd: 'var(--spacing-2)',
+            insetBlockEnd: 'var(--spacing-2)',
+          }}
+        />
       </VStack>
-      {/* As tall without buttons as with them. */}
-      <HStack gap={2} vAlign="center" wrap="wrap" style={{ minHeight: 'var(--size-element-sm)' }}>
+      <HStack gap={2} vAlign="center" wrap="wrap">
         <Text type="supporting" style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
           {shown
             ? `${shown.filename} · ${sizeText(shown.size_bytes)}`
-            : hasFiles
-              ? 'Built-in picture'
-              : `${hasDrawing ? 'Built-in picture. ' : ''}Drop or paste files to add them.`}
+            : !hasFiles && !hasNoHover && 'Drag files here or paste them.'}
         </Text>
-        {shown && (
-          <>
-            <FileButtons file={shown} />
-            <FileMenu
-              itemId={entityType === 'item' ? id : undefined}
-              file={shown}
-              imageIds={imageIds ?? []}
-              onDelete={() => setDeleting(shown)}
-            />
-          </>
+        <FileButtons file={shown} />
+        {shown ? (
+          <FileMenu
+            itemId={entityType === 'item' ? id : undefined}
+            file={shown}
+            imageIds={imageIds ?? []}
+            onDelete={() => setDeleting(shown)}
+          />
+        ) : (
+          <MoreMenu label="More" size="sm" variant="secondary" isDisabled items={[]} />
         )}
       </HStack>
     </VStack>
@@ -142,6 +186,7 @@ export function Gallery({ entityType, id, name, files, imageIds, drawing }: Gall
     >
       {keys.length > 0 && (
         <VStack
+          ref={railRef}
           // Beside the thumbnails a scrollbar that takes room would not fit.
           style={
             isNarrow
@@ -202,7 +247,7 @@ export function Gallery({ entityType, id, name, files, imageIds, drawing }: Gall
         onOpenChange={setIsViewing}
         media={media}
         index={index}
-        onIndexChange={(next) => setPickedKey(String(media[next]?.id))}
+        onIndexChange={(next) => setPickedKey(String(images[next]?.id))}
         hasZoom
       />
       <AllFilesDialog
@@ -256,6 +301,38 @@ function FileMenu({ itemId, file, imageIds, onDelete }: FileMenuProps) {
   );
 }
 
+/** An arrow over one side of the preview. Out of sight it still takes the keyboard's focus. */
+function PreviewArrow({
+  side,
+  isShown,
+  isDisabled,
+  onClick,
+}: {
+  side: 'start' | 'end';
+  isShown: boolean;
+  isDisabled: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <IconButton
+      label={side === 'start' ? 'Previous file' : 'Next file'}
+      icon={<Icon icon={side === 'start' ? 'chevronLeft' : 'chevronRight'} />}
+      elevation="med"
+      isDisabled={isDisabled}
+      onClick={onClick}
+      style={{
+        position: 'absolute',
+        insetBlockStart: 'calc(50% - var(--size-element-md) / 2)',
+        [side === 'start' ? 'insetInlineStart' : 'insetInlineEnd']: 'var(--spacing-2)',
+        borderRadius: 'var(--radius-full)',
+        opacity: isShown ? (isDisabled ? 0.4 : 1) : 0,
+        pointerEvents: isShown ? 'auto' : 'none',
+        transition: 'opacity var(--duration-fast)',
+      }}
+    />
+  );
+}
+
 function PicturePreview({
   file,
   label,
@@ -269,7 +346,14 @@ function PicturePreview({
   const { showImage, onError } = useImageFallback(src);
 
   return (
-    <ClickableCard label={label} aria-haspopup="dialog" padding={0} width="100%" onClick={onOpen}>
+    <ClickableCard
+      label={label}
+      aria-haspopup="dialog"
+      padding={0}
+      width="100%"
+      onClick={onOpen}
+      style={{ cursor: 'zoom-in' }}
+    >
       <AspectRatio
         ratio={1}
         fit={showImage ? 'contain' : undefined}
@@ -340,12 +424,15 @@ function Thumbnail({
 
   return (
     <Center
+      data-thumbnail
       width={THUMBNAIL}
       height={THUMBNAIL}
       style={{
         borderRadius: 'var(--radius-element)',
         overflow: 'hidden',
         backgroundColor: 'var(--color-background-muted)',
+        // So that scrolling to it shows the ring of its card too.
+        scrollMargin: 'var(--spacing-2)',
       }}
     >
       {showImage ? (
