@@ -116,6 +116,11 @@ impl SignIn {
         }
     }
 
+    /// The origin of the first public URL, which labels point at.
+    pub fn public_url(&self) -> Option<String> {
+        self.public_urls.first().map(PublicUrl::base)
+    }
+
     fn pending(&self) -> MutexGuard<'_, HashMap<String, changes::PendingSecret>> {
         // Nothing can panic while the map is half changed.
         self.pending.lock().unwrap_or_else(PoisonError::into_inner)

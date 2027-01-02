@@ -75,6 +75,7 @@ fn openapi_prints_every_route_and_creates_no_files() {
         "get /api/v1/items/ranges",
         "post /api/v1/items",
         "get /api/v1/items/{id}",
+        "get /api/v1/items/by-code/{code}",
         "patch /api/v1/items/{id}",
         "delete /api/v1/items/{id}",
         "post /api/v1/items/{id}/adjust",

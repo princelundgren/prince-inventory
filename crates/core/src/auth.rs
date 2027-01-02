@@ -222,6 +222,9 @@ pub struct SessionState {
     pub name_needed: bool,
     /// Who is signed in; null unless the state is `signed_in`.
     pub person: Option<Person>,
+    /// The scheme, host and port of the first of the server's public URLs; null unless the state
+    /// is `signed_in` and the server has one.
+    pub public_url: Option<String>,
 }
 
 /// What a change to how to sign in takes: the password again and, while codes are on, a

@@ -88,6 +88,7 @@ fn documented_routes() -> OpenApiRouter<Service> {
         .routes(routes!(items::list_items))
         .routes(routes!(items::item_ranges))
         .routes(routes!(items::get_item))
+        .routes(routes!(items::get_item_by_code))
         .routes(routes!(locations::list_locations))
         .routes(routes!(locations::location_tree))
         .routes(routes!(locations::get_location))

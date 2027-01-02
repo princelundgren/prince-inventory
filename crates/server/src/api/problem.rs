@@ -151,7 +151,9 @@ impl From<ServiceError> for ApiError {
     fn from(error: ServiceError) -> Self {
         use ServiceError as E;
         let (status, code) = match &error {
-            E::NotFound { .. } | E::FieldNotFound { .. } => (StatusCode::NOT_FOUND, "not_found"),
+            E::NotFound { .. } | E::CodeNotFound | E::FieldNotFound { .. } => {
+                (StatusCode::NOT_FOUND, "not_found")
+            }
             E::Validation(_) => (StatusCode::UNPROCESSABLE_ENTITY, "validation"),
             E::DamagedData(_) => (StatusCode::CONFLICT, "damaged_data"),
             E::InvalidArchive(_) => (StatusCode::UNPROCESSABLE_ENTITY, "invalid_archive"),

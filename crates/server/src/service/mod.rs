@@ -84,6 +84,9 @@ impl fmt::Display for Entity {
 pub enum ServiceError {
     #[error("{entity} {id} does not exist")]
     NotFound { entity: Entity, id: i64 },
+    /// No record has the label code asked for, or it is no code at all.
+    #[error("no item has this code")]
+    CodeNotFound,
     #[error("there is no {} field '{}'", entity.as_str(), key.as_str())]
     FieldNotFound { entity: EntityType, key: FieldKey },
     #[error(

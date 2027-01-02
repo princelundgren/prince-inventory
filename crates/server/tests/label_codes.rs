@@ -54,6 +54,24 @@ async fn a_new_item_has_a_code_that_no_edit_changes() {
 }
 
 #[tokio::test]
+async fn by_code_answers_the_item_in_any_case() {
+    let (base, service, _dir) = serve().await;
+    let saw = service.create_item(&ItemDraft::new("saw")).await.unwrap();
+    let code = saw.code.as_ref().unwrap().as_str().to_ascii_uppercase();
+    let http = common::http();
+    let by_code = |code: &str| http.get(format!("{base}/items/by-code/{code}")).send();
+
+    let found = by_code(&code).await.unwrap();
+
+    assert_eq!(found.status(), 200);
+    assert_eq!(found.json::<Item>().await.unwrap().id, saw.id);
+    // Of the alphabet or not, and a well-formed one that no item has.
+    for unknown in ["nope", "iiiiiiiiii", "0000000000"] {
+        common::problem(by_code(unknown).await.unwrap(), 404, "not_found").await;
+    }
+}
+
+#[tokio::test]
 async fn upgrade_gives_every_item_a_code() {
     let pool = db::connect_sqlite("sqlite::memory:").await.unwrap();
     sqlx::migrate!().run_to(13, &pool).await.unwrap();
