@@ -9,8 +9,8 @@ use std::fs;
 use common::service;
 use dataset::{build_sample_archive, default_demo_dir};
 use prince_inventory_core::{
-    ArchivedFilter, AttachmentTarget, CommentTarget, EntityType, ItemFilter, ItemId,
-    LocationFilter, LocationId, LocationNode, PageRequest, Picture, Quantity, TagId,
+    ArchivedFilter, AttachmentTarget, CommentTarget, EntityType, ItemFilter, ItemId, LocationId,
+    LocationNode, PageRequest, ParentFilter, Picture, Quantity, TagId,
 };
 use tokio::io::AsyncReadExt;
 
@@ -106,7 +106,7 @@ async fn sample_archive_is_reproducible_and_restores_into_fresh_service() {
         .unwrap();
     assert_eq!(driver.name, "Impact driver");
     assert_eq!(driver.code.as_ref().unwrap().as_str(), "0000000021");
-    assert_eq!(driver.location_id, Some(LocationId(2)));
+    assert_eq!(driver.parent_id, Some(LocationId(2)));
     assert_eq!(driver.created_at, "2025-02-15T08:00:00.000Z");
     assert_eq!(driver.updated_at, "2025-03-01T10:15:00.000Z");
     assert_eq!(driver.extra["condition"], "Good");
@@ -148,7 +148,7 @@ async fn sample_archive_is_reproducible_and_restores_into_fresh_service() {
     let garage_nested = service
         .list_items(
             &ItemFilter {
-                location: Some(LocationFilter {
+                parent: Some(ParentFilter {
                     id: LocationId(1),
                     nested: true,
                 }),
@@ -162,7 +162,7 @@ async fn sample_archive_is_reproducible_and_restores_into_fresh_service() {
         garage_nested
             .items
             .iter()
-            .any(|item| item.location_id == Some(LocationId(13))),
+            .any(|item| item.parent_id == Some(LocationId(13))),
         "nested filter on Garage must include items in 4th-level Hex Bits Tray"
     );
 
@@ -208,7 +208,7 @@ async fn sample_archive_is_reproducible_and_restores_into_fresh_service() {
         );
     }
     for item in &all_items {
-        if item.location_id.is_none() {
+        if item.parent_id.is_none() {
             unplaced_count += 1;
         }
         if let Some(brand) = item.extra.get("brand").and_then(|v| v.as_str()) {

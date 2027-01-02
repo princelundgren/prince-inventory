@@ -119,7 +119,7 @@ async fn a_text_that_could_be_a_formula_is_protected_in_every_column() {
     let location = service.create_location(&location).await.unwrap();
     let mut item = ItemDraft::new("=name");
     item.description = "=description".to_owned();
-    item.location_id = Some(location.id);
+    item.parent_id = Some(location.id);
     let item = service.create_item(&item).await.unwrap();
     // Created against the order of their names, which the column has.
     for name in ["b", "=a"] {
@@ -173,7 +173,7 @@ async fn a_location_as_deep_as_they_go_is_written() {
         parent = Some(service.create_location(&location).await.unwrap().id);
     }
     let mut item = ItemDraft::new("deep");
-    item.location_id = parent;
+    item.parent_id = parent;
     service.create_item(&item).await.unwrap();
 
     let rows = rows(&export(&service).await);

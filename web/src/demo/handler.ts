@@ -482,7 +482,7 @@ function readProperties(params: URLSearchParams): PropertyOptions {
 }
 
 function readFieldValuesQuery(params: URLSearchParams): FieldValueQueryOptions | undefined {
-  const allowed = new Set(['q', 'archived', 'location', 'nested', 'tag', 'tag_mode', 'field', 'field_min', 'field_max', ...PROPERTY_PARAMETERS]);
+  const allowed = new Set(['q', 'archived', 'parent', 'nested', 'tag', 'tag_mode', 'field', 'field_min', 'field_max', ...PROPERTY_PARAMETERS]);
   for (const name of params.keys()) {
     if (!allowed.has(name)) {
       throw new ApiError(400, 'invalid_request', `unknown query parameter '${name}'`);
@@ -500,8 +500,8 @@ function readFieldValuesQuery(params: URLSearchParams): FieldValueQueryOptions |
     return all[0];
   };
   const q = readSingle('q');
-  const locationRaw = readSingle('location');
-  const location = locationRaw === undefined ? undefined : readId(locationRaw);
+  const parentRaw = readSingle('parent');
+  const parent = parentRaw === undefined ? undefined : readId(parentRaw);
   const nestedRaw = readSingle('nested');
   const nested =
     nestedRaw === undefined
@@ -532,7 +532,7 @@ function readFieldValuesQuery(params: URLSearchParams): FieldValueQueryOptions |
   }
   return {
     q,
-    location,
+    parent,
     nested,
     tags,
     tagMode: tagModeRaw as ListItemsTagMode | undefined,
@@ -546,8 +546,8 @@ function readFieldValuesQuery(params: URLSearchParams): FieldValueQueryOptions |
 
 function readItemQuery(params: URLSearchParams, includeQuery: boolean) {
   const { limit, offset } = readPaging(params);
-  const locationRaw = params.get('location');
-  const location = locationRaw === null ? undefined : readId(locationRaw);
+  const parentRaw = params.get('parent');
+  const parent = parentRaw === null ? undefined : readId(parentRaw);
   const nestedRaw = params.get('nested');
   const nested =
     nestedRaw === null
@@ -577,7 +577,7 @@ function readItemQuery(params: URLSearchParams, includeQuery: boolean) {
   }
   return {
     q: includeQuery ? (params.get('q') ?? '') : undefined,
-    location,
+    parent,
     nested,
     tags,
     tagMode: tagModeRaw as ListItemsTagMode | undefined,

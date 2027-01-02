@@ -2,7 +2,7 @@ use clap::{Args, Subcommand, ValueEnum};
 use prince_inventory_client::{ClientError, InventoryClient};
 use prince_inventory_core::{
     ArchivedFilter, AttachmentTarget, EntityType, FieldFilter, Item, ItemDraft, ItemFilter, ItemId,
-    ItemPatch, LocationFilter, LocationId, MAX_PAGE_LIMIT, Page, PageRequest, Quantity,
+    ItemPatch, LocationId, MAX_PAGE_LIMIT, Page, PageRequest, ParentFilter, Quantity,
     QuantityAdjustment, Tag, TagId, TagMode, ValidationError, check_extra_size,
     validate_description, validate_name,
 };
@@ -66,10 +66,10 @@ pub struct FilterArgs {
 
     /// Only items in this location
     #[arg(long, value_name = "ID")]
-    location: Option<i64>,
+    parent: Option<i64>,
 
-    /// With --location, also items in the locations inside it
-    #[arg(long, requires = "location")]
+    /// With --parent, also items in the locations inside it
+    #[arg(long, requires = "parent")]
     nested: bool,
 
     /// Only items with this tag; more than once, with every one of them
@@ -137,7 +137,7 @@ impl FilterArgs {
                 Some(Archived::Include) => ArchivedFilter::Include,
                 Some(Archived::Only) => ArchivedFilter::Only,
             },
-            location: self.location.map(|id| LocationFilter {
+            parent: self.parent.map(|id| ParentFilter {
                 id: LocationId(id),
                 nested: self.nested,
             }),
@@ -183,7 +183,7 @@ pub struct AddArgs {
 
     /// The location the item is in
     #[arg(long)]
-    location_id: Option<i64>,
+    parent_id: Option<i64>,
 
     /// A custom field's value; once for each choice of a field that takes several
     #[arg(long, value_name = "KEY=VALUE")]
@@ -291,7 +291,7 @@ async fn add(context: &Context, args: AddArgs) -> Result<(), CliError> {
     if let Some(quantity) = args.quantity {
         draft.quantity = Quantity::new(quantity)?;
     }
-    draft.location_id = args.location_id.map(LocationId);
+    draft.parent_id = args.parent_id.map(LocationId);
     if let Some(picture) = &args.picture {
         draft.picture = Some(find_picture(&context.client, picture).await?);
     }
@@ -305,7 +305,7 @@ async fn add(context: &Context, args: AddArgs) -> Result<(), CliError> {
 
     let write = PlannedWrite::new("POST", "items").with_body(&draft);
     if context.dry_run {
-        if let Some(location) = draft.location_id {
+        if let Some(location) = draft.parent_id {
             context.client.get_location(location).await?;
         }
         return context.print_plan(&[write]);
@@ -344,7 +344,7 @@ async fn edit(context: &Context, args: EditArgs) -> Result<(), CliError> {
         name: args.name,
         description: args.description,
         quantity,
-        location_id: None,
+        parent_id: None,
         extra: (!extra.is_empty()).then_some(extra),
         archived: (args.archive || args.unarchive).then_some(args.archive),
         picture,
@@ -379,7 +379,7 @@ async fn move_to(
     location: Option<LocationId>,
 ) -> Result<(), CliError> {
     let patch = ItemPatch {
-        location_id: Some(location),
+        parent_id: Some(location),
         ..ItemPatch::default()
     };
     let write = planned_patch(id, &patch);
@@ -530,14 +530,14 @@ async fn print_tagged(
     tagged: &Tagged,
     files: &[String],
 ) -> Result<(), CliError> {
-    let paths = LocationPaths::read(context, tagged.item.location_id.is_some()).await;
+    let paths = LocationPaths::read(context, tagged.item.parent_id.is_some()).await;
     context.answer(tagged, &details(&tagged.item, &tagged.tags, files, &paths))
 }
 
 async fn answer_list(context: &Context, items: &Page<Item>) -> Result<(), CliError> {
-    let placed = items.items.iter().any(|item| item.location_id.is_some());
+    let placed = items.items.iter().any(|item| item.parent_id.is_some());
     let paths = LocationPaths::read(context, placed).await;
-    let text = listing(items, |item| match item.location_id {
+    let text = listing(items, |item| match item.parent_id {
         Some(location) => format!("{} in {}", line(item), paths.named(location)),
         None => line(item),
     });
@@ -545,7 +545,7 @@ async fn answer_list(context: &Context, items: &Page<Item>) -> Result<(), CliErr
 }
 
 async fn answer_placed(context: &Context, item: &Item) -> Result<(), CliError> {
-    let paths = LocationPaths::read(context, item.location_id.is_some()).await;
+    let paths = LocationPaths::read(context, item.parent_id.is_some()).await;
     context.answer(item, &placed(item, &paths))
 }
 
@@ -563,7 +563,7 @@ fn line(item: &Item) -> String {
 /// The item on one line, and its location on a second if it has one.
 fn placed(item: &Item, paths: &LocationPaths) -> String {
     let mut text = line(item);
-    if let Some(location) = item.location_id {
+    if let Some(location) = item.parent_id {
         text.push_str(&format!("\nlocation: {}", paths.named(location)));
     }
     text

@@ -112,7 +112,7 @@ function ItemDetails({ item, tags, fields, files, comments }: ItemDetailsProps) 
               <QuantityControl item={item} size="lg" />
             </HStack>
             <ItemActions item={item} />
-            {item.location_id !== null && <WhereCard locationId={item.location_id} />}
+            {item.parent_id !== null && <WhereCard locationId={item.parent_id} />}
             <RecordFields values={shownFields(item.extra, fields)} />
             <ItemTags itemId={item.id} tags={tags} />
           </>

@@ -17,7 +17,7 @@ export function ItemRows({ items, shownLocation }: ItemRowsProps) {
   return (
     <List hasDividers edge="outset" aria-label="Items">
       {items.map((item) => {
-        const location = item.location_id === null ? undefined : shownLocation(item.location_id);
+        const location = item.parent_id === null ? undefined : shownLocation(item.parent_id);
         return (
           <ListItem
             key={item.id}

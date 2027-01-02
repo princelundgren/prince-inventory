@@ -1866,7 +1866,7 @@
             }
           },
           {
-            "name": "location",
+            "name": "parent",
             "in": "query",
             "description": "Only items in this location (item fields only)",
             "required": false,
@@ -1878,7 +1878,7 @@
           {
             "name": "nested",
             "in": "query",
-            "description": "With `location`: whether items in the locations inside it count too (item fields only)",
+            "description": "With `parent`: whether items in the locations inside it count too (item fields only)",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -2223,7 +2223,7 @@
             }
           },
           {
-            "name": "location",
+            "name": "parent",
             "in": "query",
             "description": "Only items in this location",
             "required": false,
@@ -2235,7 +2235,7 @@
           {
             "name": "nested",
             "in": "query",
-            "description": "With `location`: whether items in the locations inside it count too",
+            "description": "With `parent`: whether items in the locations inside it count too",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -2537,7 +2537,7 @@
             }
           },
           {
-            "name": "location",
+            "name": "parent",
             "in": "query",
             "description": "Only items in this location",
             "required": false,
@@ -2549,7 +2549,7 @@
           {
             "name": "nested",
             "in": "query",
-            "description": "With `location`: whether items in the locations inside it count too",
+            "description": "With `parent`: whether items in the locations inside it count too",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -4256,7 +4256,7 @@
             }
           },
           {
-            "name": "location",
+            "name": "parent",
             "in": "query",
             "description": "Only items in this location",
             "required": false,
@@ -4268,7 +4268,7 @@
           {
             "name": "nested",
             "in": "query",
-            "description": "With `location`: whether items in the locations inside it count too",
+            "description": "With `parent`: whether items in the locations inside it count too",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -4581,7 +4581,7 @@
             }
           },
           {
-            "name": "location",
+            "name": "parent",
             "in": "query",
             "description": "Only items in this location",
             "required": false,
@@ -4593,7 +4593,7 @@
           {
             "name": "nested",
             "in": "query",
-            "description": "With `location`: whether items in the locations inside it count too",
+            "description": "With `parent`: whether items in the locations inside it count too",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -5549,7 +5549,7 @@
           "name",
           "description",
           "quantity",
-          "location_id",
+          "parent_id",
           "extra",
           "archived",
           "picture",
@@ -5589,7 +5589,10 @@
             },
             "description": "The item's inline images, its pictures: those put in order first, in that order, then the\nothers, oldest first. At most 1000 are listed. Derived, so it cannot be set."
           },
-          "location_id": {
+          "name": {
+            "type": "string"
+          },
+          "parent_id": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/LocationId"
@@ -5598,9 +5601,6 @@
                 "type": "null"
               }
             ]
-          },
-          "name": {
-            "type": "string"
           },
           "picture": {
             "oneOf": [
@@ -5652,7 +5652,10 @@
               "type": "string"
             }
           },
-          "location_id": {
+          "name": {
+            "type": "string"
+          },
+          "parent_id": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/LocationId"
@@ -5661,9 +5664,6 @@
                 "type": "null"
               }
             ]
-          },
-          "name": {
-            "type": "string"
           },
           "picture": {
             "oneOf": [
@@ -5711,7 +5711,10 @@
               "type": "string"
             }
           },
-          "location_id": {
+          "name": {
+            "type": "string"
+          },
+          "parent_id": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/LocationId",
@@ -5721,9 +5724,6 @@
                 "type": "null"
               }
             ]
-          },
-          "name": {
-            "type": "string"
           },
           "picture": {
             "oneOf": [
@@ -6251,7 +6251,7 @@
                 "name",
                 "description",
                 "quantity",
-                "location_id",
+                "parent_id",
                 "extra",
                 "archived",
                 "picture",
@@ -6291,7 +6291,10 @@
                   },
                   "description": "The item's inline images, its pictures: those put in order first, in that order, then the\nothers, oldest first. At most 1000 are listed. Derived, so it cannot be set."
                 },
-                "location_id": {
+                "name": {
+                  "type": "string"
+                },
+                "parent_id": {
                   "oneOf": [
                     {
                       "$ref": "#/components/schemas/LocationId"
@@ -6300,9 +6303,6 @@
                       "type": "null"
                     }
                   ]
-                },
-                "name": {
-                  "type": "string"
                 },
                 "picture": {
                   "oneOf": [

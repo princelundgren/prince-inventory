@@ -55,7 +55,7 @@ pub async fn inventory() -> (Service, TempDir) {
     };
     service.patch_location(shelf.id, &inside).await.unwrap();
     let mut drill = ItemDraft::new("drill");
-    drill.location_id = Some(shelf.id);
+    drill.parent_id = Some(shelf.id);
     drill.extra.insert("serial".to_owned(), json!("A-1"));
     let drill = service.create_item(&drill).await.unwrap();
     let gone = service.create_item(&ItemDraft::new("gone")).await.unwrap();

@@ -36,7 +36,7 @@ impl Service {
         // One snapshot for every read, so the parts agree.
         let mut tx = self.pool.begin().await?;
         let item = fetch_item(&mut tx, id).await?;
-        let location_path = match item.location_id {
+        let location_path = match item.parent_id {
             Some(location) => path_of(&mut tx, location).await?,
             None => Vec::new(),
         };

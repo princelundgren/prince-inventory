@@ -321,7 +321,7 @@ impl ArchiveChecker {
         check_values(&self.item_fields, &item.extra)?;
         check_time(&item.created_at)?;
         check_time(&item.updated_at)?;
-        if let Some(location) = item.location_id
+        if let Some(location) = item.parent_id
             && !self.locations.contains_key(&location.0)
         {
             return Err(Reason(format!("location {} does not exist", location.0)));
@@ -515,7 +515,7 @@ mod tests {
 
     fn item(change: Value) -> ArchivedItem {
         let item = json!({
-            "id": 2, "code": "0000000002", "name": "Saw", "description": "", "quantity": 1, "location_id": 1,
+            "id": 2, "code": "0000000002", "name": "Saw", "description": "", "quantity": 1, "parent_id": 1,
             "extra": {"bought": "2026-01-31"}, "archived": false,
             "created_at": TIME, "updated_at": TIME, "tag_ids": [1],
         });
@@ -586,7 +586,7 @@ mod tests {
         let mut older = ArchiveChecker::for_restore(5, LAST).unwrap();
         older
             .item(&item(
-                json!({"code": null, "extra": {}, "location_id": null, "tag_ids": []}),
+                json!({"code": null, "extra": {}, "parent_id": null, "tag_ids": []}),
             ))
             .unwrap();
     }
@@ -626,7 +626,7 @@ mod tests {
             (json!({"description": "a".repeat(16385)}), "description"),
             (json!({"extra": {"sold": "x"}}), "no field 'sold'"),
             (json!({"extra": {"bought": "yesterday"}}), "calendar date"),
-            (json!({"location_id": 3}), "location 3 does not exist"),
+            (json!({"parent_id": 3}), "location 3 does not exist"),
             (json!({"tag_ids": [2]}), "tag 2 does not exist"),
             (json!({"tag_ids": [1, 1]}), "twice"),
             (json!({"created_at": "2026-01-31T13:45:00Z"}), "form"),

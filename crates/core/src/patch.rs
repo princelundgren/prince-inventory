@@ -43,7 +43,7 @@ pub struct ItemPatch {
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
-    pub location_id: Option<Option<LocationId>>,
+    pub parent_id: Option<Option<LocationId>>,
     #[serde(
         default,
         deserialize_with = "present",
@@ -94,7 +94,7 @@ impl ItemPatch {
                 name: None,
                 description: None,
                 quantity: None,
-                location_id: None,
+                parent_id: None,
                 extra,
                 archived: None,
                 picture: None,
@@ -120,7 +120,7 @@ impl ItemPatch {
                 .clone()
                 .unwrap_or_else(|| item.description.clone()),
             quantity: self.quantity.unwrap_or(item.quantity),
-            location_id: self.location_id.unwrap_or(item.location_id),
+            parent_id: self.parent_id.unwrap_or(item.parent_id),
             extra: merged(&item.extra, self.extra.as_ref()),
             archived: self.archived.unwrap_or(item.archived),
             picture: self.picture.clone().unwrap_or_else(|| item.picture.clone()),
@@ -239,7 +239,7 @@ mod tests {
             name: "saw".to_owned(),
             description: "rusty".to_owned(),
             quantity: Quantity::ONE,
-            location_id: Some(LocationId(2)),
+            parent_id: Some(LocationId(2)),
             extra: json!({"a": 1, "b": 2}).as_object().unwrap().clone(),
             archived: true,
             picture: Some(PictureId::parse("saw").unwrap()),
@@ -263,18 +263,18 @@ mod tests {
 
         assert_eq!(patched.name, "awl");
         assert_eq!(patched.description, "rusty");
-        assert_eq!(patched.location_id, Some(LocationId(2)));
+        assert_eq!(patched.parent_id, Some(LocationId(2)));
         assert_eq!(Value::Object(patched.extra), json!({"a": 1, "b": 2}));
         assert!(patched.archived);
     }
 
     #[test]
     fn null_clears_the_location_and_removes_one_extra_key() {
-        let change = json!({"location_id": null, "extra": {"a": null, "c": 3}});
+        let change = json!({"parent_id": null, "extra": {"a": null, "c": 3}});
 
         let patched = patch(change.clone()).unwrap().apply(&stored()).unwrap();
 
-        assert_eq!(patched.location_id, None);
+        assert_eq!(patched.parent_id, None);
         assert_eq!(Value::Object(patched.extra), json!({"b": 2, "c": 3}));
         assert_eq!(
             serde_json::to_value(patch(change.clone()).unwrap()).unwrap(),
@@ -348,7 +348,7 @@ mod tests {
             assert!(patch(empty).unwrap().is_empty());
         }
         for change in [
-            json!({"location_id": null}),
+            json!({"parent_id": null}),
             json!({"extra": {"a": null}}),
             json!({"tag_ids": []}),
             json!({"tag_ids": [1]}),

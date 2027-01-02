@@ -118,10 +118,7 @@ async fn items_come_with_their_locations_tags_and_new_fields() {
     let saw = &items[0];
     assert_eq!((saw.quantity.get(), saw.archived), (2, false));
     assert_eq!(saw.description, "Sharp");
-    let garage = service
-        .get_location(saw.location_id.unwrap())
-        .await
-        .unwrap();
+    let garage = service.get_location(saw.parent_id.unwrap()).await.unwrap();
     assert_eq!(garage.name, "Garage");
     let extra = json!({
         "purchase_price": 99.5,
@@ -134,7 +131,7 @@ async fn items_come_with_their_locations_tags_and_new_fields() {
     assert_eq!(json!(items[1].extra), json!({"homebox_ref": "i2"}));
     assert!(items[1].archived);
     assert_eq!(json!(items[2].extra), json!({}));
-    assert_eq!(items[2].location_id, None);
+    assert_eq!(items[2].parent_id, None);
     // "Power" is the tag "power".
     let rope_tags = service.item_tags(items[1].id).await.unwrap();
     assert_eq!(rope_tags[0].name, "power");
@@ -388,7 +385,7 @@ async fn a_location_that_is_there_stays_as_it_is_and_the_oldest_of_two_is_used()
     let imported = import(&service, csv, false).await.unwrap();
 
     assert_eq!(imported.locations_added, 0);
-    assert_eq!(items(&service).await[0].location_id, Some(first.id));
+    assert_eq!(items(&service).await[0].parent_id, Some(first.id));
     let home = service.get_location(first.id).await.unwrap();
     assert_eq!(home.description, "mine");
 }

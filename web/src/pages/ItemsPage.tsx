@@ -85,11 +85,11 @@ const columns = (shownLocation: ShownLocation): TableColumn<PageItemItemsItem>[]
   },
   {
     ...ITEM_COLUMNS.location,
-    renderCell: ({ location_id }) => {
-      if (location_id === null) {
+    renderCell: ({ parent_id }) => {
+      if (parent_id === null) {
         return null;
       }
-      const location = shownLocation(location_id);
+      const location = shownLocation(parent_id);
       return typeof location === 'string' ? location : <LocationLabel {...location} />;
     },
   },
@@ -115,7 +115,7 @@ export function ItemsPage() {
     [tree],
   );
   const shownLocation = (id: number) => locations.get(id) ?? (isPending ? '…' : 'Unknown');
-  const id = filter instanceof FilterError ? undefined : filter.location;
+  const id = filter instanceof FilterError ? undefined : filter.parent;
   const name = id === undefined ? undefined : locations.get(id)?.name;
   const location = name === undefined ? undefined : { id, name };
   const title = location === undefined ? 'Items' : `Items in ${location.name}`;
@@ -159,7 +159,7 @@ export function ItemsPage() {
               <Button
                 label="New item"
                 variant="primary"
-                href={location === undefined ? '/items/new' : `/items/new?location=${location.id}`}
+                href={location === undefined ? '/items/new' : `/items/new?parent=${location.id}`}
               />
             </HStack>
           </HStack>

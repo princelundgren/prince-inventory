@@ -27,9 +27,9 @@ async function pageRequestFor(filter: ItemFilter, pageSize?: number) {
 }
 
 test('reads every page of the list from its start, whatever page the filter is on', async () => {
-  expect(await requestsFor({ location: 3, offset: 50 })).toEqual([
-    '/api/v1/items?location=3&limit=200&offset=0',
-    '/api/v1/items?location=3&limit=200&offset=1',
+  expect(await requestsFor({ parent: 3, offset: 50 })).toEqual([
+    '/api/v1/items?parent=3&limit=200&offset=0',
+    '/api/v1/items?parent=3&limit=200&offset=1',
   ]);
 });
 
@@ -41,9 +41,9 @@ test('searches when the filter has a search', async () => {
 });
 
 test('uses 50 per page by default and supports the 48-item gallery page size', async () => {
-  expect(await pageRequestFor({ location: 3 })).toEqual(['/api/v1/items?location=3&limit=50']);
-  expect(await pageRequestFor({ location: 3 }, GALLERY_PAGE_SIZE)).toEqual([
-    '/api/v1/items?location=3&limit=48',
+  expect(await pageRequestFor({ parent: 3 })).toEqual(['/api/v1/items?parent=3&limit=50']);
+  expect(await pageRequestFor({ parent: 3 }, GALLERY_PAGE_SIZE)).toEqual([
+    '/api/v1/items?parent=3&limit=48',
   ]);
   expect(await pageRequestFor({ q: 'drill', offset: 48 }, GALLERY_PAGE_SIZE)).toEqual([
     '/api/v1/search?q=drill&offset=48&limit=48',

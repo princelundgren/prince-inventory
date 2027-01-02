@@ -49,7 +49,7 @@ async fn deleting_follows_the_mode() {
     let full = add(&service, "full", None).await;
     let other = add(&service, "other", None).await;
     let mut draft = ItemDraft::new("saw");
-    draft.location_id = Some(full);
+    draft.parent_id = Some(full);
     let item = service.create_item(&draft).await.unwrap();
     let http = common::http();
     let url = format!("{base}/locations/{}", full.0);
@@ -71,10 +71,10 @@ async fn deleting_follows_the_mode() {
     let moved = delete(format!("?mode=reassign_to&target={}", other.0)).await;
     assert_eq!(moved.status(), 204);
     let item = service.get_item(item.id).await.unwrap();
-    assert_eq!(item.location_id, Some(other));
+    assert_eq!(item.parent_id, Some(other));
     let other_url = format!("{base}/locations/{}?mode=unlink", other.0);
     assert_eq!(http.delete(other_url).send().await.unwrap().status(), 204);
-    assert_eq!(service.get_item(item.id).await.unwrap().location_id, None);
+    assert_eq!(service.get_item(item.id).await.unwrap().parent_id, None);
 }
 
 #[tokio::test]

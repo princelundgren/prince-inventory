@@ -48,7 +48,7 @@ The new filters extend `ItemFilter`, so the item list, search, field values, tag
 | Button | Address parameters | API parameters | Matches |
 |---|---|---|---|
 | Name | `name` | the same | any part of the name, ignoring case, non-ASCII letters included |
-| Location | `location`, `nested` (existing) | the same | one location; picking it here includes the locations inside it, as the sidebar does |
+| Location | `parent`, `nested` | the same | one location; picking it here includes the locations inside it, as the sidebar does |
 | Quantity | `quantity_min`, `quantity_max` | the same | inclusive; either may be left out |
 | Added | `created_from`, `created_to` | `created_from`, `created_before` | the address holds inclusive days in the browser's time zone, the API timestamps from the first up to but not the second; either may be left out |
 | Updated | `updated_from`, `updated_to` | `updated_from`, `updated_before` | the same |

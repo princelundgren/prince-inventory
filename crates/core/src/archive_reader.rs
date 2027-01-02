@@ -312,7 +312,7 @@ mod tests {
             (
                 "items",
                 json!([{
-                    "id": 4, "code": "0000000004", "name": "Saw", "description": "", "quantity": 1, "location_id": 3,
+                    "id": 4, "code": "0000000004", "name": "Saw", "description": "", "quantity": 1, "parent_id": 3,
                     "extra": {"bought": "2026-01-31"}, "archived": false, "picture": null,
                     "image_ids": [], "primary_image_id": null, "created_at": TIME,
                     "updated_at": TIME, "tag_ids": [1, 2],

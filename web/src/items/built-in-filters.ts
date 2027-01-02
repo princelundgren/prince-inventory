@@ -34,7 +34,7 @@ export function builtInChosen(
     case NAME_FILTER:
       return filter.name ?? '';
     case LOCATION_FILTER:
-      return locations.find((location) => location.id === filter.location)?.name ?? '';
+      return locations.find((location) => location.id === filter.parent)?.name ?? '';
     case QUANTITY_FILTER:
       return quantityRange(filter.quantity_min, filter.quantity_max);
     case CREATED_FILTER:

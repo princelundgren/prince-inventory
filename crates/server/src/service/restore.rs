@@ -392,7 +392,7 @@ async fn insert_item(
     .bind(&item.name)
     .bind(&item.description)
     .bind(item.quantity.get())
-    .bind(item.location_id.map(|id| id.0))
+    .bind(item.parent_id.map(|id| id.0))
     .bind(Json(&item.extra))
     .bind(item.archived)
     .bind(item.picture.as_ref().map(PictureId::as_str))

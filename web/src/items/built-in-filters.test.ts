@@ -10,8 +10,8 @@ describe('builtInSummary', () => {
   test.each([
     ['name', {}, 'Name'],
     ['name', { name: 'drill' }, 'Name: drill'],
-    ['location', { location: 2 }, 'Location: Shelf'],
-    ['location', { location: 9 }, 'Location'],
+    ['location', { parent: 2 }, 'Location: Shelf'],
+    ['location', { parent: 9 }, 'Location'],
     ['quantity', { quantity_max: 0 }, 'Quantity: ≤ 0'],
     ['quantity', { quantity_min: 2 }, 'Quantity: ≥ 2'],
     ['quantity', { quantity_min: 2, quantity_max: 5 }, 'Quantity: 2–5'],

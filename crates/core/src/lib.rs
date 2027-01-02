@@ -143,8 +143,8 @@ pub enum ValidationError {
     InvalidFieldFilter,
     #[error("'{0}' is not a timestamp such as 2027-01-31T00:00:00Z")]
     InvalidTimestamp(String),
-    #[error("nested is only taken together with location")]
-    NestedWithoutLocation,
+    #[error("nested is only taken together with parent")]
+    NestedWithoutParent,
     #[error("filters apply only to item fields")]
     LocationFieldFiltersNotAllowed,
     #[error(

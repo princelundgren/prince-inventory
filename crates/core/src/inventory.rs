@@ -122,7 +122,9 @@ pub struct Item {
     pub description: String,
     pub quantity: Quantity,
     #[cfg_attr(feature = "openapi", schema(required = true))]
-    pub location_id: Option<LocationId>,
+    // Archives of versions 1 to 5 call it `location_id`.
+    #[serde(alias = "location_id")]
+    pub parent_id: Option<LocationId>,
     pub extra: Map<String, Value>,
     pub archived: bool,
     /// The picture library name whose drawing stands in while the item has no inline image, or
@@ -155,7 +157,7 @@ pub struct ItemDraft {
     #[serde(default = "one")]
     pub quantity: Quantity,
     #[serde(default)]
-    pub location_id: Option<LocationId>,
+    pub parent_id: Option<LocationId>,
     #[serde(default)]
     pub extra: Map<String, Value>,
     #[serde(default)]
@@ -180,7 +182,7 @@ impl ItemDraft {
             name: name.into(),
             description: String::new(),
             quantity: Quantity::ONE,
-            location_id: None,
+            parent_id: None,
             extra: Map::new(),
             archived: false,
             picture: None,

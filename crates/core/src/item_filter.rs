@@ -114,7 +114,7 @@ pub enum TagMode {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ItemFilter {
     pub archived: ArchivedFilter,
-    pub location: Option<LocationFilter>,
+    pub parent: Option<ParentFilter>,
     /// Tags to match, combined according to [`Self::tag_mode`].
     pub tags: Vec<TagId>,
     /// How multiple [`Self::tags`] combine; defaults to [`TagMode::All`].
@@ -173,7 +173,7 @@ impl From<ArchivedFilter> for ItemFilter {
 
 /// Items in a location.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LocationFilter {
+pub struct ParentFilter {
     pub id: LocationId,
     /// Whether items in the locations inside it count too.
     pub nested: bool,

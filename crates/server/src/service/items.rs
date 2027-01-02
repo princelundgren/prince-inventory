@@ -20,7 +20,8 @@ use crate::token::new_label_code;
 macro_rules! select_items {
     ($($tail:tt)+) => {
         concat!(
-            "SELECT id, code, name, description, quantity, location_id, extra, archived, picture, ",
+            "SELECT id, code, name, description, quantity, location_id AS parent_id, extra, archived, ",
+            "picture, ",
             "(SELECT json_group_array(a.id ORDER BY a.position IS NULL, a.position, a.id) ",
             crate::service::attachments::inline_images_sql!("item", "items.id"),
             ") AS image_ids, created_at, updated_at FROM items ",
@@ -46,13 +47,13 @@ impl Service {
         .bind(name)
         .bind(&draft.description)
         .bind(draft.quantity.get())
-        .bind(draft.location_id.map(|id| id.0))
+        .bind(draft.parent_id.map(|id| id.0))
         .bind(Json(&extra))
         .bind(draft.archived)
         .bind(draft.picture.as_ref().map(PictureId::as_str))
         .execute(&mut *tx)
         .await
-        .map_err(|err| missing_location(err, draft.location_id))?
+        .map_err(|err| missing_location(err, draft.parent_id))?
         .last_insert_rowid();
         let item_id = ItemId(id);
         if !draft.tag_ids.is_empty() {
@@ -201,14 +202,14 @@ impl Service {
         .bind(name)
         .bind(&draft.description)
         .bind(patch.quantity.map(Quantity::get))
-        .bind(draft.location_id.map(|id| id.0))
+        .bind(draft.parent_id.map(|id| id.0))
         .bind(Json(&draft.extra))
         .bind(draft.archived)
         .bind(draft.picture.as_ref().map(PictureId::as_str))
         .bind(id.0)
         .execute(&mut *tx)
         .await
-        .map_err(|err| missing_location(err, draft.location_id))?;
+        .map_err(|err| missing_location(err, draft.parent_id))?;
         if let Some(tag_ids) = &patch.tag_ids {
             replace_item_tags(&mut tx, id, tag_ids).await?;
         }
@@ -345,9 +346,7 @@ pub(super) fn item_from_row(row: &SqliteRow) -> Result<Item, sqlx::Error> {
         description: row.try_get("description")?,
         quantity: Quantity::new(row.try_get("quantity")?)
             .map_err(|err| sqlx::Error::Decode(Box::new(err)))?,
-        location_id: row
-            .try_get::<Option<i64>, _>("location_id")?
-            .map(LocationId),
+        parent_id: row.try_get::<Option<i64>, _>("parent_id")?.map(LocationId),
         extra: row.try_get::<Json<_>, _>("extra")?.0,
         archived: row.try_get("archived")?,
         picture: row

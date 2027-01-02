@@ -11,8 +11,8 @@ use prince_inventory_client::{ClientError, InventoryClient};
 use prince_inventory_core::{
     ArchivedFilter, AttachmentTarget, CommentDraft, CommentTarget, DeleteMode, EntityType,
     FieldDeleteMode, FieldDraft, FieldFilter, FieldKey, FieldPreset, FieldType, FieldValueCount,
-    Filename, ItemDraft, ItemFilter, ItemId, ItemPatch, LocationDraft, LocationFilter,
-    LocationPatch, MimeType, PageRequest, Quantity, TagCount, TagDraft, TagMode,
+    Filename, ItemDraft, ItemFilter, ItemId, ItemPatch, LocationDraft, LocationPatch, MimeType,
+    PageRequest, ParentFilter, Quantity, TagCount, TagDraft, TagMode,
 };
 use prince_inventory_server::service::Service;
 use tempfile::TempDir;
@@ -90,7 +90,7 @@ async fn every_part_of_a_filter_is_sent() {
     let attic = client.create_location(&attic).await.unwrap().id;
     common::define(&service, EntityType::Item, "note", FieldType::Text).await;
     let mut saw = ItemDraft::new("saw");
-    saw.location_id = Some(attic);
+    saw.parent_id = Some(attic);
     saw.extra.insert("note".to_owned(), "50% & a=b+c".into());
     common::define(&service, EntityType::Item, "length", FieldType::Integer).await;
     saw.extra.insert("length".to_owned(), 30.into());
@@ -108,7 +108,7 @@ async fn every_part_of_a_filter_is_sent() {
     let unused = client.create_tag(&unused).await.unwrap().id;
     let all = ItemFilter {
         archived: ArchivedFilter::Exclude,
-        location: Some(LocationFilter {
+        parent: Some(ParentFilter {
             id: house,
             nested: true,
         }),
@@ -149,7 +149,7 @@ async fn every_part_of_a_filter_is_sent() {
     );
     let mut others = vec![all; 13];
     others[0].archived = ArchivedFilter::Only;
-    others[1].location.as_mut().unwrap().nested = false;
+    others[1].parent.as_mut().unwrap().nested = false;
     others[2].tags.push(unused);
     others[3].fields[0].value = "50%".to_owned();
     others[4].field_min[0].value = "31".to_owned();
@@ -230,7 +230,7 @@ async fn locations_are_managed_and_read_as_a_tree() {
     let attic = client.create_location(&LocationDraft::new("attic")).await;
     let attic = attic.unwrap().id;
     let mut draft = ItemDraft::new("saw");
-    draft.location_id = Some(attic);
+    draft.parent_id = Some(attic);
     let item = client.create_item(&draft).await.unwrap().id;
 
     let move_in = LocationPatch {
@@ -248,15 +248,12 @@ async fn locations_are_managed_and_read_as_a_tree() {
     assert_refused(kept.await, 409, "not_empty");
     let reassigned = client.delete_location(attic, DeleteMode::ReassignTo(house));
     reassigned.await.unwrap();
-    assert_eq!(
-        client.get_item(item).await.unwrap().location_id,
-        Some(house)
-    );
+    assert_eq!(client.get_item(item).await.unwrap().parent_id, Some(house));
     client
         .delete_location(house, DeleteMode::Unlink)
         .await
         .unwrap();
-    assert_eq!(client.get_item(item).await.unwrap().location_id, None);
+    assert_eq!(client.get_item(item).await.unwrap().parent_id, None);
 }
 
 #[tokio::test]

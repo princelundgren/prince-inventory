@@ -218,7 +218,7 @@ async fn noting_uploads() -> (String, Arc<Mutex<Vec<String>>>) {
         }
         Json(
             json!({"id": 4, "name": "Drill", "description": "", "quantity": 1,
-            "location_id": null, "extra": {}, "archived": false,
+            "parent_id": null, "extra": {}, "archived": false,
             "created_at": "", "updated_at": ""}),
         )
         .into_response()

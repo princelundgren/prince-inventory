@@ -24,7 +24,7 @@ export function LocationPanel({ filter, onChange, headerStart }: BuiltInPanelPro
         <LocationSelector
           label="Location"
           tree={tree.data}
-          value={filter.location?.toString() ?? ''}
+          value={filter.parent?.toString() ?? ''}
           onChange={(location) =>
             onChange(inLocation(filter, location === '' ? undefined : Number(location)))
           }

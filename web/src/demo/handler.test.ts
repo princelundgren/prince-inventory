@@ -123,19 +123,19 @@ describe('demo handler and store', () => {
     expect(allItems.total).toBe(300);
 
     const garageDirect = await handleDemoRequest<PageItem>(
-      '/api/v1/items?location=1&limit=200',
+      '/api/v1/items?parent=1&limit=200',
       { method: 'GET' },
       store,
     );
     const garageNested = await handleDemoRequest<PageItem>(
-      '/api/v1/items?location=1&nested=true&limit=200',
+      '/api/v1/items?parent=1&nested=true&limit=200',
       { method: 'GET' },
       store,
     );
     expect(garageNested.total).toBeGreaterThan(garageDirect.total);
     expect(garageNested.items.some((item) => item.id === 20)).toBe(true);
     // Depth-4 location (Garage -> Workbench -> Top Drawer -> Hex Bits Tray, id 13) is included.
-    expect(garageNested.items.some((item) => item.location_id === 13)).toBe(true);
+    expect(garageNested.items.some((item) => item.parent_id === 13)).toBe(true);
 
     await expect(handleDemoRequest('/api/v1/items?nested=true', { method: 'GET' }, store)).rejects.toMatchObject({
       status: 422,
@@ -204,7 +204,7 @@ describe('demo handler and store', () => {
   test('creates, patches, adjusts quantity, tags, and deletes an item', async () => {
     const created = await handleDemoRequest<Item>(
       '/api/v1/items',
-      jsonInit('POST', { name: '  Digital Multimeter ', location_id: 2, extra: { brand: 'VoltCore' } }),
+      jsonInit('POST', { name: '  Digital Multimeter ', parent_id: 2, extra: { brand: 'VoltCore' } }),
       store,
     );
     expect(created.name).toBe('Digital Multimeter');
@@ -213,10 +213,10 @@ describe('demo handler and store', () => {
 
     const patched = await handleDemoRequest<Item>(
       `/api/v1/items/${created.id}`,
-      jsonInit('PATCH', { location_id: null, extra: { brand: null, warranty_months: 12 } }),
+      jsonInit('PATCH', { parent_id: null, extra: { brand: null, warranty_months: 12 } }),
       store,
     );
-    expect(patched.location_id).toBeNull();
+    expect(patched.parent_id).toBeNull();
     expect(patched.extra).toEqual({ condition: 'Good', warranty_months: 12 });
 
     const adjusted = await handleDemoRequest<Item>(
@@ -382,14 +382,14 @@ describe('demo handler and store', () => {
     // Reassign contents of Workbench (2) to Tool Cabinet (3)
     await handleDemoRequest('/api/v1/locations/2?mode=reassign_to&target=3', { method: 'DELETE' }, store);
     const drill = await handleDemoRequest<Item>('/api/v1/items/20', { method: 'GET' }, store);
-    expect(drill.location_id).toBe(3);
+    expect(drill.parent_id).toBe(3);
 
     // Unlink Garage (1): child locations move to top-level and direct items lose location
     await handleDemoRequest('/api/v1/locations/1?mode=unlink', { method: 'DELETE' }, store);
     const cabinet = await handleDemoRequest<Location>('/api/v1/locations/3', { method: 'GET' }, store);
     expect(cabinet.parent_id).toBeNull();
     const bicycle = await handleDemoRequest<Item>('/api/v1/items/9', { method: 'GET' }, store);
-    expect(bicycle.location_id).toBeNull();
+    expect(bicycle.parent_id).toBeNull();
   });
 
   test('manages custom fields, presets, reordering, and guarded deletion', async () => {
@@ -658,12 +658,12 @@ describe('demo handler and store', () => {
 
     // Scoped by location + nested + search query narrows brands compared to the unfiltered list
     const drillSearch = await handleDemoRequest<PageItem>(
-      '/api/v1/search?location=1&nested=true&q=drill',
+      '/api/v1/search?parent=1&nested=true&q=drill',
       { method: 'GET' },
       store,
     );
     const drillBrands = await handleDemoRequest<FieldValueCount[]>(
-      '/api/v1/fields/item/brand/values?location=1&nested=true&q=drill',
+      '/api/v1/fields/item/brand/values?parent=1&nested=true&q=drill',
       { method: 'GET' },
       store,
     );
@@ -705,7 +705,7 @@ describe('demo handler and store', () => {
     // Item-only filters on location fields -> 422
     for (const query of [
       'archived=include',
-      'location=1',
+      'parent=1',
       'nested=true',
       'tag=1',
       'tag_mode=any',
@@ -722,7 +722,7 @@ describe('demo handler and store', () => {
       handleDemoRequest('/api/v1/fields/item/brand/values?nested=true', { method: 'GET' }, store),
     ).rejects.toMatchObject({ status: 422, code: 'validation' });
     await expect(
-      handleDemoRequest('/api/v1/fields/item/brand/values?location=999', { method: 'GET' }, store),
+      handleDemoRequest('/api/v1/fields/item/brand/values?parent=999', { method: 'GET' }, store),
     ).rejects.toMatchObject({ status: 404, code: 'not_found' });
     await expect(
       handleDemoRequest(`/api/v1/fields/item/brand/values?q=${'a'.repeat(101)}`, { method: 'GET' }, store),
@@ -815,12 +815,12 @@ describe('demo handler and store', () => {
     }
 
     const drillMatches = await handleDemoRequest<PageItem>(
-      '/api/v1/search?location=1&nested=true&q=drill',
+      '/api/v1/search?parent=1&nested=true&q=drill',
       { method: 'GET' },
       store,
     );
     const scoped = await handleDemoRequest<TagCount[]>(
-      '/api/v1/tags/counts?location=1&nested=true&q=drill',
+      '/api/v1/tags/counts?parent=1&nested=true&q=drill',
       { method: 'GET' },
       store,
     );
@@ -1081,7 +1081,7 @@ describe('demo handler and store', () => {
     expect(seed.comments.filter((comment) => comment.updated_at !== comment.created_at)).toHaveLength(
       19,
     );
-    expect(seed.items.filter((item) => item.location_id === null)).toHaveLength(6);
+    expect(seed.items.filter((item) => item.parent_id === null)).toHaveLength(6);
     expect(
       seed.attachments
         .slice(0, 2)
@@ -1094,7 +1094,7 @@ describe('demo handler and store', () => {
       name: 'Impact driver',
       code: '0000000021',
       quantity: 1,
-      location_id: 2,
+      parent_id: 2,
       archived: false,
       created_at: '2025-02-15T08:00:00.000Z',
       updated_at: '2025-03-01T10:15:00.000Z',

@@ -447,7 +447,7 @@ mod tests {
         let mut exported = String::new();
         let mut export = service.export_inventory().await.unwrap();
         export.read_to_string(&mut exported).await.unwrap();
-        let shorter = exported.replace(r#""location_id":null,"#, "");
+        let shorter = exported.replace(r#""parent_id":null,"#, "");
         assert!(shorter.len() < exported.len());
         // Without the codes, which a restore makes and an export then writes.
         let mut older = exported.replace(r#""version":6"#, r#""version":5"#);
@@ -486,7 +486,7 @@ mod tests {
         let item = |description: String| {
             let item = json!({
                 "id": 1, "code": "0000000001", "name": "saw", "description": description, "quantity": 1,
-                "location_id": null, "extra": {}, "archived": false, "picture": null,
+                "parent_id": null, "extra": {}, "archived": false, "picture": null,
                 "image_ids": [], "primary_image_id": null, "created_at": TIME, "updated_at": TIME, "tag_ids": TAGS.collect::<Vec<_>>(),
             });
             item.to_string()
@@ -494,7 +494,7 @@ mod tests {
         let frame = item(String::new()).len();
         // Without the location, which an export writes, so that it is shorter here.
         let of_length = |length: usize| {
-            let item = item("a".repeat(length - frame)).replace(r#""location_id":null,"#, "");
+            let item = item("a".repeat(length - frame)).replace(r#""parent_id":null,"#, "");
             format!(
                 r#"{head},"people":[],"fields":[],"locations":[],"tags":{tags},"items":[{item}],"attachments":[],"comments":[]}}"#
             )

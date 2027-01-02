@@ -38,7 +38,7 @@ export interface FacetButtonSummary {
 
 /**
  * Builds disjunctive facet query params from `filter` by keeping all other active constraints
- * (`q`, `location`, `nested`, `archived`, other facets) while excluding this facet's own
+ * (`q`, `parent`, `nested`, `archived`, other facets) while excluding this facet's own
  * selection so sibling options retain accurate counts.
  */
 export function disjunctiveFilterParams(
@@ -73,8 +73,8 @@ export function disjunctiveFilterParams(
   if (filter.archived !== undefined) {
     params.archived = filter.archived;
   }
-  if (filter.location !== undefined) {
-    params.location = filter.location;
+  if (filter.parent !== undefined) {
+    params.parent = filter.parent;
   }
   if (filter.nested !== undefined) {
     params.nested = filter.nested;

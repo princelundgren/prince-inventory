@@ -45,7 +45,7 @@ const ITEM: Item = {
   name: 'Drill',
   description: '',
   quantity: 1,
-  location_id: null,
+  parent_id: null,
   extra: {},
   archived: false,
   image_ids: [],

@@ -19,13 +19,13 @@ function read(query: string) {
 
 test('an address and its filter say the same', () => {
   const address =
-    '/?q=red+drill&location=3&nested=true&tag=1&tag=2&tag_mode=any&field=voltage%3D12&field=note%3Da%26b&archived=only&offset=50';
+    '/?q=red+drill&parent=3&nested=true&tag=1&tag=2&tag_mode=any&field=voltage%3D12&field=note%3Da%26b&archived=only&offset=50';
 
   const filter = read(address.slice(2));
 
   expect(filter).toEqual({
     q: 'red drill',
-    location: 3,
+    parent: 3,
     nested: true,
     tag: [1, 2],
     tag_mode: 'any',
@@ -76,20 +76,20 @@ test('gives the error of a refused address back', () => {
 });
 
 test('a location is chosen together with the ones inside it', () => {
-  expect(listAddress(inLocation(read('q=drill'), 7))).toBe('/?q=drill&location=7&nested=true');
+  expect(listAddress(inLocation(read('q=drill'), 7))).toBe('/?q=drill&parent=7&nested=true');
 });
 
 test('another location keeps the other filters and starts at the first page', () => {
-  const filter = read('q=drill&location=3&nested=true&tag=1&offset=50');
+  const filter = read('q=drill&parent=3&nested=true&tag=1&offset=50');
 
-  expect(listAddress(inLocation(filter, 7))).toBe('/?q=drill&location=7&nested=true&tag=1');
+  expect(listAddress(inLocation(filter, 7))).toBe('/?q=drill&parent=7&nested=true&tag=1');
   expect(listAddress(inLocation(filter, undefined))).toBe('/?q=drill&tag=1');
 });
 
 test.each([
-  'location=garage',
-  'location=',
-  'location=-1',
+  'parent=garage',
+  'parent=',
+  'parent=-1',
   'tag=1&tag=x',
   'offset=1.5',
   'offset=9007199254740993',
@@ -99,7 +99,7 @@ test.each([
   'tag_mode=some',
   'tag_mode=',
   'tag_mode=all&tag_mode=any',
-  'location=1&location=2',
+  'parent=1&parent=2',
 ])('refuses %s', (query) => {
   expect(() => read(query)).toThrow(FilterError);
 });
