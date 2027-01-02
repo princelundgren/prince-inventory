@@ -84,6 +84,37 @@ async fn person(base: &str, cookie: &str) -> Value {
     response.json::<Value>().await.unwrap()["person"].take()
 }
 
+/// The `public_url` of the session answer of a server with `urls`, signed in and signed out.
+async fn public_url(urls: &[&str]) -> (Value, Value) {
+    let (base, service, _dir) = serve_with(ServerOptions {
+        public_urls: urls.iter().map(|url| url.parse().unwrap()).collect(),
+        ..ServerOptions::default()
+    })
+    .await;
+    let session = async |cookie: &str| {
+        let session = Client::new().get(format!("{base}/auth/session"));
+        let response = session.header("cookie", cookie).send().await.unwrap();
+        assert_eq!(response.status(), 200);
+        response.json::<Value>().await.unwrap()["public_url"].take()
+    };
+    assert_eq!(session("").await, Value::Null, "before setup");
+    service.set_first_password(PASSWORD).await.unwrap();
+    let signed_in = cookie(&log_in(&base, PASSWORD).send().await.unwrap());
+    (session(&signed_in).await, session("").await)
+}
+
+#[tokio::test]
+async fn the_session_names_the_first_public_url_once_signed_in() {
+    let two = public_url(&["https://a.example/", "https://b.example"]).await;
+    assert_eq!(two, (json!("https://a.example"), Value::Null));
+
+    let more_than_an_origin = public_url(&["https://user:secret@a.example:8443/app?q=1"]).await;
+    assert_eq!(more_than_an_origin.0, json!("https://a.example:8443"));
+
+    let none = public_url(&[]).await;
+    assert_eq!(none, (Value::Null, Value::Null));
+}
+
 #[tokio::test]
 async fn setup_sets_the_password_and_signs_in_once() {
     let (base, service, _dir) = first_run().await;

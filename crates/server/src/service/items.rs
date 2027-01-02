@@ -67,6 +67,15 @@ impl Service {
         fetch_item(&mut *self.pool.acquire().await?, id).await
     }
 
+    pub async fn item_by_code(&self, code: &LabelCode) -> ServiceResult<Item> {
+        let row = sqlx::query(select_items!("WHERE code = ?"))
+            .bind(code.as_str())
+            .fetch_optional(&self.pool)
+            .await?
+            .ok_or(ServiceError::CodeNotFound)?;
+        Ok(item_from_row(&row)?)
+    }
+
     /// Items that meet the filter, newest first.
     pub async fn list_items(
         &self,

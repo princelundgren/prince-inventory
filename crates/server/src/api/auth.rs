@@ -46,11 +46,16 @@ pub(super) async fn session(
         Some(host) if state != SignInState::SetupRequired => sign_in.offers_passkeys(host).await?,
         _ => false,
     };
+    let public_url = match state {
+        SignInState::SignedIn => sign_in.public_url(),
+        SignInState::SetupRequired | SignInState::SignedOut => None,
+    };
     Ok(axum::Json(SessionState {
         state,
         passkeys,
         name_needed: service.name_needed().await?,
         person,
+        public_url,
     }))
 }
 

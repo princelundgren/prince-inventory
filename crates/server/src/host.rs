@@ -28,6 +28,14 @@ pub struct PublicUrl {
 #[error("expected an http or https URL with a host, such as https://inventory.example.com")]
 pub struct PublicUrlError;
 
+impl PublicUrl {
+    /// The scheme, host and port, for paths to be appended to: the server is only at the root, and
+    /// a user name or password in the URL is nobody else's to read.
+    pub(crate) fn base(&self) -> String {
+        self.origin.origin().ascii_serialization()
+    }
+}
+
 impl FromStr for PublicUrl {
     type Err = PublicUrlError;
 

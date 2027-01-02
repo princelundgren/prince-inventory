@@ -2458,6 +2458,55 @@
         ]
       }
     },
+    "/api/v1/items/by-code/{code}": {
+      "get": {
+        "summary": "Read the item with a label code",
+        "operationId": "get_item_by_code",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "description": "The label code, in any case",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Item"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ]
+      }
+    },
     "/api/v1/items/ranges": {
       "get": {
         "summary": "Give the lowest and highest quantity, creation time and update time of the matching items",
@@ -6771,6 +6820,13 @@
                 "type": "null"
               }
             ]
+          },
+          "public_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The scheme, host and port of the first of the server's public URLs; null unless the state\nis `signed_in` and the server has one."
           },
           "state": {
             "$ref": "#/components/schemas/SignInState"

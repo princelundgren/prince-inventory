@@ -85,7 +85,7 @@ The archive becomes version 6, with no `locations`, and with each item's `code`.
 
 - `/api/v1/items` is the only record endpoint. `/locations` goes, and `GET items/tree` lists the containers, the archived ones only with `archived=include`, for naming where an archived record is.
 - `GET items/by-code/{code}` (`read`) answers with the record of a label code.
-- `GET auth/session` gives `public_url`, the first `--public-url`, to a signed-in session only.
+- `GET auth/session` gives `public_url`, the origin of the first `--public-url`, to a signed-in session only.
 - `location=` becomes `parent=`, still with `nested`, and `container=true|false` is added.
 - The filter buttons gain `container` and keep the key `location`, and at most 208 are pinned.
 - Fields, attachments and comments lose the entity type.

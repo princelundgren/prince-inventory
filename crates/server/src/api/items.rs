@@ -2,7 +2,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use prince_inventory_core::{
-    ArchivedFilter, Item, ItemDraft, ItemId, ItemPatch, ItemRanges, Page, PageRequest,
+    ArchivedFilter, Item, ItemDraft, ItemId, ItemPatch, ItemRanges, LabelCode, Page, PageRequest,
     QuantityAdjustment, TagMode,
 };
 use serde::Deserialize;
@@ -12,7 +12,7 @@ use super::extract::{FormQuery, JsonBody, PathParam, given};
 use super::item_filter::{FieldParameters, MatchingItemsQuery, PropertyParameters, item_filter};
 use super::problem::{ApiError, Problems};
 use super::{Created, created};
-use crate::service::Service;
+use crate::service::{Service, ServiceError};
 
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -159,6 +159,22 @@ pub(super) async fn get_item(
     PathParam(id): PathParam<i64>,
 ) -> Result<Json<Item>, ApiError> {
     Ok(Json(service.get_item(ItemId(id)).await?))
+}
+
+/// Read the item with a label code
+#[utoipa::path(
+    get,
+    path = "/items/by-code/{code}",
+    params(("code" = String, Path, description = "The label code, in any case")),
+    responses((status = 200, description = "The item", body = Item), Problems)
+)]
+pub(super) async fn get_item_by_code(
+    State(service): State<Service>,
+    PathParam(code): PathParam<String>,
+) -> Result<Json<Item>, ApiError> {
+    // Text that is no code is the code of no item.
+    let code = LabelCode::parse(&code).map_err(|_| ServiceError::CodeNotFound)?;
+    Ok(Json(service.item_by_code(&code).await?))
 }
 
 /// Change the members the patch names, RFC 7396
