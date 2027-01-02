@@ -1,13 +1,17 @@
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Button } from '@astryxdesign/core/Button';
+import { HStack } from '@astryxdesign/core/HStack';
 import { useAnnounce } from '@astryxdesign/core/hooks';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { Text } from '@astryxdesign/core/Text';
 import { Timestamp } from '@astryxdesign/core/Timestamp';
+import { Token } from '@astryxdesign/core/Token';
 import { useState } from 'react';
 import { revokeApiKey } from '../api/generated/client';
 import type { ApiKey } from '../api/generated/model';
 import { useWrite } from '../api/use-write';
+import { KeyIcon } from '../icons';
+import { IconTile } from './IconTile';
 import { SCOPES } from './scopes';
 
 export function KeyList({ keys }: { keys: ApiKey[] }) {
@@ -16,13 +20,19 @@ export function KeyList({ keys }: { keys: ApiKey[] }) {
       {keys.map((key) => (
         <ListItem
           key={key.id}
+          startContent={<IconTile icon={KeyIcon} />}
           label={<Text style={{ overflowWrap: 'anywhere' }}>{key.name}</Text>}
           description={
             <Text type="supporting">
-              {SCOPES[key.scope].label} · created <Timestamp value={key.created_at} format="date" />
+              Created <Timestamp value={key.created_at} format="date" />
             </Text>
           }
-          endContent={<RevokeButton apiKey={key} />}
+          endContent={
+            <HStack gap={2} vAlign="center">
+              <Token label={SCOPES[key.scope].label} size="sm" />
+              <RevokeButton apiKey={key} />
+            </HStack>
+          }
         />
       ))}
     </List>
