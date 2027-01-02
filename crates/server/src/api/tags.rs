@@ -1,14 +1,12 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use prince_inventory_core::{
-    ArchivedFilter, ItemId, Page, PageRequest, Tag, TagCount, TagDraft, TagId, TagMode,
-};
+use prince_inventory_core::{ItemId, Page, PageRequest, Tag, TagCount, TagDraft, TagId};
 use serde::Deserialize;
 use utoipa::IntoParams;
 
-use super::extract::{FormQuery, JsonBody, PathParam, QueryParams, given};
-use super::item_filter::{FieldParameters, item_filter};
+use super::extract::{FormQuery, JsonBody, PathParam, QueryParams};
+use super::item_filter::MatchingItemsQuery;
 use super::problem::{ApiError, Problems};
 use super::{Created, created};
 use crate::service::Service;
@@ -21,44 +19,6 @@ pub(super) struct TagListQuery {
     limit: Option<i64>,
     /// How many records to skip
     offset: Option<i64>,
-}
-
-#[derive(Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-#[serde(deny_unknown_fields)]
-pub(super) struct TagCountsQuery {
-    /// Words an item must all have; the last also matches as a prefix
-    #[serde(default, deserialize_with = "given")]
-    q: Option<String>,
-    /// Whether archived items count
-    #[serde(default)]
-    #[param(inline)]
-    archived: ArchivedFilter,
-    /// Only items in this location
-    #[serde(default, deserialize_with = "given")]
-    location: Option<i64>,
-    /// With `location`: whether items in the locations inside it count too
-    #[serde(default, deserialize_with = "given")]
-    nested: Option<bool>,
-    /// Only items with this tag; combined according to `tag_mode`
-    #[serde(default)]
-    tag: Vec<i64>,
-    /// How repeated `tag` parameters combine: `all` (default) or `any`
-    #[serde(default)]
-    #[param(inline)]
-    tag_mode: TagMode,
-    /// Only items whose custom field has this value, or has it among its choices, as `key=value`;
-    /// repeated values for the same key combine with OR, different keys with AND
-    #[serde(default)]
-    field: Vec<String>,
-    /// Only items whose integer or float custom field is at least this, as `key=number`; an item
-    /// must meet every bound
-    #[serde(default)]
-    field_min: Vec<String>,
-    /// Only items whose integer or float custom field is at most this, as `key=number`; an item
-    /// must meet every bound
-    #[serde(default)]
-    field_max: Vec<String>,
 }
 
 /// List tags by name
@@ -80,7 +40,7 @@ pub(super) async fn list_tags(
 #[utoipa::path(
     get,
     path = "/tags/counts",
-    params(TagCountsQuery),
+    params(MatchingItemsQuery),
     responses(
         (status = 200, description = "Tags with matching item counts, most used first", body = Vec<TagCount>),
         Problems
@@ -88,20 +48,9 @@ pub(super) async fn list_tags(
 )]
 pub(super) async fn list_tag_counts(
     State(service): State<Service>,
-    FormQuery(query): FormQuery<TagCountsQuery>,
+    FormQuery(query): FormQuery<MatchingItemsQuery>,
 ) -> Result<Json<Vec<TagCount>>, ApiError> {
-    let filter = item_filter(
-        query.archived,
-        query.location,
-        query.nested,
-        &query.tag,
-        query.tag_mode,
-        FieldParameters {
-            equal: &query.field,
-            min: &query.field_min,
-            max: &query.field_max,
-        },
-    )?;
+    let filter = query.filter()?;
     Ok(Json(
         service.list_tag_counts(&filter, query.q.as_deref()).await?,
     ))

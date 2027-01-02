@@ -72,6 +72,7 @@ fn openapi_prints_every_route_and_creates_no_files() {
         "post /api/v1/auth/passkeys/start",
         "delete /api/v1/auth/passkeys/{id}",
         "get /api/v1/items",
+        "get /api/v1/items/ranges",
         "post /api/v1/items",
         "get /api/v1/items/{id}",
         "patch /api/v1/items/{id}",

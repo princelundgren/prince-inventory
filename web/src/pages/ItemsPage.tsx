@@ -47,6 +47,7 @@ import { labelsAddress } from '../items/label';
 import { NARROW } from '../items/narrow-window';
 import { QuantityControl } from '../items/QuantityControl';
 import { rowLink } from '../items/row-link';
+import { isTextOnlyChange } from '../items/search-text';
 import { LocationLabel } from '../locations/LocationLabel';
 import { locationOptions, locationsQuery } from '../locations/locations-query';
 import { LoadingRegion } from './LoadingRegion';
@@ -225,7 +226,8 @@ function ItemsBody({ filter, view, onViewChange, shownLocation, heading }: Items
         </HStack>
       )}
       <ItemList
-        key={listAddress(alignedFilter)}
+        // The search is left out, so that the rows stay while it is typed.
+        key={listAddress({ ...alignedFilter, q: undefined })}
         filter={alignedFilter}
         view={view}
         pageSize={pageSize}
@@ -249,8 +251,8 @@ function FilterControls({
 }) {
   const navigate = useNavigate();
   const show = (changed: ItemFilter) => {
-    const address = listAddress(changed);
-    void navigate(address, { replace: address === listAddress(filter) });
+    // Typing replaces the history entry, so that Back leaves the search.
+    void navigate(listAddress(changed), { replace: isTextOnlyChange(filter, changed) });
   };
   return <ItemFilterBar filter={filter} total={total} onChange={show} rowEnd={rowEnd} />;
 }

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi, onTestFinished } from 'vitest';
 import type {
   ApiKey,
   Attachment,
@@ -57,7 +57,7 @@ describe('demo handler and store', () => {
 
   test('auth endpoints return signed-in demo state and reject unsupported auth mutations', async () => {
     const session = await handleDemoRequest<SessionState>('/api/v1/auth/session', { method: 'GET' }, store);
-    expect(session).toEqual({ state: 'signed_in', passkeys: false, name_needed: false, person: { id: 1, name: 'admin' } });
+    expect(session).toEqual({ state: 'signed_in', passkeys: false, name_needed: false, person: { id: 1, name: 'Demo User' } });
 
     const codes = await handleDemoRequest<CodesState>('/api/v1/auth/codes', { method: 'GET' }, store);
     expect(codes).toEqual({ on: false, recovery_codes_left: 0 });
@@ -66,7 +66,7 @@ describe('demo handler and store', () => {
     expect(passkeys).toEqual([]);
 
     const people = await handleDemoRequest('/api/v1/people', { method: 'GET' }, store);
-    expect(people).toEqual([{ id: 1, name: 'admin', joined: true }]);
+    expect(people).toEqual([{ id: 1, name: 'Demo User', joined: true }]);
 
     for (const [method, path, body] of [
       ['POST', '/api/v1/auth/logout', undefined],
@@ -159,6 +159,20 @@ describe('demo handler and store', () => {
       status: 404,
       code: 'not_found',
     });
+  });
+
+  test('matches every search word from the start of a word only', async () => {
+    const names = async (q: string) => {
+      const page = await handleDemoRequest<PageItem>(
+        `/api/v1/search?q=${q}`,
+        { method: 'GET' },
+        store,
+      );
+      return page.items.map((item) => item.name);
+    };
+
+    expect(await names('cord%20dri')).toContain('Cordless drill');
+    expect(await names('ordless')).not.toContain('Cordless drill');
   });
 
   test('searches across item names, tags, custom fields, and descriptions', async () => {
@@ -959,7 +973,7 @@ describe('demo handler and store', () => {
       store,
     );
     expect(added.body).toBe('Lubricated planetary gearbox');
-    expect(added.author).toEqual({ id: 1, name: 'admin', removed: false });
+    expect(added.author).toEqual({ id: 1, name: 'Demo User', removed: false });
     expect(initial.items[0]?.author).toEqual(added.author);
 
     const foundByNew = await handleDemoRequest<PageItem>(
@@ -1135,4 +1149,110 @@ describe('demo number bounds', () => {
 
     await expect(items(`field_max=${bound}`, store)).rejects.toMatchObject({ status: 422 });
   });
+});
+
+describe('demo item property filters', () => {
+  const list = (store: DemoStore, query: string) =>
+    handleDemoRequest<PageItem>(`/api/v1/items?limit=200&${query}`, { method: 'GET' }, store);
+  const names = async (store: DemoStore, query: string) =>
+    (await list(store, query)).items.map(({ name }) => name).sort();
+
+  /** The demo store with two more items, made later than every seeded one. */
+  function twoItems(): DemoStore {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2090-01-01T23:00:00Z'));
+      const store = new DemoStore();
+      store.createItem({ name: 'Ångstrykjärn', quantity: 2 });
+      store.createItem({ name: 'Empty jar', quantity: 0 });
+      return store;
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  test('finds items by a part of the name in any case', async () => {
+    expect(await names(twoItems(), `name=${encodeURIComponent('ÅNG')}`)).toEqual(['Ångstrykjärn']);
+  });
+
+  test('gives the ends of the matching items', async () => {
+    const store = twoItems();
+    const ranges = (query: string) =>
+      handleDemoRequest(`/api/v1/items/ranges?${query}`, { method: 'GET' }, store);
+    const since = 'created_from=2090-01-01T00:00:00Z';
+    const added = { low: '2090-01-01T23:00:00.000Z', high: '2090-01-01T23:00:00.000Z' };
+    expect(await ranges(since)).toEqual({
+      quantity: { low: 0, high: 2 },
+      created_at: added,
+      updated_at: added,
+    });
+    expect(await ranges(`${since}&quantity_min=1`)).toMatchObject({ quantity: { low: 2, high: 2 } });
+    expect(await ranges(`${since}&q=`)).toEqual({
+      quantity: null,
+      created_at: null,
+      updated_at: null,
+    });
+  });
+
+  test('includes both days of a date field range', async () => {
+    const store = twoItems();
+    store.createField('item', 'filed', {
+      name: 'Filed',
+      field_type: 'date',
+      unit: null,
+      choices: [],
+      multi_choice: false,
+      default_value: null,
+      sort_order: 99,
+    });
+    store.createItem({ name: 'Filed lamp', extra: { filed: '2027-01-02' } });
+    const both = 'field_min=filed%3D2027-01-02&field_max=filed%3D2027-01-02';
+    expect(await names(store, both)).toEqual(['Filed lamp']);
+    expect(await names(store, 'field_max=filed%3D2027-01-01')).toEqual([]);
+    await expect(list(store, 'field_min=filed%3D2027')).rejects.toMatchObject({ status: 422 });
+  });
+
+  test('includes both ends of a quantity range', async () => {
+    const store = twoItems();
+    const since = 'created_from=2090-01-01T00:00:00Z';
+    expect(await names(store, `${since}&quantity_max=0`)).toEqual(['Empty jar']);
+    expect(await names(store, `${since}&quantity_min=2&quantity_max=2`)).toEqual(['Ångstrykjärn']);
+    await expect(list(store, 'quantity_min=-1')).rejects.toMatchObject({ status: 422 });
+  });
+
+  test('includes the instant a range starts at and excludes the one it ends before', async () => {
+    const store = twoItems();
+    const both = ['Empty jar', 'Ångstrykjärn'];
+    expect(await names(store, 'created_from=2090-01-01T23:00:00Z')).toEqual(both);
+    expect(await names(store, `created_from=${encodeURIComponent('2090-01-02T00:00:00+01:00')}`)).toEqual(both);
+    expect(await names(store, 'created_from=2090-01-01T00:00:00Z&created_before=2090-01-01T23:00:00Z')).toEqual([]);
+    expect(await names(store, 'updated_from=2090-01-01T23:00:00Z')).toEqual(both);
+    await expect(list(store, 'created_from=now')).rejects.toMatchObject({ status: 422 });
+    await expect(list(store, 'updated_before=2090-01-02')).rejects.toMatchObject({ status: 422 });
+  });
+
+  test('applies the property filters to search, field values and tag counts', async () => {
+    const store = twoItems();
+    const get = <T>(url: string) => handleDemoRequest<T>(url, { method: 'GET' }, store);
+    const found = await get<PageItem>('/api/v1/search?q=empty&quantity_min=1&created_from=2090-01-01T00:00:00Z');
+    expect(found.items).toEqual([]);
+    expect(await get<TagCount[]>('/api/v1/tags/counts?name=nothing-is-called-this')).toEqual([]);
+    expect(
+      await get<FieldValueCount[]>('/api/v1/fields/item/condition/values?name=nothing-is-called-this'),
+    ).toEqual([]);
+  });
+});
+
+test('fills a date field defaulting to today with the browser’s date', () => {
+  onTestFinished(() => void vi.useRealTimers());
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(2027, 0, 5, 23, 30));
+  const store = new DemoStore();
+  const draft = { name: 'Checked', field_type: 'date', default_value: 'today' } as const;
+  store.createField('item', 'checked', draft);
+  store.createField('location', 'checked', draft);
+
+  expect(store.createItem({ name: 'Drill' }).extra).toMatchObject({ checked: '2027-01-05' });
+  expect(store.createLocation({ name: 'Shed' }).extra).toMatchObject({ checked: '2027-01-05' });
+  expect(() => store.createItem({ name: 'Saw', extra: { checked: 'today' } })).toThrow(ApiError);
 });

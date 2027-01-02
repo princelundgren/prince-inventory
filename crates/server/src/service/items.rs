@@ -1,7 +1,8 @@
 use prince_inventory_core::{
     AttachmentId, AttachmentTarget, CommentTarget, EntityType, Item, ItemDraft, ItemFilter, ItemId,
-    ItemPatch, LocationId, MAX_ORDERED_PICTURES, Page, PageRequest, PictureId, Quantity,
-    ValidationError, check_extra_size, inline_image_mime, validate_description, validate_name,
+    ItemPatch, ItemRanges, LocationId, MAX_ORDERED_PICTURES, Page, PageRequest, PictureId,
+    Quantity, Span, ValidationError, check_extra_size, inline_image_mime, validate_description,
+    validate_name,
 };
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
@@ -11,6 +12,7 @@ use super::attachments::{delete_attachment_rows, run_to_completion};
 use super::comments::delete_comment_rows;
 use super::fields::{check_record_extra_patch, extra_for_new_record};
 use super::item_filter::{Conditions, meets_filter};
+use super::search::{check_query_len, match_expression};
 use super::tags::replace_item_tags;
 use super::{Entity, Service, ServiceError, ServiceResult, require};
 
@@ -81,7 +83,7 @@ impl Service {
         let select = select_items!(
             "WHERE ",
             meets_filter!(),
-            " ORDER BY items.id DESC LIMIT ?9 OFFSET ?10"
+            " ORDER BY items.id DESC LIMIT ?16 OFFSET ?17"
         );
         let rows = conditions
             .bind(sqlx::query(select))
@@ -91,6 +93,72 @@ impl Service {
             .await?;
         let items = rows.iter().map(item_from_row).collect::<Result<_, _>>()?;
         Ok(page.answer(items, total))
+    }
+
+    /// The lowest and highest quantity, creation time and update time among the items matching
+    /// `filter` and the optional `query`.
+    pub async fn item_ranges(
+        &self,
+        filter: &ItemFilter,
+        query: Option<&str>,
+    ) -> ServiceResult<ItemRanges> {
+        if let Some(raw) = query {
+            check_query_len(raw)?;
+        }
+        let mut tx = self.pool.begin().await?;
+        let conditions = Conditions::look_up(&mut tx, filter).await?;
+        macro_rules! ranges_sql {
+            ($from:literal, $matches:literal) => {
+                concat!(
+                    "SELECT MIN(items.quantity), MAX(items.quantity), \
+                     MIN(items.created_at), MAX(items.created_at), \
+                     MIN(items.updated_at), MAX(items.updated_at) ",
+                    $from,
+                    " WHERE ",
+                    $matches,
+                    meets_filter!()
+                )
+            };
+        }
+        let row = match query {
+            Some(raw) => {
+                let Some(expression) = match_expression(raw) else {
+                    return Ok(ItemRanges {
+                        quantity: None,
+                        created_at: None,
+                        updated_at: None,
+                    });
+                };
+                let sql = ranges_sql!(
+                    "FROM item_search JOIN items ON items.id = item_search.rowid",
+                    "item_search MATCH ?16 AND "
+                );
+                conditions
+                    .bind(sqlx::query(sql))
+                    .bind(&expression)
+                    .fetch_one(&mut *tx)
+                    .await?
+            }
+            None => {
+                let sql = ranges_sql!("FROM items", "");
+                conditions
+                    .bind(sqlx::query(sql))
+                    .fetch_one(&mut *tx)
+                    .await?
+            }
+        };
+        let time = |low, high| -> sqlx::Result<Option<Span<String>>> {
+            let low: Option<String> = row.try_get(low)?;
+            let high: Option<String> = row.try_get(high)?;
+            Ok(low.zip(high).map(|(low, high)| Span { low, high }))
+        };
+        let lowest: Option<i64> = row.try_get(0)?;
+        let highest: Option<i64> = row.try_get(1)?;
+        Ok(ItemRanges {
+            quantity: lowest.zip(highest).map(|(low, high)| Span { low, high }),
+            created_at: time(2, 3)?,
+            updated_at: time(4, 5)?,
+        })
     }
 
     /// Changes what the patch names and leaves the rest, a concurrently adjusted quantity

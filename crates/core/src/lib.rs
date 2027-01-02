@@ -135,10 +135,12 @@ pub enum ValidationError {
     },
     #[error("there is no field '{key}'")]
     UnknownField { key: String },
-    #[error("field '{}' holds no numbers, so it takes no minimum or maximum", key.as_str())]
-    NotANumberField { key: FieldKey },
+    #[error("field '{}' holds no numbers or dates, so it takes no minimum or maximum", key.as_str())]
+    NotARangeField { key: FieldKey },
     #[error("a field filter must have the form key=value")]
     InvalidFieldFilter,
+    #[error("'{0}' is not a timestamp such as 2027-01-31T00:00:00Z")]
+    InvalidTimestamp(String),
     #[error("nested is only taken together with location")]
     NestedWithoutLocation,
     #[error("filters apply only to item fields")]
@@ -148,7 +150,9 @@ pub enum ValidationError {
         max = MAX_FILTER_VALUES
     )]
     TooManyFilterValues,
-    #[error("a filter button is tag, archived or field:<key>")]
+    #[error(
+        "a filter button is tag, archived, name, location, quantity, created, updated or field:<key>"
+    )]
     InvalidFilterButton,
     #[error("a filter button can be given once")]
     DuplicateFilterButton,

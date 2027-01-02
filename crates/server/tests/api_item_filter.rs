@@ -3,7 +3,9 @@ mod common;
 use common::{define, problem, serve};
 use prince_inventory_core::{
     EntityType, FieldDraft, FieldKey, FieldType, Item, ItemDraft, LocationDraft, LocationId, Page,
+    Quantity,
 };
+use prince_inventory_server::db;
 use prince_inventory_server::service::Service;
 use serde_json::{Value, json};
 
@@ -302,6 +304,7 @@ async fn the_api_document_lists_the_filters_as_repeatable() {
         "/api/v1/search",
         "/api/v1/fields/{entity_type}/{key}/values",
         "/api/v1/tags/counts",
+        "/api/v1/items/ranges",
     ] {
         let parameters = document["paths"][path]["get"]["parameters"]
             .as_array()
@@ -318,4 +321,207 @@ async fn the_api_document_lists_the_filters_as_repeatable() {
             schema_type(name);
         }
     }
+}
+
+/// The names the list answers for `query`, sorted.
+async fn listed(base: &str, query: &str) -> Vec<String> {
+    let request = common::http().get(format!("{base}/items?{query}"));
+    let answer = request.send().await.unwrap();
+    assert_eq!(answer.status(), 200, "{query}");
+    let page: Page<Item> = answer.json().await.unwrap();
+    let mut names: Vec<String> = page.items.into_iter().map(|item| item.name).collect();
+    names.sort_unstable();
+    names
+}
+
+#[tokio::test]
+async fn a_name_filter_finds_any_part_of_a_name_ignoring_case() {
+    let (base, service, _dir) = serve().await;
+    for name in ["Ångstrykjärn", "Angle grinder"] {
+        service.create_item(&ItemDraft::new(name)).await.unwrap();
+    }
+
+    assert_eq!(listed(&base, "name=%C3%85NG").await, ["Ångstrykjärn"]);
+    assert_eq!(listed(&base, "name=STRYKJ%C3%84").await, ["Ångstrykjärn"]);
+    assert_eq!(listed(&base, "name=rind").await, ["Angle grinder"]);
+    assert_eq!(listed(&base, "name=saw").await, [""; 0]);
+    assert_eq!(listed(&base, "name=%20").await.len(), 2);
+}
+
+#[tokio::test]
+async fn quantity_bounds_include_the_bound() {
+    let (base, service, _dir) = serve().await;
+    for (name, quantity) in [("none", 0), ("pair", 2), ("many", 9)] {
+        let mut draft = ItemDraft::new(name);
+        draft.quantity = Quantity::new(quantity).unwrap();
+        service.create_item(&draft).await.unwrap();
+    }
+
+    assert_eq!(listed(&base, "quantity_max=0").await, ["none"]);
+    assert_eq!(
+        listed(&base, "quantity_min=2&quantity_max=2").await,
+        ["pair"]
+    );
+    assert_eq!(listed(&base, "quantity_min=2").await, ["many", "pair"]);
+}
+
+#[tokio::test]
+async fn dates_count_from_an_instant_up_to_but_not_including_another() {
+    let (base, service, dir) = serve().await;
+    service.create_item(&ItemDraft::new("lamp")).await.unwrap();
+    let url = format!("sqlite://{}", dir.path().join("inventory.db").display());
+    let pool = db::connect_sqlite(&url).await.unwrap();
+    sqlx::query(
+        "UPDATE items SET created_at = '2027-01-01T23:00:00.000Z', \
+         updated_at = '2027-02-01T12:00:00.500Z'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    for (query, found) in [
+        ("created_from=2027-01-01T23:00:00Z", true),
+        ("created_from=2027-01-02T00:00:00%2B01:00", true),
+        ("created_from=2027-01-01T23:00:00.001Z", false),
+        ("created_before=2027-01-01T23:00:00Z", false),
+        ("created_from=2027-01-01T23:00:00.0001Z", false),
+        ("created_before=2027-01-01T23:00:00.0001Z", true),
+        ("created_before=2027-01-01T23:00:00.001Z", true),
+        ("updated_from=2027-02-01T12:00:00.500Z", true),
+        ("updated_from=2027-02-01T12:00:00.501Z", false),
+        ("updated_before=2027-02-01T12:00:00.500Z", false),
+        ("updated_before=2027-02-02T00:00:00Z", true),
+    ] {
+        assert_eq!(!listed(&base, query).await.is_empty(), found, "{query}");
+    }
+}
+
+#[tokio::test]
+async fn an_item_property_filter_that_cannot_be_read_is_refused() {
+    let (base, _service, _dir) = serve().await;
+    let long = format!("name={}", "x".repeat(101));
+
+    for query in [
+        long.as_str(),
+        "quantity_min=-1",
+        "created_from=now",
+        "created_from=2027-01-02",
+        "updated_before=2027-13-01T00:00:00Z",
+        "created_from=2027-01-31T00:00:00",
+        "created_from=2027-01-31T00:00",
+        "created_from=2027-02-31T00:00:00Z",
+        "created_from=2027-01-31T24:00:00Z",
+        "created_from=2027-01-31T00:00:00Z%20",
+        "created_from=2027-01-31T00:00:00Z%5BUTC%5D",
+        "created_from=2027-01-31T00:00:00,5Z",
+    ] {
+        let request = common::http().get(format!("{base}/items?{query}"));
+        let answer = request.send().await.unwrap();
+        problem(answer, 422, "validation").await;
+    }
+}
+
+#[tokio::test]
+async fn search_field_values_and_tag_counts_take_the_item_property_filters() {
+    let (base, service, _dir) = serve().await;
+    define(&service, EntityType::Item, "note", FieldType::Text).await;
+    let tag = service.create_tag("small").await.unwrap().id;
+    for (name, note) in [("part ring", "gold"), ("part nail", "iron")] {
+        let mut draft = ItemDraft::new(name);
+        draft.extra = json!({ "note": note }).as_object().unwrap().clone();
+        let item = service.create_item(&draft).await.unwrap().id;
+        service.add_item_tag(item, tag).await.unwrap();
+    }
+    let http = common::http();
+    let get = |path: &str| {
+        let request = http.get(format!("{base}/{path}"));
+        async move { request.send().await.unwrap().json::<Value>().await.unwrap() }
+    };
+
+    let found = get("search?q=part&name=ring").await;
+    let values = get("fields/item/note/values?name=ring").await;
+    let searched_values = get("fields/item/note/values?q=part&quantity_min=2").await;
+    let counts = get("tags/counts?name=ring").await;
+    let searched_counts = get("tags/counts?q=part&quantity_max=0").await;
+
+    assert_eq!(found["total"], 1);
+    assert_eq!(values, json!([{"value": "gold", "count": 1}]));
+    assert_eq!(searched_values, json!([]));
+    assert_eq!(counts[0]["count"], 1);
+    assert_eq!(searched_counts, json!([]));
+}
+
+#[tokio::test]
+async fn ranges_span_the_matching_items() {
+    let (base, service, dir) = serve().await;
+    for (name, quantity) in [("bolt", 0), ("nut", 2), ("nail", 9)] {
+        let mut draft = ItemDraft::new(name);
+        draft.quantity = Quantity::new(quantity).unwrap();
+        service.create_item(&draft).await.unwrap();
+    }
+    let url = format!("sqlite://{}", dir.path().join("inventory.db").display());
+    let pool = db::connect_sqlite(&url).await.unwrap();
+    sqlx::query(
+        "UPDATE items SET created_at = '2027-01-0' || id || 'T10:00:00.000Z', \
+         updated_at = '2027-02-0' || id || 'T10:00:00.000Z'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let get = async |query: &str| {
+        let request = common::http().get(format!("{base}/items/ranges?{query}"));
+        let answer = request.send().await.unwrap();
+        assert_eq!(answer.status(), 200, "{query}");
+        answer.json::<Value>().await.unwrap()
+    };
+    let nothing = json!({"quantity": null, "created_at": null, "updated_at": null});
+
+    assert_eq!(
+        get("").await,
+        json!({
+            "quantity": {"low": 0, "high": 9},
+            "created_at": {"low": "2027-01-01T10:00:00.000Z", "high": "2027-01-03T10:00:00.000Z"},
+            "updated_at": {"low": "2027-02-01T10:00:00.000Z", "high": "2027-02-03T10:00:00.000Z"},
+        })
+    );
+    assert_eq!(
+        get("quantity_min=1").await["quantity"],
+        json!({"low": 2, "high": 9})
+    );
+    assert_eq!(get("q=nu").await["quantity"], json!({"low": 2, "high": 2}));
+    assert_eq!(get("q=saw").await, nothing);
+    assert_eq!(get("q=").await, nothing);
+    assert_eq!(get("name=saw").await, nothing);
+}
+
+#[tokio::test]
+async fn date_field_bounds_include_the_day() {
+    let (base, service, _dir) = serve().await;
+    define(&service, EntityType::Item, "bought", FieldType::Date).await;
+    for (name, day) in [("old", "2026-12-31"), ("new", "2027-01-02")] {
+        let mut draft = ItemDraft::new(name);
+        draft.extra = json!({ "bought": day }).as_object().unwrap().clone();
+        service.create_item(&draft).await.unwrap();
+    }
+    service
+        .create_item(&ItemDraft::new("unknown"))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        listed(&base, "field_min=bought%3D2027-01-02").await,
+        ["new"]
+    );
+    assert_eq!(
+        listed(&base, "field_max=bought%3D2026-12-31").await,
+        ["old"]
+    );
+    assert_eq!(
+        listed(
+            &base,
+            "field_min=bought%3D2026-12-31&field_max=bought%3D2027-01-02"
+        )
+        .await,
+        ["new", "old"]
+    );
 }

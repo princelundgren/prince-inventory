@@ -4,6 +4,7 @@ import { disjunctiveFilterParams } from './facet-options';
 import { listAddress, readFilter } from './item-filter';
 import {
   boundsFromThumbs,
+  dayNumber,
   fieldBounds,
   numberFieldSummary,
   parseNumber,
@@ -213,5 +214,45 @@ describe('slider', () => {
       min: undefined,
       max: undefined,
     });
+  });
+});
+
+describe('ranges of days', () => {
+  const days = (...all: string[]) => sliderScale(all.map((day) => dayNumber(day)!), 'date')!;
+
+  test('numbers the calendar days one apart, across a year', () => {
+    expect(dayNumber('2027-01-01')! - dayNumber('2026-12-31')!).toBe(1);
+    expect(dayNumber('2027-02-30')).toBeUndefined();
+    expect(dayNumber('2027')).toBeUndefined();
+  });
+
+  test('slides one day at a step and writes the day a thumb stands on', () => {
+    const scale = days('2026-12-30', '2027-01-03', '2027-01-01');
+    expect(scale.last - scale.first).toBe(4);
+    expect(boundsFromThumbs(scale, {}, [scale.first + 2, scale.last - 1])).toEqual({
+      min: '2027-01-01',
+      max: '2027-01-02',
+    });
+  });
+
+  test('rests at an end for a typed day outside it, and keeps it', () => {
+    const scale = days('2027-01-01', '2027-01-31');
+    const bounds = { min: '2025-06-01' };
+    expect(thumbPositions(scale, bounds)).toEqual([scale.first, scale.last]);
+    expect(boundsFromThumbs(scale, bounds, [scale.first, scale.last - 1])).toEqual({
+      min: '2025-06-01',
+      max: '2027-01-30',
+    });
+  });
+
+  test('has no slider over a single day', () => {
+    expect(sliderScale([dayNumber('2027-01-01')!, dayNumber('2027-01-01')!], 'date')).toBeUndefined();
+  });
+
+  test('keeps the bounds of a date field that are days', () => {
+    const filter = { field_min: ['bought=2027-01-01'], field_max: ['bought=2027'] };
+    const known = withKnownBounds(filter, [field('bought', 'date')]);
+    expect(known).toEqual({ field_min: ['bought=2027-01-01'], field_max: undefined });
+    expect(fieldBounds(known, 'bought')).toEqual({ min: '2027-01-01', max: undefined });
   });
 });

@@ -23,12 +23,14 @@ import type {
   TagDraft,
 } from '../api/generated/model';
 import { SignInState } from '../api/generated/model';
+import { demoAuthor } from './seed';
 import { ApiError } from '../api/request';
 import pictures from '../../../pictures/index.json';
 import {
   DEFAULT_PAGE_LIMIT,
   type DemoStore,
   type FieldValueQueryOptions,
+  type PropertyOptions,
   getDemoStore,
 } from './store';
 
@@ -62,7 +64,7 @@ export async function handleDemoRequest<T>(
       state: SignInState.signed_in,
       passkeys: false,
       name_needed: false,
-      person: { id: 1, name: 'admin' },
+      person: { id: demoAuthor.id, name: demoAuthor.name },
     };
     return state as T;
   }
@@ -75,7 +77,7 @@ export async function handleDemoRequest<T>(
     return passkeys as T;
   }
   if (path === '/api/v1/people' && method === 'GET') {
-    const people: PersonSummary[] = [{ id: 1, name: 'admin', joined: true }];
+    const people: PersonSummary[] = [{ id: demoAuthor.id, name: demoAuthor.name, joined: true }];
     return people as T;
   }
   if (path === '/api/v1/auth/me/filter-buttons') {
@@ -123,6 +125,9 @@ export async function handleDemoRequest<T>(
     if (method === 'POST') {
       return store.createItem(readJson<ItemDraft>(init)) as T;
     }
+  }
+  if (path === '/api/v1/items/ranges' && method === 'GET') {
+    return store.itemRanges(readFieldValuesQuery(params)) as T;
   }
   const itemMatch = /^\/api\/v1\/items\/([^/]+)$/.exec(path);
   if (itemMatch) {
@@ -442,8 +447,38 @@ function readPaging(params: URLSearchParams): { limit: number; offset: number } 
   return { limit, offset };
 }
 
+const PROPERTY_PARAMETERS = [
+  'name',
+  'quantity_min',
+  'quantity_max',
+  'created_from',
+  'created_before',
+  'updated_from',
+  'updated_before',
+];
+
+function readProperties(params: URLSearchParams): PropertyOptions {
+  const text = (name: string): string | undefined => params.get(name) ?? undefined;
+  const whole = (name: string): number | undefined => {
+    const raw = text(name);
+    if (raw !== undefined && !/^-?\d+$/.test(raw)) {
+      throw new ApiError(400, 'invalid_request', `invalid ${name} value '${raw}'`);
+    }
+    return raw === undefined ? undefined : Number(raw);
+  };
+  return {
+    name: text('name'),
+    quantityMin: whole('quantity_min'),
+    quantityMax: whole('quantity_max'),
+    createdFrom: text('created_from'),
+    createdBefore: text('created_before'),
+    updatedFrom: text('updated_from'),
+    updatedBefore: text('updated_before'),
+  };
+}
+
 function readFieldValuesQuery(params: URLSearchParams): FieldValueQueryOptions | undefined {
-  const allowed = new Set(['q', 'archived', 'location', 'nested', 'tag', 'tag_mode', 'field', 'field_min', 'field_max']);
+  const allowed = new Set(['q', 'archived', 'location', 'nested', 'tag', 'tag_mode', 'field', 'field_min', 'field_max', ...PROPERTY_PARAMETERS]);
   for (const name of params.keys()) {
     if (!allowed.has(name)) {
       throw new ApiError(400, 'invalid_request', `unknown query parameter '${name}'`);
@@ -500,6 +535,7 @@ function readFieldValuesQuery(params: URLSearchParams): FieldValueQueryOptions |
     fields,
     fieldMin,
     fieldMax,
+    ...readProperties(params),
     archived: (archivedRaw ?? 'exclude') as ListItemsArchived,
   };
 }
@@ -544,6 +580,7 @@ function readItemQuery(params: URLSearchParams, includeQuery: boolean) {
     fields,
     fieldMin,
     fieldMax,
+    ...readProperties(params),
     archived: archivedRaw as ListItemsArchived,
     limit,
     offset,

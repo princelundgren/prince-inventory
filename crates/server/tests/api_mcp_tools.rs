@@ -223,6 +223,21 @@ async fn a_search_takes_words_and_filters_and_leaves_the_long_parts_out() {
         ),
         (json!({"field_min": ["volts=19"]}), vec![]),
         (json!({"field_max": ["volts=17"]}), vec![]),
+        (json!({"name": "DRI"}), vec!["drill"]),
+        (
+            json!({"quantity_min": 1, "quantity_max": 1}),
+            vec!["saw", "drill"],
+        ),
+        (json!({"quantity_max": 0}), vec![]),
+        (json!({"quantity_min": 2}), vec![]),
+        (
+            json!({"created_from": "2000-01-01T00:00:00Z", "updated_from": "2000-01-01T00:00:00Z"}),
+            vec!["saw", "drill"],
+        ),
+        (json!({"created_from": "2100-01-01T00:00:00Z"}), vec![]),
+        (json!({"updated_from": "2100-01-01T00:00:00Z"}), vec![]),
+        (json!({"created_before": "2000-01-01T00:00:00Z"}), vec![]),
+        (json!({"updated_before": "2000-01-01T00:00:00Z"}), vec![]),
         (json!({"archived": "only"}), vec!["anvil"]),
         (
             json!({"archived": "include"}),
@@ -254,6 +269,8 @@ async fn a_filter_the_api_refuses_is_refused_as_a_tool_error() {
         json!({"fields": ["color"]}),
         json!({"field_min": ["volts"]}),
         json!({"field_max": ["volts=1"]}),
+        json!({"quantity_min": -1}),
+        json!({"created_from": "now"}),
         json!({"archived": "yes"}),
     ] {
         let code = refusal(&base, "search_items", arguments.clone()).await;

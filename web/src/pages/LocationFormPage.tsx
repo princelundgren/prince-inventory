@@ -6,7 +6,7 @@ import { useParams } from 'react-router';
 import { createLocation, patchLocation } from '../api/generated/client';
 import type { FieldDefinition, Location, LocationNode } from '../api/generated/model';
 import { hasCode } from '../api/request';
-import { fieldTexts } from '../fields/field-form';
+import { newRecordTexts } from '../fields/field-form';
 import { FieldControls, usePendingTexts, useRefusedDates } from '../fields/FieldControls';
 import { fieldLabel } from '../fields/field-values';
 import { locationFieldsQuery } from '../fields/fields-query';
@@ -35,7 +35,7 @@ export function NewLocationPage() {
   if (start === undefined) {
     return <NotLoaded title="Could not get the form" queries={[fields, tree]} />;
   }
-  const opened = { ...EMPTY_LOCATION, fields: fieldTexts({}, start.fields) };
+  const opened = { ...EMPTY_LOCATION, fields: newRecordTexts(start.fields) };
   return <LocationFields opened={opened} {...start} />;
 }
 
@@ -86,13 +86,15 @@ function LocationFields({ location, opened: firstOpened, fields, tree }: Locatio
   const containers = useMemo(() => withoutLocation(tree, location?.id), [tree, location?.id]);
   const queryClient = useQueryClient();
   const change = (changed: Partial<LocationForm>) => setForm((form) => ({ ...form, ...changed }));
-  const changes = locationChanges(opened, form, fields);
+  const edited = locationChanges(opened, form, fields);
+  // A new location sends all that is filled in, also what the form opened with.
+  const changes = location === undefined ? locationChanges(EMPTY_LOCATION, form, fields) : edited;
   const { patch, fieldProblems } = changes;
 
   return (
     <FormPage
       title={location === undefined ? 'New location' : `Edit ${location.name}`}
-      hasChanges={hasChanges(changes) || hasRefusedDate || hasPendingText}
+      hasChanges={hasChanges(edited) || hasRefusedDate || hasPendingText}
       check={() => {
         setIsChecked(true);
         return fieldProblems.size === 0 && !hasRefusedDate;

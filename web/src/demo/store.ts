@@ -18,6 +18,7 @@ import type {
   Item,
   ItemDraft,
   ItemPatch,
+  ItemRanges,
   ListItemsArchived,
   ListItemsTagMode,
   Location,
@@ -37,6 +38,7 @@ import type {
   TagDraft,
 } from '../api/generated/model';
 import { ApiError } from '../api/request';
+import { localToday, TODAY } from '../fields/field-form';
 import { registerAttachmentUrlResolver } from '../files/files-query';
 import {
   clearDemoAttachmentUrls,
@@ -45,7 +47,7 @@ import {
   setDemoAttachmentUrl,
 } from './attachment-urls';
 import { createDemoSeed, demoAuthor } from './seed';
-import { isNumberField, parseNumber } from '../items/number-range';
+import { dayNumber, isRangeField, parseNumber } from '../items/number-range';
 
 const MAX_NAME_LEN = 255;
 const MAX_DESCRIPTION_LEN = 16384;
@@ -154,14 +156,68 @@ function presetChoice(
   };
 }
 
+/** Whether an item's name, quantity and dates are what the options ask for. */
+function propertyFilter(options: PropertyOptions): (item: Item) => boolean {
+  const { quantityMin = 0, quantityMax = Infinity } = options;
+  if (quantityMin < 0 || quantityMax < 0) {
+    throw new ApiError(422, 'validation', 'quantity cannot be negative');
+  }
+  const name = options.name?.trim().toLowerCase() ?? '';
+  if ([...name].length > 100) {
+    throw new ApiError(422, 'validation', 'name filter is too long');
+  }
+  const createdFrom = readInstant(options.createdFrom) ?? -Infinity;
+  const createdBefore = readInstant(options.createdBefore) ?? Infinity;
+  const updatedFrom = readInstant(options.updatedFrom) ?? -Infinity;
+  const updatedBefore = readInstant(options.updatedBefore) ?? Infinity;
+  return (item) => {
+    const created = Date.parse(item.created_at);
+    const updated = Date.parse(item.updated_at);
+    return (
+      item.name.toLowerCase().includes(name) &&
+      item.quantity >= quantityMin &&
+      item.quantity <= quantityMax &&
+      created >= createdFrom &&
+      created < createdBefore &&
+      updated >= updatedFrom &&
+      updated < updatedBefore
+    );
+  };
+}
+
+function readInstant(given: string | undefined): number | undefined {
+  if (given === undefined) {
+    return undefined;
+  }
+  const instant = /^\d{4}-\d{2}-\d{2}T/.test(given) ? Date.parse(given) : Number.NaN;
+  if (Number.isNaN(instant)) {
+    throw new ApiError(422, 'validation', `'${given}' is not a timestamp`);
+  }
+  return instant;
+}
+
 function searchTokens(q: string): string[] {
   return q
     .toLowerCase()
-    .split(/[\s\0-\x1f]+/)
-    .filter((word) => /[\p{L}\p{N}]/u.test(word));
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((word) => word !== '');
 }
 
-export interface ItemQueryOptions {
+function startsAWord(text: string, token: string): boolean {
+  return searchTokens(text).some((word) => word.startsWith(token));
+}
+
+export interface PropertyOptions {
+  name?: string;
+  quantityMin?: number;
+  quantityMax?: number;
+  createdFrom?: string;
+  createdBefore?: string;
+  updatedFrom?: string;
+  updatedBefore?: string;
+}
+
+export interface ItemQueryOptions extends PropertyOptions {
   q?: string;
   location?: number;
   nested?: boolean;
@@ -311,7 +367,7 @@ export class DemoStore {
     }
     for (const def of definitions) {
       if (!(def.key in extra) && def.default_value !== null && def.default_value !== undefined) {
-        extra[def.key] = clone(def.default_value);
+        extra[def.key] = defaultOf(def);
       }
     }
     const tagIds =
@@ -557,7 +613,7 @@ export class DemoStore {
     }
     for (const def of definitions) {
       if (!(def.key in extra) && def.default_value !== null && def.default_value !== undefined) {
-        extra[def.key] = clone(def.default_value);
+        extra[def.key] = defaultOf(def);
       }
     }
     const now = new Date().toISOString();
@@ -703,6 +759,25 @@ export class DemoStore {
     return paginate(list, limit, offset);
   }
 
+  itemRanges(options?: FieldValueQueryOptions): ItemRanges {
+    const matching = this.matchingItems(options);
+    const span = <T extends number | string>(values: T[]): { low: T; high: T } | null => {
+      const [first, ...rest] = values;
+      if (first === undefined) {
+        return null;
+      }
+      return {
+        low: rest.reduce((low, value) => (value < low ? value : low), first),
+        high: rest.reduce((high, value) => (value > high ? value : high), first),
+      };
+    };
+    return {
+      quantity: span(matching.map((item) => item.quantity)),
+      created_at: span(matching.map((item) => item.created_at)),
+      updated_at: span(matching.map((item) => item.updated_at)),
+    };
+  }
+
   listTagCounts(options?: FieldValueQueryOptions): TagCount[] {
     const matching = this.matchingItems(options);
 
@@ -836,6 +911,7 @@ export class DemoStore {
       throw new ApiError(422, 'validation', 'query is too long');
     }
     const filtered = this.filterItems({
+      ...options,
       location: options?.location,
       nested: options?.nested,
       tags: options?.tags ?? [],
@@ -1236,8 +1312,13 @@ export class DemoStore {
     const minimums = readBounds(options.fieldMin);
     const maximums = readBounds(options.fieldMax);
 
+    const meetsProperties = propertyFilter(options);
+
     const matches: Item[] = [];
     for (const item of this.items.values()) {
+      if (!meetsProperties(item)) {
+        continue;
+      }
       if (options.archived === 'exclude' && item.archived) {
         continue;
       }
@@ -1272,7 +1353,9 @@ export class DemoStore {
       }
       const meets = (bound: FieldBound, holds: (value: number, bound: number) => boolean) => {
         const value = item.extra[bound.key];
-        return typeof value === 'number' && holds(value, bound.number);
+        // A date field holds days, which compare as their numbers.
+        const held = typeof value === 'string' ? dayNumber(value) : value;
+        return typeof held === 'number' && holds(held, bound.number);
       };
       if (
         !minimums.every((minimum) => meets(minimum, (value, bound) => value >= bound)) ||
@@ -1303,16 +1386,16 @@ export class DemoStore {
     let totalScore = 0;
     for (const token of tokens) {
       let tokenScore = 0;
-      if (name.includes(token)) {
+      if (startsAWord(name, token)) {
         tokenScore += 4;
       }
-      if (tagNames.includes(token)) {
+      if (startsAWord(tagNames, token)) {
         tokenScore += 3;
       }
-      if (extraText.includes(token)) {
+      if (startsAWord(extraText, token)) {
         tokenScore += 2;
       }
-      if (description.includes(token) || commentText.includes(token)) {
+      if (startsAWord(description, token) || startsAWord(commentText, token)) {
         tokenScore += 1;
       }
       if (tokenScore === 0) {
@@ -1627,11 +1710,17 @@ function validateFieldDraft(draft: FieldDraft): Omit<FieldDefinition, 'entity_ty
     multi_choice: multiChoice,
     sort_order: draft.sort_order ?? 0,
   };
-  if (defaultValue !== null) {
+  const isToday = fieldType === 'date' && defaultValue === TODAY;
+  if (defaultValue !== null && !isToday) {
     try {
       validateFieldValue(candidate, defaultValue);
     } catch {
-      throw new ApiError(422, 'validation', `default value must be ${expectedValue(candidate)}`);
+      const orToday = fieldType === 'date' ? `, or ${TODAY}` : '';
+      throw new ApiError(
+        422,
+        'validation',
+        `default value must be ${expectedValue(candidate)}${orToday}`,
+      );
     }
   }
   return {
@@ -1643,6 +1732,11 @@ function validateFieldDraft(draft: FieldDraft): Omit<FieldDefinition, 'entity_ty
     multi_choice: multiChoice,
     sort_order: draft.sort_order ?? 0,
   };
+}
+
+/** What a new record gets; the demo has no server, so today is the browser's. */
+function defaultOf({ field_type, default_value }: FieldDefinition): unknown {
+  return field_type === 'date' && default_value === TODAY ? localToday() : clone(default_value);
 }
 
 function requireDefinedField(definitions: FieldDefinition[], key: string): FieldDefinition {
@@ -1793,15 +1887,17 @@ interface FieldBound {
 function parseFieldBound(definitions: FieldDefinition[], raw: string): FieldBound {
   const separator = raw.indexOf('=');
   if (separator <= 0) {
-    throw new ApiError(422, 'validation', `field bound '${raw}' must be key=number`);
+    throw new ApiError(422, 'validation', `field bound '${raw}' must be key=value`);
   }
   const def = requireDefinedField(definitions, raw.slice(0, separator));
-  if (!isNumberField(def)) {
-    throw new ApiError(422, 'validation', `field '${def.key}' holds no numbers`);
+  if (!isRangeField(def)) {
+    throw new ApiError(422, 'validation', `field '${def.key}' holds no numbers or dates`);
   }
-  const number = parseNumber(raw.slice(separator + 1));
+  const read = def.field_type === 'date' ? dayNumber : parseNumber;
+  const number = read(raw.slice(separator + 1));
   if (number === undefined) {
-    throw new ApiError(422, 'validation', `field '${def.key}' must be a number`);
+    const expected = def.field_type === 'date' ? 'a date' : 'a number';
+    throw new ApiError(422, 'validation', `field '${def.key}' must be ${expected}`);
   }
   return { key: def.key, number };
 }

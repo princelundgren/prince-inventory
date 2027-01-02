@@ -58,3 +58,8 @@ test('labels a field with its unit if it has one', () => {
   expect(fieldLabel(field('a', { name: 'Maker' }))).toBe('Maker');
   expect(fieldLabel(field('a', { name: 'Voltage', unit: 'V' }))).toBe('Voltage (V)');
 });
+
+test('words a date default of today, and leaves a text saying today', () => {
+  expect(valueText('today', field('a', { field_type: 'date' }))).toBe('today’s date');
+  expect(valueText('today', field('a', { field_type: 'text' }))).toBe('today');
+});

@@ -1,14 +1,28 @@
 import {
   ListItemsArchived,
   ListItemsTagMode,
+  type FieldDefinition,
   type SearchItemsParams,
+  type Tag,
 } from '../api/generated/model';
+import { dayStart } from './days';
 
 /** Maximum number of tag IDs or field filters the API accepts per request. */
 export const MAX_FILTER_VALUES = 20;
 
-/** What the item list shows. The address of the list holds it, under the names the API uses. */
-export type ItemFilter = Partial<Omit<SearchItemsParams, 'limit'>>;
+/** Longest search the API accepts, in characters. */
+export const MAX_SEARCH_LENGTH = 100;
+
+/**
+ * What the item list shows. The address of the list holds it, under the names the API uses, except
+ * the dates: it holds days, where the API takes timestamps.
+ */
+export type ItemFilter = Partial<
+  Omit<SearchItemsParams, 'limit' | 'created_before' | 'updated_before'>
+> & {
+  created_to?: string;
+  updated_to?: string;
+};
 
 /** An address with a value that its parameter cannot have. */
 export class FilterError extends Error {}
@@ -25,6 +39,13 @@ export function readFilter(params: URLSearchParams): ItemFilter {
     field_min: readAll(params, 'field_min', readText),
     field_max: readAll(params, 'field_max', readText),
     archived: readOne(params, 'archived', readArchived),
+    name: readOne(params, 'name', readText)?.trim() || undefined,
+    quantity_min: readOne(params, 'quantity_min', readWholeNumber),
+    quantity_max: readOne(params, 'quantity_max', readWholeNumber),
+    created_from: readOne(params, 'created_from', readDay),
+    created_to: readOne(params, 'created_to', readDay),
+    updated_from: readOne(params, 'updated_from', readDay),
+    updated_to: readOne(params, 'updated_to', readDay),
     offset: readOne(params, 'offset', readWholeNumber) || undefined,
   };
 }
@@ -92,6 +113,52 @@ export function withFieldValues(
   };
 }
 
+/**
+ * The filter without the tags and custom fields that no longer exist, and without the values a
+ * choice or yes-or-no field cannot hold. Tags or fields that are `undefined`, as while they load,
+ * are all kept.
+ */
+export function withoutUnknown(
+  filter: ItemFilter,
+  tags: readonly Tag[] | undefined,
+  fields: readonly FieldDefinition[] | undefined,
+): ItemFilter {
+  const result = { ...filter };
+  if (tags !== undefined) {
+    const known = filter.tag?.filter((id) => tags.some((tag) => tag.id === id));
+    result.tag = known?.length ? known : undefined;
+    result.tag_mode = known !== undefined && known.length > 1 ? filter.tag_mode : undefined;
+  }
+  if (fields !== undefined) {
+    const ofKnownFields = (entries: string[] | undefined) => {
+      const known = entries?.filter((entry) =>
+        fields.some((field) => entry.startsWith(`${field.key}=`)),
+      );
+      return known?.length ? known : undefined;
+    };
+    const values = ofKnownFields(filter.field)?.filter((entry) => canHold(fields, entry));
+    result.field = values?.length ? values : undefined;
+    result.field_min = ofKnownFields(filter.field_min);
+    result.field_max = ofKnownFields(filter.field_max);
+  }
+  return result;
+}
+
+/** Whether the field of a `key=value` entry can have that value, as far as its type limits it. */
+function canHold(fields: readonly FieldDefinition[], entry: string): boolean {
+  const end = entry.indexOf('=');
+  const field = fields.find(({ key }) => key === entry.slice(0, end));
+  const value = entry.slice(end + 1);
+  switch (field?.field_type) {
+    case 'choice':
+      return field.choices.includes(value);
+    case 'boolean':
+      return value === 'true' || value === 'false';
+    default:
+      return true;
+  }
+}
+
 /** The address of the list with this filter. An empty search and the first page are left out. */
 export function listAddress(filter: ItemFilter): string {
   const params = new URLSearchParams();
@@ -116,6 +183,8 @@ export const readWholeNumber: Read<number> = (value) => {
   const number = /^\d+$/.test(value) ? Number(value) : undefined;
   return Number.isSafeInteger(number) ? number : undefined;
 };
+
+const readDay: Read<string> = (value) => (dayStart(value) === undefined ? undefined : value);
 
 const readBoolean: Read<boolean> = (value) =>
   value === 'true' ? true : value === 'false' ? false : undefined;

@@ -10,7 +10,7 @@ use rmcp::{tool, tool_router};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::super::item_filter::{FieldParameters, item_filter};
+use super::super::item_filter::{FieldParameters, PropertyParameters, item_filter};
 use super::Mcp;
 use super::answer::{Answer, Args, Reply};
 use crate::service::{ItemDetails, LocationDetails};
@@ -60,8 +60,8 @@ struct CommentListArguments {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct SearchArguments {
-    /// Words an item must all have, in its name, description, tags, custom fields or comments; the
-    /// last also matches as a prefix. Forms of a word are not matched, so search for the singular,
+    /// Words an item must all have, in its name, description, tags, custom fields or comments, each
+    /// matching from the start of a word. Forms of a word are not matched, so search for the singular,
     /// or the start of the word, before saying that an item is not there. Leave out to list the
     /// newest items first
     #[serde(default)]
@@ -88,15 +88,31 @@ struct SearchArguments {
     #[serde(default)]
     #[schemars(length(max = MAX_FILTER_VALUES))]
     fields: Vec<String>,
-    /// Only items whose integer or float custom field is at least this, each as key=number; an
-    /// item must meet every bound
+    /// Only items whose number or date custom field is at least this, each as key=number or
+    /// key=2027-01-31; an item must meet every bound
     #[serde(default)]
     #[schemars(length(max = MAX_FILTER_VALUES))]
     field_min: Vec<String>,
-    /// Only items whose integer or float custom field is at most this, each as key=number
+    /// Only items whose number or date custom field is at most this, each as key=number or
+    /// key=2027-01-31
     #[serde(default)]
     #[schemars(length(max = MAX_FILTER_VALUES))]
     field_max: Vec<String>,
+    /// Only items with this in their name, ignoring case
+    #[schemars(length(max = MAX_SEARCH_QUERY_LEN))]
+    name: Option<String>,
+    /// Only items with at least this quantity
+    quantity_min: Option<i64>,
+    /// Only items with at most this quantity
+    quantity_max: Option<i64>,
+    /// Only items added at or after this time, as 2027-01-31T00:00:00Z or with an offset
+    created_from: Option<String>,
+    /// Only items added before this time
+    created_before: Option<String>,
+    /// Only items changed at or after this time
+    updated_from: Option<String>,
+    /// Only items changed before this time
+    updated_before: Option<String>,
 }
 
 /// An item as a search finds it, without the parts that can be long.
@@ -124,8 +140,8 @@ impl From<Item> for FoundItem {
 #[tool_router(router = read_tools, vis = "pub(super)")]
 impl Mcp {
     #[tool(
-        description = "Find items by words, location, tag, custom field or whether archived, \
-                       best match first, or list them. Answers one page and the total; get_item \
+        description = "Find items by words, name, location, tag, custom field, quantity, date \
+                       or whether archived, best match first, or list them. Answers one page and the total; get_item \
                        has an item's description and custom fields, and list_comments its \
                        comments, where a word may have matched",
         annotations(read_only_hint = true, open_world_hint = false)
@@ -146,6 +162,15 @@ impl Mcp {
                 equal: &arguments.fields,
                 min: &arguments.field_min,
                 max: &arguments.field_max,
+            },
+            PropertyParameters {
+                name: arguments.name.as_deref(),
+                quantity_min: arguments.quantity_min,
+                quantity_max: arguments.quantity_max,
+                created_from: arguments.created_from.as_deref(),
+                created_before: arguments.created_before.as_deref(),
+                updated_from: arguments.updated_from.as_deref(),
+                updated_before: arguments.updated_before.as_deref(),
             },
         )?;
         let found = if arguments.query.trim().is_empty() {

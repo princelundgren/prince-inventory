@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { FieldDefinition } from '../api/generated/model';
-import { fieldChanges, fieldTexts } from './field-form';
+import { fieldChanges, fieldTexts, newRecordTexts } from './field-form';
 
 function field(rest: Partial<FieldDefinition>): FieldDefinition {
   return {
@@ -94,4 +94,16 @@ test.each([
   ['url', ' https://example.com ', 'https://example.com'],
 ] as const)('reads for %s the text %o', (field_type, text, value) => {
   expect(fieldChanges({}, { field: text }, [field({ field_type })]).values).toEqual({ field: value });
+});
+
+test('starts a new record with today’s local date only in a date field defaulting to it', () => {
+  const definitions = [
+    field({ key: 'bought', field_type: 'date', default_value: 'today' }),
+    field({ key: 'fixed', field_type: 'date', default_value: '2026-03-04' }),
+    field({ key: 'note', default_value: 'today' }),
+  ];
+
+  const texts = newRecordTexts(definitions, new Date(2027, 0, 5, 23, 30));
+
+  expect(texts).toEqual({ bought: '2027-01-05', fixed: '', note: '' });
 });

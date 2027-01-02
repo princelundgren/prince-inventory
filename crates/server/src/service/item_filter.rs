@@ -1,8 +1,9 @@
 use std::collections::BTreeMap;
 
+use jiff::{RoundMode, Timestamp, TimestampRound, Unit};
 use prince_inventory_core::{
-    ArchivedFilter, EntityType, FieldDefinition, FieldFilter, ItemFilter, LocationFilter, TagMode,
-    ValidationError,
+    ArchivedFilter, EntityType, FieldDefinition, FieldFilter, ItemFilter, LocationFilter, Quantity,
+    TagMode, ValidationError,
 };
 use serde_json::Value;
 use sqlx::query::Query;
@@ -12,8 +13,8 @@ use sqlx::types::Json;
 use super::fields::{fetch_fields, json_path};
 use super::{Entity, ServiceResult, require};
 
-/// The SQL condition on `items` that [`Conditions::bind`] fills in. It takes parameters 1 to 8, so
-/// a query's own start at 9.
+/// The SQL condition on `items` that [`Conditions::bind`] fills in. It takes parameters 1 to 15, so
+/// a query's own start at 16.
 macro_rules! meets_filter {
     () => {
         "items.archived BETWEEN ?1 AND ?2 \
@@ -38,7 +39,14 @@ macro_rules! meets_filter {
              WHERE held.value >= bound.value ->> 1)) \
          AND NOT EXISTS (SELECT 1 FROM json_each(?8) bound WHERE NOT EXISTS ( \
              SELECT 1 FROM json_each(items.extra, bound.value ->> 0) held \
-             WHERE held.value <= bound.value ->> 1))"
+             WHERE held.value <= bound.value ->> 1)) \
+         AND (?9 IS NULL OR items.id IN (SELECT value FROM json_each(?9))) \
+         AND (?10 IS NULL OR items.quantity >= ?10) \
+         AND (?11 IS NULL OR items.quantity <= ?11) \
+         AND (?12 IS NULL OR items.created_at >= ?12) \
+         AND (?13 IS NULL OR items.created_at < ?13) \
+         AND (?14 IS NULL OR items.updated_at >= ?14) \
+         AND (?15 IS NULL OR items.updated_at < ?15)"
     };
 }
 pub(super) use meets_filter;
@@ -56,6 +64,12 @@ pub(super) struct Conditions {
     /// Each lower bound's JSON path and number
     field_min: Json<Vec<(String, Value)>>,
     field_max: Json<Vec<(String, Value)>>,
+    /// The items whose name matches; `None` without a name filter
+    named: Option<Json<Vec<i64>>>,
+    quantity_min: Option<i64>,
+    quantity_max: Option<i64>,
+    /// `created_from`, `created_before`, `updated_from` and `updated_before`, as stored timestamps
+    times: [Option<String>; 4],
 }
 
 impl Conditions {
@@ -89,6 +103,22 @@ impl Conditions {
             field_max = bounds(&filter.field_max, &definitions)?;
         }
         let fields: Vec<(String, Vec<Value>)> = grouped.into_iter().collect();
+        let named = match filter.name.as_deref().map(str::trim) {
+            Some(name) if !name.is_empty() => Some(Json(ids_by_name(conn, name).await?)),
+            _ => None,
+        };
+        let mut times: [Option<String>; 4] = Default::default();
+        let given = [
+            &filter.created_from,
+            &filter.created_before,
+            &filter.updated_from,
+            &filter.updated_before,
+        ];
+        for (stored, given) in times.iter_mut().zip(given) {
+            if let Some(given) = given {
+                *stored = Some(stored_timestamp(given)?);
+            }
+        }
         Ok(Self {
             archived: archived_range(filter.archived),
             locations,
@@ -97,6 +127,10 @@ impl Conditions {
             fields: Json(fields),
             field_min: Json(field_min),
             field_max: Json(field_max),
+            named,
+            quantity_min: filter.quantity_min.map(Quantity::get),
+            quantity_max: filter.quantity_max.map(Quantity::get),
+            times,
         })
     }
 
@@ -115,7 +149,49 @@ impl Conditions {
             .bind(&self.fields)
             .bind(&self.field_min)
             .bind(&self.field_max)
+            .bind(self.named.as_ref())
+            .bind(self.quantity_min)
+            .bind(self.quantity_max)
+            .bind(self.times[0].as_deref())
+            .bind(self.times[1].as_deref())
+            .bind(self.times[2].as_deref())
+            .bind(self.times[3].as_deref())
     }
+}
+
+/// The items whose name has `part` in it. Read here since SQLite folds the case of ASCII only.
+async fn ids_by_name(conn: &mut SqliteConnection, part: &str) -> ServiceResult<Vec<i64>> {
+    let part = part.to_lowercase();
+    let names: Vec<(i64, String)> = sqlx::query_as("SELECT id, name FROM items")
+        .fetch_all(conn)
+        .await?;
+    let matching = names
+        .into_iter()
+        .filter(|(_, name)| name.to_lowercase().contains(&part));
+    Ok(matching.map(|(id, _)| id).collect())
+}
+
+/// An RFC 3339 timestamp in the form the database stores, so that the two compare as text.
+fn stored_timestamp(given: &str) -> Result<String, ValidationError> {
+    let has_date_and_time = given.get(..11).is_some_and(|start| {
+        start.bytes().enumerate().all(|(index, byte)| match index {
+            4 | 7 => byte == b'-',
+            10 => byte == b'T',
+            _ => byte.is_ascii_digit(),
+        })
+    });
+    // `jiff` also reads a time zone in brackets and a decimal comma, which RFC 3339 has not.
+    let instant = (has_date_and_time && !given.contains(['[', ',']))
+        .then(|| given.parse::<Timestamp>().ok())
+        .flatten();
+    // Stored times are whole milliseconds, so rounding up keeps both `>=` and `<` exact.
+    let to_millisecond = TimestampRound::new()
+        .smallest(Unit::Millisecond)
+        .mode(RoundMode::Ceil);
+    instant
+        .and_then(|instant| instant.round(to_millisecond).ok())
+        .map(|instant| instant.strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string())
+        .ok_or_else(|| ValidationError::InvalidTimestamp(given.to_owned()))
 }
 
 fn bounds(

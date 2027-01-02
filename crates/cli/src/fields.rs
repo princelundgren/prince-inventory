@@ -89,7 +89,8 @@ pub struct FieldOptions {
     #[arg(long, value_name = "BOOL", action = ArgAction::Set)]
     multi_choice: Option<bool>,
 
-    /// What a new record gets; once for each choice of a field that takes several
+    /// What a new record gets; once for each choice of a field that takes several; `today` for a
+    /// date field is the day, in UTC, that the record is created
     #[arg(long, value_name = "VALUE", allow_negative_numbers = true)]
     default_value: Vec<String>,
 

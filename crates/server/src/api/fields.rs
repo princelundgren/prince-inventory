@@ -8,7 +8,7 @@ use serde::Deserialize;
 use utoipa::IntoParams;
 
 use super::extract::{FormQuery, JsonBody, PathParam, QueryParams, given};
-use super::item_filter::{FieldParameters, item_filter};
+use super::item_filter::{FieldParameters, PropertyParameters, item_filter};
 use super::problem::{ApiError, Problems};
 use super::{Created, created};
 use crate::service::Service;
@@ -17,7 +17,7 @@ use crate::service::Service;
 #[into_params(parameter_in = Query)]
 #[serde(deny_unknown_fields)]
 pub(super) struct FieldValuesQuery {
-    /// Words an item must all have; the last also matches as a prefix (item fields only)
+    /// Words an item must all have, each matching from the start of a word (item fields only)
     #[serde(default, deserialize_with = "given")]
     q: Option<String>,
     /// Whether archived items count (item fields only)
@@ -41,14 +41,35 @@ pub(super) struct FieldValuesQuery {
     /// repeated values for the same key combine with OR, different keys with AND (item fields only)
     #[serde(default)]
     field: Vec<String>,
-    /// Only items whose integer or float custom field is at least this, as `key=number`; an item
-    /// must meet every bound (item fields only)
+    /// Only items whose number or date custom field is at least this, as `key=number` or
+    /// `key=2027-01-31`; an item must meet every bound (item fields only)
     #[serde(default)]
     field_min: Vec<String>,
-    /// Only items whose integer or float custom field is at most this, as `key=number`; an item
-    /// must meet every bound (item fields only)
+    /// Only items whose number or date custom field is at most this, as `key=number` or
+    /// `key=2027-01-31`; an item must meet every bound (item fields only)
     #[serde(default)]
     field_max: Vec<String>,
+    /// Only items with this in their name, ignoring case (item fields only)
+    #[serde(default, deserialize_with = "given")]
+    name: Option<String>,
+    /// Only items with at least this quantity (item fields only)
+    #[serde(default, deserialize_with = "given")]
+    quantity_min: Option<i64>,
+    /// Only items with at most this quantity (item fields only)
+    #[serde(default, deserialize_with = "given")]
+    quantity_max: Option<i64>,
+    /// Only items added at or after this time, as `2027-01-31T00:00:00Z` or with an offset (item fields only)
+    #[serde(default, deserialize_with = "given")]
+    created_from: Option<String>,
+    /// Only items added before this time (item fields only)
+    #[serde(default, deserialize_with = "given")]
+    created_before: Option<String>,
+    /// Only items changed at or after this time (item fields only)
+    #[serde(default, deserialize_with = "given")]
+    updated_from: Option<String>,
+    /// Only items changed before this time (item fields only)
+    #[serde(default, deserialize_with = "given")]
+    updated_before: Option<String>,
 }
 
 #[derive(Deserialize, IntoParams)]
@@ -159,7 +180,14 @@ pub(super) async fn list_field_values(
         || query.tag_mode.is_some()
         || !query.field.is_empty()
         || !query.field_min.is_empty()
-        || !query.field_max.is_empty();
+        || !query.field_max.is_empty()
+        || query.name.is_some()
+        || query.quantity_min.is_some()
+        || query.quantity_max.is_some()
+        || query.created_from.is_some()
+        || query.created_before.is_some()
+        || query.updated_from.is_some()
+        || query.updated_before.is_some();
     let values = match entity {
         EntityType::Location => {
             if has_item_filters {
@@ -180,6 +208,15 @@ pub(super) async fn list_field_values(
                     equal: &query.field,
                     min: &query.field_min,
                     max: &query.field_max,
+                },
+                PropertyParameters {
+                    name: query.name.as_deref(),
+                    quantity_min: query.quantity_min,
+                    quantity_max: query.quantity_max,
+                    created_from: query.created_from.as_deref(),
+                    created_before: query.created_before.as_deref(),
+                    updated_from: query.updated_from.as_deref(),
+                    updated_before: query.updated_before.as_deref(),
                 },
             )?;
             service

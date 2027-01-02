@@ -12,7 +12,7 @@ use prince_inventory_core::{
     ArchivedFilter, AttachmentTarget, CommentDraft, CommentTarget, DeleteMode, EntityType,
     FieldDeleteMode, FieldDraft, FieldFilter, FieldKey, FieldPreset, FieldType, FieldValueCount,
     Filename, ItemDraft, ItemFilter, ItemId, ItemPatch, LocationDraft, LocationFilter,
-    LocationPatch, MimeType, PageRequest, TagCount, TagDraft, TagMode,
+    LocationPatch, MimeType, PageRequest, Quantity, TagCount, TagDraft, TagMode,
 };
 use prince_inventory_server::service::Service;
 use tempfile::TempDir;
@@ -35,6 +35,10 @@ fn assert_refused<T: std::fmt::Debug>(result: Result<T, ClientError>, status: u1
         other => panic!("expected a {status} problem, got {other:?}"),
     }
 }
+
+/// Before and after every time a test can run at.
+const EARLY: &str = "2000-01-01T00:00:00Z";
+const LATE: &str = "2100-01-01T00:00:00+01:00";
 
 #[tokio::test]
 async fn health_answers() {
@@ -113,6 +117,13 @@ async fn every_part_of_a_filter_is_sent() {
         fields: vec![FieldFilter::parse("note=50% & a=b+c").unwrap()],
         field_min: vec![FieldFilter::parse("length=30").unwrap()],
         field_max: vec![FieldFilter::parse("length=30").unwrap()],
+        name: Some("SA".to_owned()),
+        quantity_min: Some(Quantity::ONE),
+        quantity_max: Some(Quantity::ONE),
+        created_from: Some(EARLY.to_owned()),
+        created_before: Some(LATE.to_owned()),
+        updated_from: Some(EARLY.to_owned()),
+        updated_before: Some(LATE.to_owned()),
     };
     let page = PageRequest::default();
 
@@ -136,20 +147,20 @@ async fn every_part_of_a_filter_is_sent() {
             .items,
         [saw]
     );
-    let mut others = [
-        all.clone(),
-        all.clone(),
-        all.clone(),
-        all.clone(),
-        all.clone(),
-        all,
-    ];
+    let mut others = vec![all; 13];
     others[0].archived = ArchivedFilter::Only;
     others[1].location.as_mut().unwrap().nested = false;
     others[2].tags.push(unused);
     others[3].fields[0].value = "50%".to_owned();
     others[4].field_min[0].value = "31".to_owned();
     others[5].field_max[0].value = "29".to_owned();
+    others[6].name = Some("drill".to_owned());
+    others[7].quantity_min = Some(Quantity::new(2).unwrap());
+    others[8].quantity_max = Some(Quantity::new(0).unwrap());
+    others[9].created_from = Some(LATE.to_owned());
+    others[10].created_before = Some(EARLY.to_owned());
+    others[11].updated_from = Some(LATE.to_owned());
+    others[12].updated_before = Some(EARLY.to_owned());
     for other in others {
         let listed = client.list_items(&other, page).await.unwrap();
         assert!(listed.items.is_empty(), "{other:?}");

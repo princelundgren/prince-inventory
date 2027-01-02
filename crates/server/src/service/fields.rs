@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 
+use jiff::Timestamp;
+use jiff::tz::Offset;
 use prince_inventory_core::{
     EntityType, FieldDefinition, FieldDeleteMode, FieldDraft, FieldKey, FieldPreset, FieldType,
     FieldValueCount, ItemFilter, MAX_FIELDS_PER_ENTITY, ValidationError, check_extra,
@@ -133,12 +135,12 @@ impl Service {
                         };
                         let sql = field_values_sql!(
                             "items.id",
-                            "items.extra -> ?9",
+                            "items.extra -> ?16",
                             "FROM item_search \
                              JOIN items ON items.id = item_search.rowid \
-                             JOIN json_each(items.extra, ?9) AS held \
-                             WHERE item_search MATCH ?10 \
-                               AND items.extra -> ?9 IS NOT NULL \
+                             JOIN json_each(items.extra, ?16) AS held \
+                             WHERE item_search MATCH ?17 \
+                               AND items.extra -> ?16 IS NOT NULL \
                                AND held.type != 'null' \
                                AND ",
                             meets_filter!()
@@ -153,9 +155,9 @@ impl Service {
                     None => {
                         let sql = field_values_sql!(
                             "items.id",
-                            "items.extra -> ?9",
-                            "FROM items, json_each(items.extra, ?9) AS held \
-                             WHERE items.extra -> ?9 IS NOT NULL \
+                            "items.extra -> ?16",
+                            "FROM items, json_each(items.extra, ?16) AS held \
+                             WHERE items.extra -> ?16 IS NOT NULL \
                                AND held.type != 'null' \
                                AND ",
                             meets_filter!()
@@ -394,11 +396,10 @@ pub(super) fn complete_extra(
     definitions: &[FieldDefinition],
     mut extra: Map<String, Value>,
 ) -> Result<Map<String, Value>, ValidationError> {
+    let today = Offset::UTC.to_datetime(Timestamp::now()).date();
     for definition in definitions {
-        if let Some(default) = &definition.field.default_value {
-            extra
-                .entry(definition.key.as_str())
-                .or_insert_with(|| default.clone());
+        if let Some(default) = definition.field.default_on(today) {
+            extra.entry(definition.key.as_str()).or_insert(default);
         }
     }
     check_extra(definitions, &extra)?;

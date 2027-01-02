@@ -240,6 +240,23 @@ pub struct TagCount {
     pub count: i64,
 }
 
+/// The lowest and highest of one property among some items, both included.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Span<T> {
+    pub low: T,
+    pub high: T,
+}
+
+/// How far the properties of the matching items reach; each is `null` when no item matches.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ItemRanges {
+    pub quantity: Option<Span<i64>>,
+    pub created_at: Option<Span<String>>,
+    pub updated_at: Option<Span<String>>,
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;

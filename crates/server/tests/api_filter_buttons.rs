@@ -98,10 +98,15 @@ async fn each_person_has_their_own_choice() {
     );
 }
 
-/// Both built-in filters and as many field keys as there can be item fields.
+const BUILT_IN: [&str; 7] = [
+    "tag", "archived", "name", "location", "quantity", "created", "updated",
+];
+
+/// Every built-in filter and as many field keys as there can be item fields.
 fn fullest_choice() -> Vec<String> {
     let fields = (0..MAX_FIELDS_PER_ENTITY).map(|number| format!("field:{number:k>64}"));
-    ["tag".to_owned(), "archived".to_owned()]
+    BUILT_IN
+        .map(str::to_owned)
         .into_iter()
         .chain(fields)
         .collect()
@@ -129,7 +134,7 @@ async fn a_refused_choice_leaves_the_stored_one() {
     for body in [
         json!({"filters": ["tag", "tag"]}),
         json!({"filters": ["field:a", "field:a"]}),
-        json!({"filters": ["location"]}),
+        json!({"filters": ["colour"]}),
         json!({"filters": ["field:"]}),
         json!({"filters": ["field:Voltage"]}),
         json!({"filters": [format!("field:{}", "a".repeat(65))]}),

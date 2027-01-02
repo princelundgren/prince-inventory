@@ -2,6 +2,22 @@
 
 What changes for those who use PrinceInventory. Versions before 0.3.0 are on the [releases page](https://github.com/princelundgren/prince-inventory/releases).
 
+## Unreleased
+
+- A date field can default to today's date instead of a fixed date: **Fill in today's date** in the web app, or `--default-value today` in `pinv`. The web app's forms for new items and locations start with your date; otherwise the server fills in the date in UTC. While a field defaults to today, an older server cannot create a record without a value for that field, or restore a backup holding such a field, and an older `pinv` cannot edit the field unless the same command removes or replaces that default.
+- The account menu in the top bar shows your initials only; your name is at the top of the open menu.
+- **Settings** in that menu is now **Household settings**, set apart from your own account, since everyone shares it.
+
+## v0.11.0
+
+Search and filters change, in the web app, the API, `pinv` and the MCP server. The database and the backup format are as in v0.10.0.
+
+- The quantity, date added, date updated and date custom field filters have a slider. A date field is now filtered by a range of days instead of a list of its values; `field_min` and `field_max` in the API, and `--field-min` and `--field-max` in `pinv`, take `YYYY-MM-DD`.
+- Items can be filtered by name, location, quantity, and the days they were added and updated. Pin any of these as a button from **All filters**.
+- The search box filters the list as you type. Tags and field values are chosen with the filter buttons, no longer suggested in the box.
+- Every word of a search matches from the start of a word, so `cord dri` finds "Cordless drill"; before, only the last word could be half-typed.
+- The API, `pinv` and the MCP server can filter items by name, quantity, and when they were added or changed.
+
 ## v0.10.0
 
 The web app changes. The database, the backup format, the API and the commands of `pinv` are as in v0.9.0.

@@ -11,12 +11,15 @@ import { VStack } from '@astryxdesign/core/VStack';
 import { useEffect, useRef, useState } from 'react';
 import type { FieldDefinition, Tag } from '../api/generated/model';
 import { useFocusIfRemoved } from '../pages/use-focus-if-lost';
+import { BuiltInFilterPanel } from './BuiltInFilterPanel';
+import { BUILT_IN_FILTERS, builtInChosen, builtInFilter } from './built-in-filters';
+import { useLocationOptions } from './use-location-options';
 import { archivedButtonSummary, dedupeFieldValues, formatFacetValueLabel } from './facet-options';
 import { ArchivedFacetPanel, FieldPanel, TagFacetPanel } from './FilterButtons';
 import { ARCHIVED_FILTER, TAG_FILTER, fieldFilterId } from './filter-buttons';
 import { filtersInUse, showItemsLabel, withoutFilters } from './filter-sheet';
 import { fieldFilterValues, type ItemFilter } from './item-filter';
-import { fieldBounds, isNumberField, numberFieldChoices } from './number-range';
+import { fieldBounds, isRangeField, numberFieldChoices } from './number-range';
 
 interface FilterSheetProps {
   filter: ItemFilter;
@@ -51,10 +54,19 @@ export function FilterSheet({
   const previousRow = useRef<string | null>(null);
 
   const field = fields.find(({ key }) => fieldFilterId(key) === openRow);
+  const builtIn = builtInFilter(openRow);
   const shownRow =
-    field !== undefined || openRow === TAG_FILTER || openRow === ARCHIVED_FILTER ? openRow : null;
+    field !== undefined ||
+    builtIn !== undefined ||
+    openRow === TAG_FILTER ||
+    openRow === ARCHIVED_FILTER
+      ? openRow
+      : null;
   const title =
-    field?.name ?? (shownRow === TAG_FILTER ? 'Tag' : shownRow ? 'Archived' : 'Filters');
+    field?.name ??
+    builtIn?.name ??
+    (shownRow === TAG_FILTER ? 'Tag' : shownRow ? 'Archived' : 'Filters');
+  const locations = useLocationOptions();
   const count = filtersInUse(filter);
 
   useEffect(() => {
@@ -159,6 +171,9 @@ export function FilterSheet({
             {shownRow === null ? (
               <List hasDividers density="spacious" edge="outset">
                 {tags.length > 0 && row(TAG_FILTER, 'Tag', tagNames.join(', '))}
+                {BUILT_IN_FILTERS.map(({ id, name }) =>
+                  row(id, name, builtInChosen(id, filter, locations)),
+                )}
                 {fields.map((one) => row(fieldFilterId(one.key), one.name, chosenText(filter, one)))}
                 {row(
                   ARCHIVED_FILTER,
@@ -170,6 +185,13 @@ export function FilterSheet({
               <FieldPanel
                 key={`${field.key}:${clearCount}`}
                 field={field}
+                filter={filter}
+                onChange={onChange}
+              />
+            ) : builtIn !== undefined ? (
+              <BuiltInFilterPanel
+                key={`${builtIn.id}:${clearCount}`}
+                id={builtIn.id}
                 filter={filter}
                 onChange={onChange}
               />
@@ -222,7 +244,7 @@ export function FilterSheet({
 /** What a field's row shows as chosen, empty for nothing. */
 function chosenText(filter: ItemFilter, field: FieldDefinition): string {
   const exact = dedupeFieldValues(field, fieldFilterValues(filter, field.key));
-  if (!isNumberField(field)) {
+  if (!isRangeField(field)) {
     return exact.map((raw) => formatFacetValueLabel(field, raw)).join(', ');
   }
   const unit = field.unit ? ` ${field.unit}` : '';

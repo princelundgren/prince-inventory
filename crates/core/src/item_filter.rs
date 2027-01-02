@@ -3,23 +3,31 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::field::is_date;
 use crate::{
     ArchivedFilter, EntityType, FieldDefinition, FieldKey, FieldType, LocationId,
-    MAX_FIELDS_PER_ENTITY, TagId, ValidationError,
+    MAX_FIELDS_PER_ENTITY, MAX_SEARCH_QUERY_LEN, Quantity, TagId, ValidationError,
 };
 
 /// The most tags, custom field values, lower bounds and upper bounds, each counted on its own, one
 /// [`ItemFilter`] can ask for.
 pub const MAX_FILTER_VALUES: usize = 20;
-/// The most item-list filters that can be buttons: one for each item field, tags and archived.
-pub const MAX_FILTER_BUTTONS: usize = MAX_FIELDS_PER_ENTITY + 2;
+/// The most item-list filters that can be buttons: one for each item field, tags, archived, name,
+/// location, quantity and the two dates.
+pub const MAX_FILTER_BUTTONS: usize = MAX_FIELDS_PER_ENTITY + 7;
 
-/// A filter of the item list that can be a button, as `tag`, `archived` or `field:<key>`.
+/// A filter of the item list that can be a button, as `tag`, `archived`, `name`, `location`,
+/// `quantity`, `created`, `updated` or `field:<key>`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub enum FilterButton {
     Tag,
     Archived,
+    Name,
+    Location,
+    Quantity,
+    Created,
+    Updated,
     /// A custom field, which need not exist.
     Field(FieldKey),
 }
@@ -31,6 +39,11 @@ impl TryFrom<String> for FilterButton {
         match value.as_str() {
             "tag" => Ok(Self::Tag),
             "archived" => Ok(Self::Archived),
+            "name" => Ok(Self::Name),
+            "location" => Ok(Self::Location),
+            "quantity" => Ok(Self::Quantity),
+            "created" => Ok(Self::Created),
+            "updated" => Ok(Self::Updated),
             other => {
                 let key = other
                     .strip_prefix("field:")
@@ -46,6 +59,11 @@ impl From<FilterButton> for String {
         match button {
             FilterButton::Tag => "tag".to_owned(),
             FilterButton::Archived => "archived".to_owned(),
+            FilterButton::Name => "name".to_owned(),
+            FilterButton::Location => "location".to_owned(),
+            FilterButton::Quantity => "quantity".to_owned(),
+            FilterButton::Created => "created".to_owned(),
+            FilterButton::Updated => "updated".to_owned(),
             FilterButton::Field(key) => format!("field:{}", key.as_str()),
         }
     }
@@ -57,7 +75,7 @@ impl From<FilterButton> for String {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FilterButtons {
-    /// `tag`, `archived` or `field:<key>`, in the order of the buttons; null for the default, empty
+    /// `tag`, `archived`, `name`, `location`, `quantity`, `created`, `updated` or `field:<key>`, in the order of the buttons; null for the default, empty
     /// for no buttons.
     #[serde(deserialize_with = "Option::deserialize")]
     #[cfg_attr(feature = "openapi", schema(value_type = Option<Vec<String>>, required = true))]
@@ -103,14 +121,26 @@ pub struct ItemFilter {
     pub tag_mode: TagMode,
     /// Custom field filters: values for the same key combine with OR, different keys with AND.
     pub fields: Vec<FieldFilter>,
-    /// Inclusive lower bounds on number fields; an item must meet each.
+    /// Inclusive lower bounds on number and date fields; an item must meet each.
     pub field_min: Vec<FieldFilter>,
-    /// Inclusive upper bounds on number fields; an item must meet each.
+    /// Inclusive upper bounds on number and date fields; an item must meet each.
     pub field_max: Vec<FieldFilter>,
+    /// Any part of the name, ignoring case; blank is no filter.
+    pub name: Option<String>,
+    /// Inclusive bounds on the quantity.
+    pub quantity_min: Option<Quantity>,
+    pub quantity_max: Option<Quantity>,
+    /// When the item was added, as RFC 3339 timestamps: from the first, up to but not the second.
+    pub created_from: Option<String>,
+    pub created_before: Option<String>,
+    /// When the item last changed, bounded as [`Self::created_from`] is.
+    pub updated_from: Option<String>,
+    pub updated_before: Option<String>,
 }
 
 impl ItemFilter {
-    /// Fails if there are more than [`MAX_FILTER_VALUES`] tags, fields, minimums or maximums.
+    /// Fails if there are more than [`MAX_FILTER_VALUES`] tags, fields, minimums or maximums, or
+    /// for a name longer than [`MAX_SEARCH_QUERY_LEN`] characters.
     pub fn check_size(&self) -> Result<(), ValidationError> {
         let sizes = [
             self.tags.len(),
@@ -120,6 +150,13 @@ impl ItemFilter {
         ];
         if sizes.into_iter().any(|size| size > MAX_FILTER_VALUES) {
             return Err(ValidationError::TooManyFilterValues);
+        }
+        let name_len = self.name.as_deref().map_or(0, |name| name.chars().count());
+        if name_len > MAX_SEARCH_QUERY_LEN {
+            return Err(ValidationError::NameTooLong {
+                max: MAX_SEARCH_QUERY_LEN,
+                actual: name_len,
+            });
         }
         Ok(())
     }
@@ -172,26 +209,32 @@ impl FieldFilter {
         Ok(wanted)
     }
 
-    /// The value, read as a bound on the integer or float item field among `definitions` that has
-    /// the key. An integer field takes a fractional bound too.
+    /// The value, read as a bound on the item field among `definitions` that has the key: a
+    /// number for an integer or float field, a day for a date field. An integer field takes a
+    /// fractional bound too.
     ///
-    /// Fails without such a field, for a field that holds no numbers and for a value that is not a
-    /// finite number.
+    /// Fails without such a field, for a field of another type and for a value that is not a
+    /// finite number or a calendar date.
     pub fn bound(&self, definitions: &[FieldDefinition]) -> Result<Value, ValidationError> {
-        let field_type = self.definition(definitions)?.field.field_type;
-        if !matches!(field_type, FieldType::Integer | FieldType::Float) {
-            return Err(ValidationError::NotANumberField {
-                key: self.key.clone(),
-            });
-        }
-        let bound = FieldType::Float.read_value(&self.value);
-        if !bound.is_number() {
-            return Err(ValidationError::InvalidFieldValue {
-                key: self.key.clone(),
-                expected: "a number",
-            });
-        }
-        Ok(bound)
+        let (bound, expected) = match self.definition(definitions)?.field.field_type {
+            FieldType::Integer | FieldType::Float => {
+                let number = FieldType::Float.read_value(&self.value);
+                (number.is_number().then_some(number), "a number")
+            }
+            FieldType::Date => {
+                let day = is_date(&self.value).then(|| Value::from(self.value.as_str()));
+                (day, "a calendar date as YYYY-MM-DD")
+            }
+            _ => {
+                return Err(ValidationError::NotARangeField {
+                    key: self.key.clone(),
+                });
+            }
+        };
+        bound.ok_or_else(|| ValidationError::InvalidFieldValue {
+            key: self.key.clone(),
+            expected,
+        })
     }
 
     fn definition<'a>(
@@ -260,11 +303,12 @@ mod tests {
     }
 
     #[test]
-    fn a_bound_is_a_finite_number_on_an_integer_or_float_item_field() {
+    fn a_bound_is_a_number_on_a_number_field_or_a_day_on_a_date_field() {
         let definitions = [
             ("volts", FieldType::Integer),
             ("weight", FieldType::Float),
             ("note", FieldType::Text),
+            ("bought", FieldType::Date),
         ]
         .map(|(key, field_type)| defined(EntityType::Item, key, FieldDraft::new(key, field_type)));
         let bound = |raw| FieldFilter::parse(raw).unwrap().bound(&definitions);
@@ -286,9 +330,21 @@ mod tests {
                 "{raw}"
             );
         }
+        assert_eq!(bound("bought=2027-01-31"), Ok(json!("2027-01-31")));
+        for raw in [
+            "bought=",
+            "bought=2027",
+            "bought=2027-02-31",
+            "bought=20270131",
+        ] {
+            assert!(
+                matches!(bound(raw), Err(ValidationError::InvalidFieldValue { .. })),
+                "{raw}"
+            );
+        }
         assert_eq!(
             bound("note=1"),
-            Err(ValidationError::NotANumberField {
+            Err(ValidationError::NotARangeField {
                 key: FieldKey::parse("note").unwrap()
             })
         );
