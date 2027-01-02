@@ -148,7 +148,9 @@ pub enum ValidationError {
         max = MAX_FILTER_VALUES
     )]
     TooManyFilterValues,
-    #[error("a filter button is tag, archived or field:<key>")]
+    #[error(
+        "a filter button is tag, archived, name, location, quantity, created, updated or field:<key>"
+    )]
     InvalidFilterButton,
     #[error("a filter button can be given once")]
     DuplicateFilterButton,

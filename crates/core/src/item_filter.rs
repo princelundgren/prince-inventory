@@ -11,15 +11,22 @@ use crate::{
 /// The most tags, custom field values, lower bounds and upper bounds, each counted on its own, one
 /// [`ItemFilter`] can ask for.
 pub const MAX_FILTER_VALUES: usize = 20;
-/// The most item-list filters that can be buttons: one for each item field, tags and archived.
-pub const MAX_FILTER_BUTTONS: usize = MAX_FIELDS_PER_ENTITY + 2;
+/// The most item-list filters that can be buttons: one for each item field, tags, archived, name,
+/// location, quantity and the two dates.
+pub const MAX_FILTER_BUTTONS: usize = MAX_FIELDS_PER_ENTITY + 7;
 
-/// A filter of the item list that can be a button, as `tag`, `archived` or `field:<key>`.
+/// A filter of the item list that can be a button, as `tag`, `archived`, `name`, `location`,
+/// `quantity`, `created`, `updated` or `field:<key>`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub enum FilterButton {
     Tag,
     Archived,
+    Name,
+    Location,
+    Quantity,
+    Created,
+    Updated,
     /// A custom field, which need not exist.
     Field(FieldKey),
 }
@@ -31,6 +38,11 @@ impl TryFrom<String> for FilterButton {
         match value.as_str() {
             "tag" => Ok(Self::Tag),
             "archived" => Ok(Self::Archived),
+            "name" => Ok(Self::Name),
+            "location" => Ok(Self::Location),
+            "quantity" => Ok(Self::Quantity),
+            "created" => Ok(Self::Created),
+            "updated" => Ok(Self::Updated),
             other => {
                 let key = other
                     .strip_prefix("field:")
@@ -46,6 +58,11 @@ impl From<FilterButton> for String {
         match button {
             FilterButton::Tag => "tag".to_owned(),
             FilterButton::Archived => "archived".to_owned(),
+            FilterButton::Name => "name".to_owned(),
+            FilterButton::Location => "location".to_owned(),
+            FilterButton::Quantity => "quantity".to_owned(),
+            FilterButton::Created => "created".to_owned(),
+            FilterButton::Updated => "updated".to_owned(),
             FilterButton::Field(key) => format!("field:{}", key.as_str()),
         }
     }
@@ -57,7 +74,7 @@ impl From<FilterButton> for String {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FilterButtons {
-    /// `tag`, `archived` or `field:<key>`, in the order of the buttons; null for the default, empty
+    /// `tag`, `archived`, `name`, `location`, `quantity`, `created`, `updated` or `field:<key>`, in the order of the buttons; null for the default, empty of the buttons; null for the default, empty
     /// for no buttons.
     #[serde(deserialize_with = "Option::deserialize")]
     #[cfg_attr(feature = "openapi", schema(value_type = Option<Vec<String>>, required = true))]

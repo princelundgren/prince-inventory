@@ -4940,7 +4940,7 @@
             "items": {
               "type": "string"
             },
-            "description": "`tag`, `archived` or `field:<key>`, in the order of the buttons; null for the default, empty\nfor no buttons."
+            "description": "`tag`, `archived`, `name`, `location`, `quantity`, `created`, `updated` or `field:<key>`, in the order of the buttons; null for the default, empty of the buttons; null for the default, empty\nfor no buttons."
           }
         },
         "additionalProperties": false
