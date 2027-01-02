@@ -189,7 +189,7 @@ async fn a_search_takes_words_and_filters_and_leaves_the_long_parts_out() {
     box_.parent_id = Some(room);
     let box_ = service.create_location(&box_).await.unwrap().id;
     let mut drill = ItemDraft::new("drill");
-    drill.location_id = Some(box_);
+    drill.parent_id = Some(box_);
     drill.description = "cordless".to_owned();
     drill.extra.insert("color".to_owned(), json!("red"));
     define(&service, EntityType::Item, "volts", FieldType::Integer).await;
@@ -207,14 +207,11 @@ async fn a_search_takes_words_and_filters_and_leaves_the_long_parts_out() {
         (json!({"query": "  "}), vec!["saw", "drill"]),
         (json!({"query": "cordl"}), vec!["drill"]),
         (json!({"query": "--"}), vec![]),
-        (json!({"query": "drill", "location_id": room.0}), vec![]),
+        (json!({"query": "drill", "parent_id": room.0}), vec![]),
         (json!({"query": "drill", "archived": "only"}), vec![]),
         (json!({"query": "drill", "offset": 1}), vec![]),
-        (json!({"location_id": room.0}), vec![]),
-        (
-            json!({"location_id": room.0, "nested": true}),
-            vec!["drill"],
-        ),
+        (json!({"parent_id": room.0}), vec![]),
+        (json!({"parent_id": room.0, "nested": true}), vec!["drill"]),
         (json!({"tag_ids": [tag.0]}), vec!["drill"]),
         (json!({"fields": ["color=red"]}), vec!["drill"]),
         (
@@ -255,7 +252,7 @@ async fn a_search_takes_words_and_filters_and_leaves_the_long_parts_out() {
     let found = data(&base, "search_items", json!({"query": "drill"})).await;
     assert_eq!(
         found["items"][0],
-        json!({"id": drill.0, "name": "drill", "quantity": 1, "location_id": box_.0,
+        json!({"id": drill.0, "name": "drill", "quantity": 1, "parent_id": box_.0,
             "archived": false})
     );
 }
@@ -287,7 +284,7 @@ async fn an_item_and_a_location_say_where_they_are_and_what_belongs_to_them() {
     shelf.description = "left wall".to_owned();
     let shelf = service.create_location(&shelf).await.unwrap().id;
     let mut drill = ItemDraft::new("drill");
-    drill.location_id = Some(shelf);
+    drill.parent_id = Some(shelf);
     drill.description = "18 V".to_owned();
     let drill = service.create_item(&drill).await.unwrap().id;
     let tag = service.create_tag("tools").await.unwrap().id;
@@ -430,7 +427,7 @@ async fn an_item_is_added_and_edited_as_a_merge_patch() {
     let added = data(
         &base,
         "add_item",
-        json!({"name": "drill", "location_id": shelf.0,
+        json!({"name": "drill", "parent_id": shelf.0,
             "extra": {"color": "red", "size": "big"}}),
     )
     .await;
@@ -446,7 +443,7 @@ async fn an_item_is_added_and_edited_as_a_merge_patch() {
         (&json!(4), &json!(true))
     );
     assert_eq!(
-        (&added["quantity"], &added["location_id"]),
+        (&added["quantity"], &added["parent_id"]),
         (&json!(1), &json!(shelf.0))
     );
     let id = added["id"].as_i64().unwrap();
@@ -457,7 +454,7 @@ async fn an_item_is_added_and_edited_as_a_merge_patch() {
         .iter()
         .find(|tool| tool["name"] == "edit_item")
         .unwrap();
-    let location = &edit["inputSchema"]["properties"]["location_id"];
+    let location = &edit["inputSchema"]["properties"]["parent_id"];
     assert_eq!(location["type"], json!(["integer", "null"]), "{edit}");
     let name = &edit["inputSchema"]["properties"]["name"];
     assert_eq!(name, &json!({"type": "string"}), "{edit}");
@@ -465,7 +462,7 @@ async fn an_item_is_added_and_edited_as_a_merge_patch() {
     let edited = data(
         &base,
         "edit_item",
-        json!({"id": id, "description": "18 V", "quantity": 3, "location_id": null,
+        json!({"id": id, "description": "18 V", "quantity": 3, "parent_id": null,
             "extra": {"color": null}, "archived": true}),
     )
     .await;
@@ -473,7 +470,7 @@ async fn an_item_is_added_and_edited_as_a_merge_patch() {
     assert_eq!(edited["name"], "drill");
     assert_eq!(edited["description"], "18 V");
     assert_eq!(
-        (&edited["quantity"], &edited["location_id"]),
+        (&edited["quantity"], &edited["parent_id"]),
         (&json!(3), &json!(null))
     );
     assert_eq!(edited["extra"], json!({"size": "big"}));
@@ -509,7 +506,7 @@ async fn an_item_change_the_api_refuses_changes_nothing() {
         (json!({"id": id, "name": " "}), "validation"),
         (json!({"id": id, "delta": 1}), "validation"),
         (
-            json!({"id": id, "name": "saw", "location_id": 99}),
+            json!({"id": id, "name": "saw", "parent_id": 99}),
             "not_found",
         ),
         (json!({"id": 99, "name": "saw"}), "not_found"),

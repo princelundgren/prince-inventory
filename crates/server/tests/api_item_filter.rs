@@ -81,7 +81,7 @@ async fn fill(service: &Service) {
         ),
     ] {
         let mut draft = ItemDraft::new(name);
-        draft.location_id = place;
+        draft.parent_id = place;
         draft.extra = extra.as_object().unwrap().clone();
         draft.archived = archived;
         let item = service.create_item(&draft).await.unwrap().id;
@@ -99,12 +99,12 @@ async fn the_list_and_the_search_take_the_same_filters() {
 
     for (query, expected) in [
         ("", "abce"),
-        ("location=1", "a"),
-        ("location=1&nested=false", "a"),
-        ("location=1&nested=true", "abc"),
-        ("location=2&nested=true", "bc"),
-        ("location=4", ""),
-        ("location=4&archived=include", "d"),
+        ("parent=1", "a"),
+        ("parent=1&nested=false", "a"),
+        ("parent=1&nested=true", "abc"),
+        ("parent=2&nested=true", "bc"),
+        ("parent=4", ""),
+        ("parent=4&archived=include", "d"),
         ("tag=1", "abe"),
         ("tag=1&tag=2", "b"),
         ("tag=1&tag=2&tag_mode=all", "b"),
@@ -132,8 +132,8 @@ async fn the_list_and_the_search_take_the_same_filters() {
         ("field=uses%3Dhome&field=uses%3Dwork", "bc"),
         ("field=volts%3D5&field=weight%3D2", "b"),
         ("field=volts%3D12&field=volts%3D5&field=grade%3Dhome", "b"),
-        ("location=1&nested=true&tag=2&field=uses%3Dhome", "bc"),
-        ("location=3&tag=1", ""),
+        ("parent=1&nested=true&tag=2&field=uses%3Dhome", "bc"),
+        ("parent=3&tag=1", ""),
         ("field_min=volts%3D12", "a"),
         ("field_min=volts%3D13", ""),
         ("field_max=volts%3D5", "b"),
@@ -154,7 +154,7 @@ async fn the_list_and_the_search_take_the_same_filters() {
         ("field_max=volts%3D12&field_max=volts%3D5", "b"),
         ("field_min=volts%3D1&field_min=weight%3D1", "b"),
         ("field_max=volts%3D12&field=grade%3Dhome", "b"),
-        ("field_min=weight%3D1&location=1&nested=true&tag=1", "b"),
+        ("field_min=weight%3D1&parent=1&nested=true&tag=1", "b"),
     ] {
         for path in ["items?", "search?q=part&"] {
             let request = http.get(format!("{base}/{path}{query}"));
@@ -188,10 +188,11 @@ async fn a_filter_that_cannot_be_met_as_asked_is_refused() {
     let too_many_maximums = "field_max=volts%3D12&".repeat(21);
 
     for (query, status, code) in [
-        ("location=9", 404, "not_found"),
-        ("location=9&nested=true", 404, "not_found"),
+        ("parent=9", 404, "not_found"),
+        ("parent=9&nested=true", 404, "not_found"),
         ("tag=1&tag=9", 404, "not_found"),
         ("nested=true", 422, "validation"),
+        ("location=1", 400, "invalid_request"),
         ("nested=false", 422, "validation"),
         ("field=colour%3Dred", 422, "validation"),
         ("field=volts", 422, "validation"),
@@ -215,9 +216,9 @@ async fn a_filter_that_cannot_be_met_as_asked_is_refused() {
         ("field_min=works%3D1", 422, "validation"),
         ("field_max=bought%3D2026", 422, "validation"),
         ("field_max=uses%3D1", 422, "validation"),
-        ("location=", 400, "invalid_request"),
-        ("location=1&location=2", 400, "invalid_request"),
-        ("location=1&nested=", 400, "invalid_request"),
+        ("parent=", 400, "invalid_request"),
+        ("parent=1&parent=2", 400, "invalid_request"),
+        ("parent=1&nested=", 400, "invalid_request"),
         ("tag=", 400, "invalid_request"),
         ("tag=small", 400, "invalid_request"),
         ("tags=1", 400, "invalid_request"),
@@ -317,7 +318,7 @@ async fn the_api_document_lists_the_filters_as_repeatable() {
         for name in ["tag", "field", "field_min", "field_max"] {
             assert_eq!(schema_type(name), "array", "{path} {name}");
         }
-        for name in ["location", "nested", "tag_mode"] {
+        for name in ["parent", "nested", "tag_mode"] {
             schema_type(name);
         }
     }

@@ -230,7 +230,7 @@ async fn moving_to_the_top_level_clears_the_parent() {
 /// Adds an item in the location directly.
 async fn stow(service: &Service, location: i64) {
     let mut draft = ItemDraft::new("Drill");
-    draft.location_id = Some(LocationId(location));
+    draft.parent_id = Some(LocationId(location));
     service.create_item(&draft).await.unwrap();
 }
 
@@ -302,9 +302,9 @@ async fn contents_move_or_are_unlinked_when_asked() {
     let after_unlink = json_of(&pinv, &["item", "get", "1"]).await;
 
     assert_eq!(moved, json!({"deleted": box_}));
-    assert_eq!(after_move["location_id"], shed);
+    assert_eq!(after_move["parent_id"], shed);
     assert_eq!(unlinked.stdout, "deleted location #3\n");
-    assert_eq!(after_unlink["location_id"], Value::Null);
+    assert_eq!(after_unlink["parent_id"], Value::Null);
 }
 
 /// The locations and items of a server, without the codes and times that tell two servers apart.

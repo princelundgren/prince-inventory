@@ -59,7 +59,7 @@ async fn an_exported_inventory_is_the_same_in_a_new_one() {
         "tag add tools",
         "tag add Loud",
         "tag add unused",
-        "item add --name Drill --quantity 2 --location-id 3 --set voltage=18 --set uses=a \
+        "item add --name Drill --quantity 2 --parent-id 3 --set voltage=18 --set uses=a \
          --set uses=b --tag tools --tag Loud",
         "item add --name Rope --tag tools",
         "item add --name Gone",

@@ -76,8 +76,8 @@ struct SearchArguments {
     #[schemars(with = "String", extend("enum" = ["exclude", "include", "only"]))]
     archived: ArchivedFilter,
     /// Only items in the location with this ID
-    location_id: Option<i64>,
-    /// With location_id: whether items in the locations inside it count too
+    parent_id: Option<i64>,
+    /// With parent_id: whether items in the locations inside it count too
     nested: Option<bool>,
     /// Only items with every one of these tag IDs
     #[serde(default)]
@@ -121,7 +121,7 @@ struct FoundItem {
     id: ItemId,
     name: String,
     quantity: Quantity,
-    location_id: Option<LocationId>,
+    parent_id: Option<LocationId>,
     archived: bool,
 }
 
@@ -131,7 +131,7 @@ impl From<Item> for FoundItem {
             id: item.id,
             name: item.name,
             quantity: item.quantity,
-            location_id: item.location_id,
+            parent_id: item.parent_id,
             archived: item.archived,
         }
     }
@@ -154,7 +154,7 @@ impl Mcp {
         let page = PageRequest::new(arguments.limit, arguments.offset)?;
         let filter = item_filter(
             arguments.archived,
-            arguments.location_id,
+            arguments.parent_id,
             arguments.nested,
             &arguments.tag_ids,
             TagMode::All,

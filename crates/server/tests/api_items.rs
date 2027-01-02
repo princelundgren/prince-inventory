@@ -53,16 +53,16 @@ async fn a_patch_tells_null_from_left_out() {
     let (base, service, _dir) = serve().await;
     let shelf = LocationDraft::new("shelf");
     let shelf = service.create_location(&shelf).await.unwrap().id;
-    let item = create(&base, json!({"name": "saw", "location_id": shelf.0})).await;
+    let item = create(&base, json!({"name": "saw", "parent_id": shelf.0})).await;
     let url = format!("{base}/items/{}", item.id.0);
     let patch = |body: Value| common::http().patch(&url).json(&body).send();
 
     let kept = patch(json!({"name": "awl"})).await.unwrap();
     assert_eq!(kept.status(), 200);
-    assert_eq!(kept.json::<Item>().await.unwrap().location_id, Some(shelf));
+    assert_eq!(kept.json::<Item>().await.unwrap().parent_id, Some(shelf));
 
-    let cleared = patch(json!({"location_id": null})).await.unwrap();
-    assert_eq!(cleared.json::<Item>().await.unwrap().location_id, None);
+    let cleared = patch(json!({"parent_id": null})).await.unwrap();
+    assert_eq!(cleared.json::<Item>().await.unwrap().parent_id, None);
 
     for refused in [
         json!({"name": null}),
@@ -278,9 +278,15 @@ async fn each_kind_of_refusal_has_its_status_and_code() {
             "validation",
         ),
         (
-            json!({"name": "a", "location_id": 9}).to_string(),
+            json!({"name": "a", "parent_id": 9}).to_string(),
             404,
             "not_found",
+        ),
+        // Only old archives may still use this name.
+        (
+            json!({"name": "a", "location_id": null}).to_string(),
+            422,
+            "validation",
         ),
         (huge, 413, "payload_too_large"),
     ] {

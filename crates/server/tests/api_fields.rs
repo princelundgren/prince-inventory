@@ -155,7 +155,7 @@ async fn field_values_endpoint_returns_counts_and_enforces_filters() {
         ("Old drill", Some(drawer), "Bosch", true, true),
     ] {
         let mut draft = ItemDraft::new(name);
-        draft.location_id = location;
+        draft.parent_id = location;
         draft.archived = archived;
         draft.extra.insert("brand".to_owned(), json!(brand));
         let id = service.create_item(&draft).await.unwrap().id;
@@ -182,7 +182,7 @@ async fn field_values_endpoint_returns_counts_and_enforces_filters() {
     );
 
     let scoped: Vec<FieldValueCount> = get(&format!(
-        "fields/item/brand/values?location={}&nested=true&tag={}&q=drill&archived=include",
+        "fields/item/brand/values?parent={}&nested=true&tag={}&q=drill&archived=include",
         room.0, tag.0
     ))
     .await
@@ -224,7 +224,7 @@ async fn field_values_endpoint_returns_counts_and_enforces_filters() {
     for query in [
         "archived=exclude",
         "archived=include",
-        "location=1",
+        "parent=1",
         "nested=true",
         "tag=1",
         "tag_mode=any",
@@ -309,7 +309,7 @@ async fn field_values_endpoint_returns_counts_and_enforces_filters() {
     let too_many_tags = "tag=1&".repeat(21);
     for (query, status, code) in [
         ("nested=true", 422, "validation"),
-        ("location=999", 404, "not_found"),
+        ("parent=999", 404, "not_found"),
         ("tag=999", 404, "not_found"),
         ("field=unknown%3D1", 422, "validation"),
         (long_q.as_str(), 422, "validation"),

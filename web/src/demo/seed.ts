@@ -42,7 +42,7 @@ interface RawBaseItem {
   name: string;
   description: string;
   quantity: number;
-  location_id: number | null;
+  parent_id: number | null;
   extra: Record<string, unknown>;
   archived?: boolean;
   picture?: string;
@@ -192,7 +192,7 @@ export function createDemoSeed(): DemoSeed {
       name: base.name,
       description: base.description,
       quantity: base.quantity,
-      location_id: base.location_id,
+      parent_id: base.parent_id,
       extra: structuredClone(base.extra),
       archived: base.archived ?? false,
       image_ids: [],
@@ -240,7 +240,7 @@ export function createDemoSeed(): DemoSeed {
       name: entry.name,
       description: entry.desc,
       quantity: entry.qty ?? 1,
-      location_id: entry.loc ?? null,
+      parent_id: entry.loc ?? null,
       extra,
       archived: entry.arch ?? false,
       image_ids: [],

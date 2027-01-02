@@ -24,7 +24,7 @@ const drill: Item = {
   name: 'Drill',
   description: 'Blue',
   quantity: 2,
-  location_id: 3,
+  parent_id: 3,
   archived: false,
   picture: null,
   image_ids: [],
@@ -92,7 +92,7 @@ test('tracks existing, cleared, and newly typed tag changes', () => {
 
 test('takes an item out of its location', () => {
   expect(itemChanges(opened, { ...opened, location: '' }, [voltage]).patch).toEqual({
-    location_id: null,
+    parent_id: null,
   });
 });
 
@@ -111,7 +111,7 @@ test('sends all that is filled in for a new item', () => {
   expect(changes.patch).toEqual({
     name: 'Saw',
     quantity: 1,
-    location_id: 3,
+    parent_id: 3,
     tag_ids: [1],
   });
 });

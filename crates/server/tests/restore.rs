@@ -291,6 +291,18 @@ async fn a_position_on_what_is_no_image_of_an_item_refuses_the_archive() {
     );
 }
 
+#[tokio::test]
+async fn an_archive_from_0_1_0_keeps_where_items_are() {
+    let (service, _dir) = service().await;
+
+    restore(&service, include_bytes!("archives/v0.1.0.tar.gz"))
+        .await
+        .unwrap();
+
+    let item = service.get_item(ItemId(2)).await.unwrap();
+    assert_eq!(item.parent_id, Some(LocationId(2)));
+}
+
 /// The archive is one that version 0.1.0 made. It stays as it is when the format changes.
 #[tokio::test]
 async fn a_backup_of_the_first_release_can_be_restored() {
@@ -315,10 +327,7 @@ async fn a_backup_of_the_first_release_can_be_restored() {
     assert!(!item.archived);
     let old_saw = service.get_item(ItemId(3)).await.unwrap();
     assert!(old_saw.archived);
-    let shelf = service
-        .get_location(item.location_id.unwrap())
-        .await
-        .unwrap();
+    let shelf = service.get_location(item.parent_id.unwrap()).await.unwrap();
     assert_eq!(shelf.name, "Shelf");
     let garage = service
         .get_location(shelf.parent_id.unwrap())

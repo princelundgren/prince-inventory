@@ -4,8 +4,8 @@ use common::{define, service};
 use prince_inventory_core::{
     ArchivedFilter, EntityType, FieldDeleteMode, FieldDraft, FieldFilter, FieldKey, FieldPreset,
     FieldType, FieldValueCount, ItemDraft, ItemFilter, ItemId, ItemPatch, LocationDraft,
-    LocationFilter, LocationId, LocationPatch, MAX_FIELDS_PER_ENTITY, MAX_SEARCH_QUERY_LEN,
-    PageRequest, ValidationError,
+    LocationId, LocationPatch, MAX_FIELDS_PER_ENTITY, MAX_SEARCH_QUERY_LEN, PageRequest,
+    ParentFilter, ValidationError,
 };
 use prince_inventory_server::service::{Service, ServiceError};
 use serde_json::{Map, Value, json};
@@ -1029,19 +1029,19 @@ async fn field_values_scopes_items_and_rejects_location_filters_and_missing_keys
     let tag = service.create_tag("power").await.unwrap().id;
 
     let mut drill = ItemDraft::new("Cordless drill");
-    drill.location_id = Some(drawer);
+    drill.parent_id = Some(drawer);
     drill.extra = extra(json!({"brand": "Makita", "volts": 18}));
     let drill_id = service.create_item(&drill).await.unwrap().id;
     service.add_item_tag(drill_id, tag).await.unwrap();
 
     let mut saw = ItemDraft::new("Hand saw");
-    saw.location_id = Some(room);
+    saw.parent_id = Some(room);
     saw.extra = extra(json!({"brand": "Bahco", "volts": 0}));
     service.create_item(&saw).await.unwrap();
 
     let filter = ItemFilter {
         archived: ArchivedFilter::Exclude,
-        location: Some(LocationFilter {
+        parent: Some(ParentFilter {
             id: room,
             nested: true,
         }),

@@ -119,9 +119,9 @@ impl InventoryClient {
 
 pub(crate) fn filter_query(filter: &ItemFilter) -> Vec<(&'static str, Value)> {
     let mut query = vec![("archived", json!(filter.archived))];
-    if let Some(location) = filter.location {
-        query.push(("location", json!(location.id)));
-        query.push(("nested", json!(location.nested)));
+    if let Some(parent) = filter.parent {
+        query.push(("parent", json!(parent.id)));
+        query.push(("nested", json!(parent.nested)));
     }
     query.extend(filter.tags.iter().map(|tag| ("tag", json!(tag))));
     if filter.tag_mode != TagMode::All {

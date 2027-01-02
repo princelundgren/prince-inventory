@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use jiff::{RoundMode, Timestamp, TimestampRound, Unit};
 use prince_inventory_core::{
-    ArchivedFilter, EntityType, FieldDefinition, FieldFilter, ItemFilter, LocationFilter, Quantity,
+    ArchivedFilter, EntityType, FieldDefinition, FieldFilter, ItemFilter, ParentFilter, Quantity,
     TagMode, ValidationError,
 };
 use serde_json::Value;
@@ -79,7 +79,7 @@ impl Conditions {
         filter: &ItemFilter,
     ) -> ServiceResult<Self> {
         filter.check_size()?;
-        let locations = match filter.location {
+        let locations = match filter.parent {
             Some(location) => Some(Json(location_ids(conn, location).await?)),
             None => None,
         };
@@ -215,7 +215,7 @@ fn archived_range(filter: ArchivedFilter) -> (bool, bool) {
 
 async fn location_ids(
     conn: &mut SqliteConnection,
-    location: LocationFilter,
+    location: ParentFilter,
 ) -> ServiceResult<Vec<i64>> {
     require(conn, Entity::Location, location.id.0).await?;
     if !location.nested {

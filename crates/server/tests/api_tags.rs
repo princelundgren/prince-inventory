@@ -98,7 +98,7 @@ async fn tag_counts_respect_filters_search_and_order() {
         ("Old Saw", Some(bench), "BrewLab", true, &[corded.id][..]),
     ] {
         let mut draft = ItemDraft::new(name);
-        draft.location_id = loc;
+        draft.parent_id = loc;
         draft.archived = archived;
         draft.extra.insert("brand".to_owned(), json!(brand));
         let id = service.create_item(&draft).await.unwrap().id;
@@ -161,7 +161,7 @@ async fn tag_counts_respect_filters_search_and_order() {
 
     // Location + nested + search + OR field filter
     let scoped: Vec<TagCount> = get(&format!(
-        "tags/counts?location={}&nested=true&q=saw&archived=include&field=brand%3DBrewLab&field=brand%3DApexTools",
+        "tags/counts?parent={}&nested=true&q=saw&archived=include&field=brand%3DBrewLab&field=brand%3DApexTools",
         garage.0
     ))
     .await
@@ -232,7 +232,7 @@ async fn tag_counts_respect_filters_search_and_order() {
     let too_many_tags = "tag=1&".repeat(21);
     for (query, status, code) in [
         ("nested=true", 422, "validation"),
-        ("location=999", 404, "not_found"),
+        ("parent=999", 404, "not_found"),
         ("tag=999", 404, "not_found"),
         ("field=unknown%3D1", 422, "validation"),
         (long_q.as_str(), 422, "validation"),

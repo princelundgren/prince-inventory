@@ -45,7 +45,7 @@ export function NewItemPage() {
   if (start === undefined) {
     return <NotLoaded title="Could not get the form" queries={[fields, tree, tags]} />;
   }
-  const location = readWholeNumber(params.get('location') ?? '');
+  const location = readWholeNumber(params.get('parent') ?? '');
   const isKnown = location !== undefined && locationPath(start.tree, location).length > 0;
   return (
     <ItemFields

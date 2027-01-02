@@ -47,7 +47,7 @@ test('only filters in use without a button are counted', () => {
 });
 
 test('item properties in use without a button are counted, and pinned ones are not', () => {
-  const filter = { name: 'a', quantity_max: 0, created_to: '2027-01-01', location: 3 };
+  const filter = { name: 'a', quantity_max: 0, created_to: '2027-01-01', parent: 3 };
 
   expect(filtersWithoutButton(filter, [])).toBe(3);
   expect(filtersWithoutButton(filter, ['name', 'quantity', 'created', 'location'])).toBe(0);

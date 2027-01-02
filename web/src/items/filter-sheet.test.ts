@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { filtersInUse, showItemsLabel, withoutFilters } from './filter-sheet';
 
 test('filtersInUse counts nothing for a search in a location with archived hidden', () => {
-  expect(filtersInUse({ q: 'drill', location: 2, nested: true, archived: 'exclude' })).toBe(0);
+  expect(filtersInUse({ q: 'drill', parent: 2, nested: true, archived: 'exclude' })).toBe(0);
 });
 
 test('filtersInUse counts all tags as one and each field with values or a range as one', () => {
@@ -24,7 +24,7 @@ test('filtersInUse counts a choice to include or show only archived items', () =
 test('withoutFilters removes tags, fields, ranges and archived and keeps search and location', () => {
   const filter = {
     q: 'drill',
-    location: 2,
+    parent: 2,
     nested: true,
     tag: [1],
     tag_mode: 'any' as const,
@@ -46,7 +46,7 @@ test('withoutFilters removes tags, fields, ranges and archived and keeps search 
 
   expect(cleared).toStrictEqual({
     q: 'drill',
-    location: 2,
+    parent: 2,
     nested: true,
     tag: undefined,
     tag_mode: undefined,
@@ -74,7 +74,7 @@ test('showItemsLabel names the total, and none while it is unknown', () => {
 });
 
 test('each item property counts once, and the location never', () => {
-  const filter = { name: 'a', quantity_max: 0, created_from: '2027-01-01', location: 3 };
+  const filter = { name: 'a', quantity_max: 0, created_from: '2027-01-01', parent: 3 };
 
   expect(filtersInUse(filter)).toBe(3);
   expect(filtersInUse({ quantity_min: 1, quantity_max: 2, updated_to: '2027-01-01' })).toBe(2);

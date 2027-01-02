@@ -42,7 +42,7 @@ function useMark(): Mark | undefined {
     readWholeNumber(matchPath(pattern, pathname)?.params.id ?? '');
   const itemId = readId('/items/:id');
   const item = useQuery({ ...itemQuery(itemId ?? 0), enabled: itemId !== undefined });
-  const id = itemId === undefined ? readId('/locations/:id') : item.data?.location_id;
+  const id = itemId === undefined ? readId('/locations/:id') : item.data?.parent_id;
   if (id === undefined || id === null) {
     return undefined;
   }
@@ -68,7 +68,7 @@ export function LocationNav() {
         <SideNavItem
           label="All items"
           href={listAddress(inLocation(filter, undefined))}
-          isSelected={listed !== undefined && listed.location === undefined}
+          isSelected={listed !== undefined && listed.parent === undefined}
         />
       </SideNavSection>
       <SideNavSection
@@ -136,7 +136,7 @@ function LocationItem({ node, depth, filter, mark }: LocationItemProps) {
   const isMarked = mark?.id === node.id;
   const leadsToMark = mark !== undefined && containsLocation(node, mark.id);
   const [isOpen, setIsOpen] = useState(
-    () => holdsLocation(node, filter.location) || leadsToMark,
+    () => holdsLocation(node, filter.parent) || leadsToMark,
   );
   // Opened during render, once per mark, so that the branch can be collapsed again afterwards.
   // A branch that does not lead there yet stores nothing, so it opens when the tree catches up.
@@ -156,7 +156,7 @@ function LocationItem({ node, depth, filter, mark }: LocationItemProps) {
       ref={row}
       label={node.name}
       href={listAddress(inLocation(filter, node.id))}
-      isSelected={filter.location === node.id}
+      isSelected={filter.parent === node.id}
       collapsible={
         !isLeaf && {
           isCollapsed: !isOpen,

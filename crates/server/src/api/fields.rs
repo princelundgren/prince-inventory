@@ -26,8 +26,8 @@ pub(super) struct FieldValuesQuery {
     archived: Option<ArchivedFilter>,
     /// Only items in this location (item fields only)
     #[serde(default, deserialize_with = "given")]
-    location: Option<i64>,
-    /// With `location`: whether items in the locations inside it count too (item fields only)
+    parent: Option<i64>,
+    /// With `parent`: whether items in the locations inside it count too (item fields only)
     #[serde(default, deserialize_with = "given")]
     nested: Option<bool>,
     /// Only items with this tag; combined according to `tag_mode` (item fields only)
@@ -174,7 +174,7 @@ pub(super) async fn list_field_values(
 ) -> Result<Json<Vec<FieldValueCount>>, ApiError> {
     let has_item_filters = query.q.is_some()
         || query.archived.is_some()
-        || query.location.is_some()
+        || query.parent.is_some()
         || query.nested.is_some()
         || !query.tag.is_empty()
         || query.tag_mode.is_some()
@@ -200,7 +200,7 @@ pub(super) async fn list_field_values(
         EntityType::Item => {
             let filter = item_filter(
                 query.archived.unwrap_or_default(),
-                query.location,
+                query.parent,
                 query.nested,
                 &query.tag,
                 query.tag_mode.unwrap_or_default(),

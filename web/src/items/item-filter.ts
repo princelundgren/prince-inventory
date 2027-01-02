@@ -31,7 +31,7 @@ export class FilterError extends Error {}
 export function readFilter(params: URLSearchParams): ItemFilter {
   return {
     q: readOne(params, 'q', readText)?.trim() || undefined,
-    location: readOne(params, 'location', readWholeNumber),
+    parent: readOne(params, 'parent', readWholeNumber),
     nested: readOne(params, 'nested', readBoolean),
     tag: readAll(params, 'tag', readWholeNumber),
     tag_mode: readOne(params, 'tag_mode', readTagMode),
@@ -63,9 +63,9 @@ export function tryReadFilter(params: URLSearchParams): ItemFilter | FilterError
 }
 
 /** The filter with another location, or none, from its first page. */
-export function inLocation(filter: ItemFilter, location: number | undefined): ItemFilter {
-  const nested = location === undefined ? undefined : true;
-  return { ...filter, location, nested, offset: undefined };
+export function inLocation(filter: ItemFilter, parent: number | undefined): ItemFilter {
+  const nested = parent === undefined ? undefined : true;
+  return { ...filter, parent, nested, offset: undefined };
 }
 
 /** The filter with the given tags selected (switching to OR when adding tags), from page 1. */

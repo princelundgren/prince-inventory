@@ -78,7 +78,7 @@ async fn item_operations_report_missing_records_and_bad_names() {
     let missing = ItemId(99);
     let draft = ItemDraft::new("a");
     let mut homeless = draft.clone();
-    homeless.location_id = Some(LocationId(7));
+    homeless.parent_id = Some(LocationId(7));
 
     for result in [
         service.get_item(missing).await.map(drop),
@@ -132,7 +132,7 @@ async fn a_refused_patch_changes_nothing() {
     let (service, _dir) = service().await;
     let item = service.create_item(&ItemDraft::new("saw")).await.unwrap();
     let mut homeless = rename("moved");
-    homeless.location_id = Some(Some(LocationId(7)));
+    homeless.parent_id = Some(Some(LocationId(7)));
 
     assert!(matches!(
         service.patch_item(item.id, &homeless).await,

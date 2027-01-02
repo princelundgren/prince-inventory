@@ -16,7 +16,7 @@ async fn add(service: &Service, name: &str, parent: Option<LocationId>) -> Locat
 
 async fn put(service: &Service, location: LocationId) -> ItemId {
     let mut draft = ItemDraft::new("thing");
-    draft.location_id = Some(location);
+    draft.parent_id = Some(location);
     service.create_item(&draft).await.unwrap().id
 }
 
@@ -33,7 +33,7 @@ async fn parent_of(service: &Service, id: LocationId) -> Option<LocationId> {
 }
 
 async fn location_of(service: &Service, id: ItemId) -> Option<LocationId> {
-    service.get_item(id).await.unwrap().location_id
+    service.get_item(id).await.unwrap().parent_id
 }
 
 #[tokio::test]

@@ -43,7 +43,7 @@ interface ItemCardProps {
 }
 
 function ItemCard({ item, shownLocation }: ItemCardProps) {
-  const location = item.location_id === null ? null : shownLocation(item.location_id);
+  const location = item.parent_id === null ? null : shownLocation(item.parent_id);
 
   return (
     <ClickableCard role="listitem" label={item.name} href={`/items/${item.id}`} padding={0}>

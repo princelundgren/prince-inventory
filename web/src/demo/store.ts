@@ -219,7 +219,7 @@ export interface PropertyOptions {
 
 export interface ItemQueryOptions extends PropertyOptions {
   q?: string;
-  location?: number;
+  parent?: number;
   nested?: boolean;
   tags: number[];
   tagMode?: ListItemsTagMode;
@@ -360,7 +360,7 @@ export class DemoStore {
     const name = validateName(draft.name, 'name');
     const description = validateDescription(draft.description ?? '');
     const quantity = validateQuantity(draft.quantity ?? 1);
-    const locationId = draft.location_id ?? null;
+    const locationId = draft.parent_id ?? null;
     if (locationId !== null && !this.locations.has(locationId)) {
       throw new ApiError(404, 'not_found', `location ${locationId} does not exist`);
     }
@@ -389,7 +389,7 @@ export class DemoStore {
       name,
       description,
       quantity,
-      location_id: locationId,
+      parent_id: locationId,
       extra,
       archived: draft.archived ?? false,
       image_ids: [],
@@ -411,7 +411,7 @@ export class DemoStore {
       throw new ApiError(404, 'not_found', `item ${id} does not exist`);
     }
     const hasExtra = patch.extra !== undefined && Object.keys(patch.extra).length > 0;
-    const hasLocation = 'location_id' in patch && patch.location_id !== undefined;
+    const hasLocation = 'parent_id' in patch && patch.parent_id !== undefined;
     const hasTags = 'tag_ids' in patch && patch.tag_ids !== undefined;
     const order = patch.picture_attachment_ids;
     const hasPicture = patch.picture !== undefined || order !== undefined;
@@ -447,10 +447,10 @@ export class DemoStore {
       next.archived = Boolean(patch.archived);
     }
     if (hasLocation) {
-      if (patch.location_id !== null && !this.locations.has(patch.location_id!)) {
-        throw new ApiError(404, 'not_found', `location ${patch.location_id} does not exist`);
+      if (patch.parent_id !== null && !this.locations.has(patch.parent_id!)) {
+        throw new ApiError(404, 'not_found', `location ${patch.parent_id} does not exist`);
       }
-      next.location_id = patch.location_id ?? null;
+      next.parent_id = patch.parent_id ?? null;
     }
     if (hasExtra && patch.extra !== undefined) {
       const definitions = this.entityFields('item');
@@ -695,7 +695,7 @@ export class DemoStore {
     if (!existing) {
       throw new ApiError(404, 'not_found', `location ${id} does not exist`);
     }
-    const directItems = [...this.items.values()].filter((item) => item.location_id === id);
+    const directItems = [...this.items.values()].filter((item) => item.parent_id === id);
     const directChildren = [...this.locations.values()].filter((loc) => loc.parent_id === id);
 
     if (mode === 'refuse_if_not_empty') {
@@ -714,7 +714,7 @@ export class DemoStore {
     } else if (mode === 'unlink') {
       const now = new Date().toISOString();
       for (const item of directItems) {
-        item.location_id = null;
+        item.parent_id = null;
         item.updated_at = now;
       }
       for (const child of directChildren) {
@@ -747,7 +747,7 @@ export class DemoStore {
       }
       const now = new Date().toISOString();
       for (const item of directItems) {
-        item.location_id = target;
+        item.parent_id = target;
         item.updated_at = now;
       }
       for (const child of directChildren) {
@@ -922,7 +922,7 @@ export class DemoStore {
     }
     const filtered = this.filterItems({
       ...options,
-      location: options?.location,
+      parent: options?.parent,
       nested: options?.nested,
       tags: options?.tags ?? [],
       tagMode: options?.tagMode,
@@ -1270,21 +1270,21 @@ export class DemoStore {
   }
 
   private filterItems(options: FieldValueQueryOptions): Item[] {
-    if (options.nested !== undefined && options.location === undefined) {
-      throw new ApiError(422, 'validation', 'nested requires location');
+    if (options.nested !== undefined && options.parent === undefined) {
+      throw new ApiError(422, 'validation', 'nested requires parent');
     }
     if (options.tags.length > 20 || options.fields.length > 20) {
       throw new ApiError(422, 'validation', 'at most 20 tags and 20 fields can be filtered');
     }
 
     let allowedLocations: Set<number> | null = null;
-    if (options.location !== undefined) {
-      if (!this.locations.has(options.location)) {
-        throw new ApiError(404, 'not_found', `location ${options.location} does not exist`);
+    if (options.parent !== undefined) {
+      if (!this.locations.has(options.parent)) {
+        throw new ApiError(404, 'not_found', `location ${options.parent} does not exist`);
       }
       allowedLocations = options.nested
-        ? new Set([options.location, ...this.descendantIds(options.location)])
-        : new Set([options.location]);
+        ? new Set([options.parent, ...this.descendantIds(options.parent)])
+        : new Set([options.parent]);
     }
 
     for (const tagId of options.tags) {
@@ -1336,7 +1336,7 @@ export class DemoStore {
         continue;
       }
       if (allowedLocations !== null) {
-        if (item.location_id === null || !allowedLocations.has(item.location_id)) {
+        if (item.parent_id === null || !allowedLocations.has(item.parent_id)) {
           continue;
         }
       }

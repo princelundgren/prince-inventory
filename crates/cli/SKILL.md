@@ -26,12 +26,12 @@ The URL comes from `--url`, `PINV_URL` or the config file, else it is `http://12
 
 ## Reading
 
-Add `--json` to get what the API answered. Items, locations, attachments and comments are named by ID, tags by name. Text output also says where an item is by name, as in `Shed / Shelf (#2)`, and `item get` lists its files; with `--json`, look `location_id` up in `location tree` and list files with `attach list`. `item search` also matches item comments, which `item get` does not list (every word given must match from the start of a word); read them with `comment list`, which also says who wrote each one.
+Add `--json` to get what the API answered. Items, locations, attachments and comments are named by ID, tags by name. Text output also says where an item is by name, as in `Shed / Shelf (#2)`, and `item get` lists its files; with `--json`, look `parent_id` up in `location tree` and list files with `attach list`. `item search` also matches item comments, which `item get` does not list (every word given must match from the start of a word); read them with `comment list`, which also says who wrote each one.
 
 ```sh
 pinv item search 'drill' --json
 pinv item list --limit 200 --offset 200 --json
-pinv item list --location 2 --nested --tag tools --field voltage=18 --json
+pinv item list --parent 2 --nested --tag tools --field voltage=18 --json
 pinv item get 3 --json
 pinv location tree --json
 pinv location list --json
@@ -44,7 +44,7 @@ pinv comment list --item 3 --json
 pinv comment list --location 2 --json
 ```
 
-A paged answer has `items` and `total`: raise `--offset` until you have them all. `item list` and `item search` take the same filters, and an item must meet all of them: `--location` means directly in it unless `--nested` is given, `--tag` can be repeated (all required), and `--field` can be repeated (values for the same key combine with OR, different keys with AND) and matches a value exactly, not words inside it; for a field that takes several choices, name one of them. `--field-min key=n` and `--field-max key=n` keep the items whose integer or float field is at least or at most `n`, or whose date field is on or after, or on or before, a day `YYYY-MM-DD`, bounds included; an item must meet every bound, and one without a value meets none. `--name` keeps the items with the text anywhere in their name, ignoring case; `--quantity-min` and `--quantity-max` bound the quantity, bounds included; `--created-from`, `--created-before`, `--updated-from` and `--updated-before` take a time such as `2027-01-31T00:00:00Z`, or with an offset, and keep the items added or last changed at or after the `from` time and before the `before` one. Archived items are left out without `--archived include` or `--archived only`. `attach get` never replaces a file; `--output -` writes the file to standard output, for a pipe into another program, and takes no `--json`.
+A paged answer has `items` and `total`: raise `--offset` until you have them all. `item list` and `item search` take the same filters, and an item must meet all of them: `--parent` means directly in it unless `--nested` is given, `--tag` can be repeated (all required), and `--field` can be repeated (values for the same key combine with OR, different keys with AND) and matches a value exactly, not words inside it; for a field that takes several choices, name one of them. `--field-min key=n` and `--field-max key=n` keep the items whose integer or float field is at least or at most `n`, or whose date field is on or after, or on or before, a day `YYYY-MM-DD`, bounds included; an item must meet every bound, and one without a value meets none. `--name` keeps the items with the text anywhere in their name, ignoring case; `--quantity-min` and `--quantity-max` bound the quantity, bounds included; `--created-from`, `--created-before`, `--updated-from` and `--updated-before` take a time such as `2027-01-31T00:00:00Z`, or with an offset, and keep the items added or last changed at or after the `from` time and before the `before` one. Archived items are left out without `--archived include` or `--archived only`. `attach get` never replaces a file; `--output -` writes the file to standard output, for a pipe into another program, and takes no `--json`.
 
 ## Custom fields
 
@@ -63,7 +63,7 @@ An item can have a picture: a drawing from the server's library, shown while the
 ## Writing
 
 ```sh
-pinv item add --name 'Cordless drill' --quantity 2 --location-id 2 --dry-run --json
+pinv item add --name 'Cordless drill' --quantity 2 --parent-id 2 --dry-run --json
 pinv item add --name 'Cordless drill' --set voltage=18 --tag tools
 pinv item edit 3 --description 'In the blue case' --unset voltage --add-tag tools --remove-tag spare
 pinv item edit 3 --archive

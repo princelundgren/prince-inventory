@@ -49,7 +49,7 @@ export function itemForm(
     name: item.name,
     description: item.description,
     quantity: String(item.quantity),
-    location: String(item.location_id ?? ''),
+    location: String(item.parent_id ?? ''),
     picture: item.picture ?? '',
     tags: tags.map(tagOption),
     fields: fieldTexts(item.extra, definitions),
@@ -70,7 +70,7 @@ export function itemChanges(
     patch.description = after.description;
   }
   if (after.location !== before.location) {
-    patch.location_id = after.location === '' ? null : Number(after.location);
+    patch.parent_id = after.location === '' ? null : Number(after.location);
   }
   if (after.picture !== before.picture) {
     patch.picture = after.picture === '' ? null : after.picture;

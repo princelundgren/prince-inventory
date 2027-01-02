@@ -31,7 +31,7 @@ function field(key: string, rest: Partial<FieldDefinition> = {}): FieldDefinitio
 test('disjunctiveFilterParams keeps other constraints while excluding the current facet', () => {
   const filter = {
     q: ' drill ',
-    location: 2,
+    parent: 2,
     nested: true,
     archived: 'include' as const,
     tag: [1, 2],
@@ -42,7 +42,7 @@ test('disjunctiveFilterParams keeps other constraints while excluding the curren
 
   expect(disjunctiveFilterParams(filter, { kind: 'field', key: 'brand' })).toEqual({
     q: 'drill',
-    location: 2,
+    parent: 2,
     nested: true,
     archived: 'include',
     tag: [1, 2],
@@ -52,7 +52,7 @@ test('disjunctiveFilterParams keeps other constraints while excluding the curren
 
   expect(disjunctiveFilterParams(filter, { kind: 'tag' })).toEqual({
     q: 'drill',
-    location: 2,
+    parent: 2,
     nested: true,
     archived: 'include',
     field: ['brand=ApexTools', 'brand=BrewLab', 'condition=Good'],

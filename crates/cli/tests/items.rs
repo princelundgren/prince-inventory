@@ -159,7 +159,7 @@ async fn items_are_narrowed_by_location_tag_and_field() {
     drawer.parent_id = Some(room.unwrap().id);
     let drawer = service.create_location(&drawer).await.unwrap().id;
     let mut key = ItemDraft::new("Hex key");
-    key.location_id = Some(drawer);
+    key.parent_id = Some(drawer);
     key.extra.insert("serial".to_owned(), json!("A=1"));
     define(&service, EntityType::Item, "size", FieldType::Integer).await;
     key.extra.insert("size".to_owned(), json!(5));
@@ -174,9 +174,9 @@ async fn items_are_narrowed_by_location_tag_and_field() {
     service.add_item_tag(bolt, spares).await.unwrap();
 
     for (filter, matches) in [
-        (&["--location", "1"][..], false),
-        (&["--location", "1", "--nested"], true),
-        (&["--location", "2", "--tag", "TOOLS"], true),
+        (&["--parent", "1"][..], false),
+        (&["--parent", "1", "--nested"], true),
+        (&["--parent", "2", "--tag", "TOOLS"], true),
         (&["--tag", "tools"], true),
         (&["--tag", "tools", "--tag", "spares"], false),
         (&["--tag", "spares", "--tag", "tools"], false),
@@ -242,7 +242,7 @@ async fn items_are_narrowed_by_location_tag_and_field() {
         (&["--quantity-min=-1"], 2),
         (&["--created-from", "now"], 2),
         (&["--tag", "unknown"], 3),
-        (&["--location", "9"], 3),
+        (&["--parent", "9"], 3),
     ] {
         let run = pinv.run(&[&["item", "list"], filter].concat()).await;
 
@@ -326,7 +326,7 @@ async fn an_item_is_added_with_fields_and_tags() {
                 "name": "Drill",
                 "description": "Cordless",
                 "quantity": 2,
-                "location_id": null,
+                "parent_id": null,
                 "extra": {"serial": "A=1"},
                 "archived": false,
                 "tag_ids": [1]
@@ -352,7 +352,7 @@ async fn an_item_that_cannot_be_added_whole_is_not_added() {
         (&["--tag", "tools", "--tag", "spares"][..], 3),
         (&["--set", "colour=red"], 2),
         (&["--quantity=-1"], 2),
-        (&["--location-id", "9", "--dry-run"], 3),
+        (&["--parent-id", "9", "--dry-run"], 3),
     ] {
         let run = pinv
             .run(&[&["item", "add", "--name", "Drill"], options].concat())
@@ -368,7 +368,7 @@ async fn failing_after_the_item(tag_write: StatusCode) -> String {
     let tags =
         json!({"items": [{"id": 3, "name": "tools"}], "total": 1, "limit": 200, "offset": 0});
     let item = json!({"id": 7, "name": "Drill", "description": "", "quantity": 1,
-        "location_id": null, "extra": {}, "archived": false, "created_at": "", "updated_at": ""});
+        "parent_id": null, "extra": {}, "archived": false, "created_at": "", "updated_at": ""});
     let changed = item.clone();
     let router = Router::new()
         .route("/api/v1/tags", get(async move || Json(tags)))
@@ -389,7 +389,7 @@ async fn failing_after_the_item(tag_write: StatusCode) -> String {
 async fn a_failed_read_back_after_add_reports_the_item_and_what_was_done() {
     let args = ["item", "add", "--name", "Drill", "--tag", "tools"];
     let created = json!({"method": "POST", "path": "/api/v1/items", "body": {"name": "Drill",
-        "description": "", "quantity": 1, "location_id": null, "extra": {}, "archived": false,
+        "description": "", "quantity": 1, "parent_id": null, "extra": {}, "archived": false,
         "tag_ids": [3]}});
 
     // Creating the item with tags succeeds, and reading the tags back fails.
@@ -653,7 +653,7 @@ async fn moving_an_item_out_clears_its_location() {
     service.create_location(&shelf).await.unwrap();
     json_of(
         &pinv,
-        &["item", "add", "--name", "Drill", "--location-id", "1"],
+        &["item", "add", "--name", "Drill", "--parent-id", "1"],
     )
     .await;
 
@@ -669,7 +669,7 @@ async fn moving_an_item_out_clears_its_location() {
         there.stdout,
         "#1 Drill (quantity 1)\nlocation: Shelf (#1)\n"
     );
-    assert_eq!(moved["location_id"], Value::Null);
+    assert_eq!(moved["parent_id"], Value::Null);
 }
 
 #[tokio::test]
@@ -702,7 +702,7 @@ async fn text_says_where_an_item_is_by_the_names_of_the_locations() {
     let place = "Shed / Shelf (#2)";
 
     let added = pinv
-        .run(&["item", "add", "--name", "Drill", "--location-id", "2"])
+        .run(&["item", "add", "--name", "Drill", "--parent-id", "2"])
         .await;
     let attach = ["attach", "add", manual.to_str().unwrap(), "--item", "1"];
     json_of(&pinv, &attach).await;
@@ -735,7 +735,7 @@ async fn text_says_where_an_item_is_by_the_names_of_the_locations() {
     let shown = pinv.run(&["item", "get", "1"]).await.stdout;
     assert!(shown.contains("\nfiles: manual.pdf"), "{shown}");
     let got = json_of(&pinv, &["item", "get", "1"]).await;
-    assert_eq!(got["location_id"], 2);
+    assert_eq!(got["parent_id"], 2);
     assert!(got.get("files").is_none(), "{got}");
 }
 
@@ -745,7 +745,7 @@ async fn with_tree(tree: (StatusCode, Value)) -> (String, Arc<Mutex<usize>>) {
     let reads = Arc::new(Mutex::new(0));
     let noted = reads.clone();
     let item = json!({"id": 7, "name": "Drill", "description": "", "quantity": 1,
-        "location_id": 4, "extra": {}, "archived": false, "created_at": "", "updated_at": ""});
+        "parent_id": 4, "extra": {}, "archived": false, "created_at": "", "updated_at": ""});
     let page = json!({"items": [item], "total": 1, "limit": 50, "offset": 0});
     let router = Router::new()
         .route(
@@ -764,7 +764,7 @@ async fn with_tree(tree: (StatusCode, Value)) -> (String, Arc<Mutex<usize>>) {
 #[tokio::test]
 async fn files_after_the_first_page_are_counted() {
     let item = json!({"id": 7, "name": "Drill", "description": "", "quantity": 1,
-        "location_id": null, "extra": {}, "archived": false, "created_at": "", "updated_at": ""});
+        "parent_id": null, "extra": {}, "archived": false, "created_at": "", "updated_at": ""});
     let file = json!({"id": 1, "entity_type": "item", "entity_id": 7, "filename": "manual.pdf",
         "mime_type": "application/pdf", "sha256": "0".repeat(64), "size_bytes": 1,
         "created_at": ""});

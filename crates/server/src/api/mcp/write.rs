@@ -95,7 +95,7 @@ struct NewItem {
     #[schemars(with = "i64", range(min = 0))]
     quantity: Option<Quantity>,
     /// The ID of the location it is in
-    location_id: Option<i64>,
+    parent_id: Option<i64>,
     /// Custom field values by key; list_fields says which there are. One left out gets its default
     #[serde(default)]
     extra: Map<String, Value>,
@@ -139,7 +139,7 @@ struct ItemChange {
         skip_serializing_if = "Option::is_none"
     )]
     #[schemars(with = "Option<i64>")]
-    location_id: Option<Option<i64>>,
+    parent_id: Option<Option<i64>>,
     /// Custom field values to set, by key; a key set to null is removed, and keys left out stay
     #[serde(
         default,
@@ -226,7 +226,7 @@ impl Mcp {
             name: new.name,
             description: new.description,
             quantity: new.quantity.unwrap_or(Quantity::ONE),
-            location_id: new.location_id.map(LocationId),
+            parent_id: new.parent_id.map(LocationId),
             extra: new.extra,
             archived: new.archived,
             picture: None,
@@ -251,7 +251,7 @@ impl Mcp {
             name: change.name,
             description: change.description,
             quantity: change.quantity,
-            location_id: change.location_id.map(|id| id.map(LocationId)),
+            parent_id: change.parent_id.map(|id| id.map(LocationId)),
             extra: change.extra,
             archived: change.archived,
             picture: None,

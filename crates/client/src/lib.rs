@@ -474,7 +474,7 @@ mod tests {
             name: widest(MAX_NAME_LEN),
             description: widest(MAX_DESCRIPTION_LEN),
             quantity: Quantity::new(i64::MAX).unwrap(),
-            location_id: Some(LocationId(i64::MAX)),
+            parent_id: Some(LocationId(i64::MAX)),
             extra: serde_json::Map::new(),
             archived: false,
             picture: Some(PictureId::parse(&"a".repeat(MAX_PICTURE_ID_LEN)).unwrap()),

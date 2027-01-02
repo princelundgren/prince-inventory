@@ -29,8 +29,8 @@ pub(super) struct ItemListQuery {
     archived: ArchivedFilter,
     /// Only items in this location
     #[serde(default, deserialize_with = "given")]
-    location: Option<i64>,
-    /// With `location`: whether items in the locations inside it count too
+    parent: Option<i64>,
+    /// With `parent`: whether items in the locations inside it count too
     #[serde(default, deserialize_with = "given")]
     nested: Option<bool>,
     /// Only items with this tag; combined according to `tag_mode`
@@ -89,7 +89,7 @@ pub(super) async fn list_items(
     let page = PageRequest::new(query.limit, query.offset)?;
     let filter = item_filter(
         query.archived,
-        query.location,
+        query.parent,
         query.nested,
         &query.tag,
         query.tag_mode,

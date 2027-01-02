@@ -1,5 +1,5 @@
 use prince_inventory_core::{
-    ArchivedFilter, FieldFilter, ItemFilter, LocationFilter, LocationId, Quantity, TagId, TagMode,
+    ArchivedFilter, FieldFilter, ItemFilter, LocationId, ParentFilter, Quantity, TagId, TagMode,
     ValidationError,
 };
 use serde::Deserialize;
@@ -40,8 +40,8 @@ pub(super) struct MatchingItemsQuery {
     archived: ArchivedFilter,
     /// Only items in this location
     #[serde(default, deserialize_with = "given")]
-    location: Option<i64>,
-    /// With `location`: whether items in the locations inside it count too
+    parent: Option<i64>,
+    /// With `parent`: whether items in the locations inside it count too
     #[serde(default, deserialize_with = "given")]
     nested: Option<bool>,
     /// Only items with this tag; combined according to `tag_mode`
@@ -90,7 +90,7 @@ impl MatchingItemsQuery {
     pub(super) fn filter(&self) -> Result<ItemFilter, ValidationError> {
         item_filter(
             self.archived,
-            self.location,
+            self.parent,
             self.nested,
             &self.tag,
             self.tag_mode,
@@ -115,24 +115,24 @@ impl MatchingItemsQuery {
 /// The filter that the query parameters of an item list, search, field values or tag counts ask for.
 pub(super) fn item_filter(
     archived: ArchivedFilter,
-    location: Option<i64>,
+    parent: Option<i64>,
     nested: Option<bool>,
     tags: &[i64],
     tag_mode: TagMode,
     fields: FieldParameters<'_>,
     properties: PropertyParameters<'_>,
 ) -> Result<ItemFilter, ValidationError> {
-    let location = match (location, nested) {
-        (Some(id), nested) => Some(LocationFilter {
+    let parent = match (parent, nested) {
+        (Some(id), nested) => Some(ParentFilter {
             id: LocationId(id),
             nested: nested.unwrap_or(false),
         }),
         (None, None) => None,
-        (None, Some(_)) => return Err(ValidationError::NestedWithoutLocation),
+        (None, Some(_)) => return Err(ValidationError::NestedWithoutParent),
     };
     Ok(ItemFilter {
         archived,
-        location,
+        parent,
         tags: tags.iter().copied().map(TagId).collect(),
         tag_mode,
         fields: parse(fields.equal)?,
