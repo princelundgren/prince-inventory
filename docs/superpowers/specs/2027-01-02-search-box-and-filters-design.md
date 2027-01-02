@@ -1,5 +1,5 @@
 ---
-status: building
+status: live
 governs:
   - crates/server/src/service/search.rs
   - crates/server/src/service/item_filter.rs

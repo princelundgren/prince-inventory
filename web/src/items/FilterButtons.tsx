@@ -33,6 +33,9 @@ import {
   type FacetOption,
 } from './facet-options';
 import { AllFiltersButton } from './AllFiltersButton';
+import { BuiltInFilterPanel } from './BuiltInFilterPanel';
+import { builtInFilter, builtInSummary, type BuiltInFilterId } from './built-in-filters';
+import { useLocationOptions } from './use-location-options';
 import { ARCHIVED_FILTER, TAG_FILTER, fieldFilterId } from './filter-buttons';
 import {
   MAX_FILTER_VALUES,
@@ -82,6 +85,17 @@ export function FilterButtons({
         if (id === ARCHIVED_FILTER) {
           return <ArchivedFilterButton key={id} filter={filter} onChange={onChange} />;
         }
+        const builtIn = builtInFilter(id);
+        if (builtIn !== undefined) {
+          return (
+            <BuiltInFilterButton
+              key={id}
+              {...builtIn}
+              filter={filter}
+              onChange={onChange}
+            />
+          );
+        }
         const field = fields.find(({ key }) => fieldFilterId(key) === id);
         return (
           field && (
@@ -114,6 +128,40 @@ function FacetTriggerButton({ summary }: { summary: FacetButtonSummary }) {
         </HStack>
       }
     />
+  );
+}
+
+function BuiltInFilterButton({
+  id,
+  name,
+  filter,
+  onChange,
+}: {
+  id: BuiltInFilterId;
+  name: string;
+  filter: ItemFilter;
+  onChange: (filter: ItemFilter) => void;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const locations = useLocationOptions();
+  const summary = builtInSummary(id, filter, locations);
+
+  return (
+    <Popover
+      isOpen={isOpen}
+      onOpenChange={setIsOpen}
+      placement="below"
+      alignment="start"
+      width={POPOVER_WIDTH}
+      padding={3}
+      presentation="adaptive"
+      label={`Filter by ${name}`}
+      content={
+        isOpen ? <BuiltInFilterPanel id={id} filter={filter} onChange={onChange} /> : null
+      }
+    >
+      <FacetTriggerButton summary={summary} />
+    </Popover>
   );
 }
 

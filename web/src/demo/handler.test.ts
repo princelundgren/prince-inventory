@@ -1150,3 +1150,58 @@ describe('demo number bounds', () => {
     await expect(items(`field_max=${bound}`, store)).rejects.toMatchObject({ status: 422 });
   });
 });
+
+describe('demo item property filters', () => {
+  const list = (store: DemoStore, query: string) =>
+    handleDemoRequest<PageItem>(`/api/v1/items?limit=200&${query}`, { method: 'GET' }, store);
+  const names = async (store: DemoStore, query: string) =>
+    (await list(store, query)).items.map(({ name }) => name).sort();
+
+  /** The demo store with two more items, made later than every seeded one. */
+  function twoItems(): DemoStore {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2090-01-01T23:00:00Z'));
+      const store = new DemoStore();
+      store.createItem({ name: 'Ångstrykjärn', quantity: 2 });
+      store.createItem({ name: 'Empty jar', quantity: 0 });
+      return store;
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  test('finds items by a part of the name in any case', async () => {
+    expect(await names(twoItems(), `name=${encodeURIComponent('ÅNG')}`)).toEqual(['Ångstrykjärn']);
+  });
+
+  test('includes both ends of a quantity range', async () => {
+    const store = twoItems();
+    const since = 'created_from=2090-01-01T00:00:00Z';
+    expect(await names(store, `${since}&quantity_max=0`)).toEqual(['Empty jar']);
+    expect(await names(store, `${since}&quantity_min=2&quantity_max=2`)).toEqual(['Ångstrykjärn']);
+    await expect(list(store, 'quantity_min=-1')).rejects.toMatchObject({ status: 422 });
+  });
+
+  test('includes the instant a range starts at and excludes the one it ends before', async () => {
+    const store = twoItems();
+    const both = ['Empty jar', 'Ångstrykjärn'];
+    expect(await names(store, 'created_from=2090-01-01T23:00:00Z')).toEqual(both);
+    expect(await names(store, `created_from=${encodeURIComponent('2090-01-02T00:00:00+01:00')}`)).toEqual(both);
+    expect(await names(store, 'created_from=2090-01-01T00:00:00Z&created_before=2090-01-01T23:00:00Z')).toEqual([]);
+    expect(await names(store, 'updated_from=2090-01-01T23:00:00Z')).toEqual(both);
+    await expect(list(store, 'created_from=now')).rejects.toMatchObject({ status: 422 });
+    await expect(list(store, 'updated_before=2090-01-02')).rejects.toMatchObject({ status: 422 });
+  });
+
+  test('applies the property filters to search, field values and tag counts', async () => {
+    const store = twoItems();
+    const get = <T>(url: string) => handleDemoRequest<T>(url, { method: 'GET' }, store);
+    const found = await get<PageItem>('/api/v1/search?q=empty&quantity_min=1&created_from=2090-01-01T00:00:00Z');
+    expect(found.items).toEqual([]);
+    expect(await get<TagCount[]>('/api/v1/tags/counts?name=nothing-is-called-this')).toEqual([]);
+    expect(
+      await get<FieldValueCount[]>('/api/v1/fields/item/condition/values?name=nothing-is-called-this'),
+    ).toEqual([]);
+  });
+});

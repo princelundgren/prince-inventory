@@ -4,13 +4,13 @@ import { Slider } from '@astryxdesign/core/Slider';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { StackItem } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
-import { TextInput } from '@astryxdesign/core/TextInput';
 import { Token } from '@astryxdesign/core/Token';
 import { VStack } from '@astryxdesign/core/VStack';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import type { FieldDefinition } from '../api/generated/model';
 import { scopedFieldValuesQuery } from '../fields/fields-query';
+import { AppliedInput } from './AppliedInput';
 import { dedupeFieldValues, disjunctiveFilterParams, formatFacetValueLabel } from './facet-options';
 import { fieldFilterValues, withFieldValues, type ItemFilter } from './item-filter';
 import {
@@ -166,41 +166,18 @@ interface BoundInputProps {
   onCommit: (bound: string | undefined) => void;
 }
 
-/** Text rather than a number input, which would change or drop what was typed. */
 function BoundInput({ label, unit, bound, hasNegative, onCommit }: BoundInputProps) {
-  const [draft, setDraft] = useState(bound ?? '');
-  const [shownBound, setShownBound] = useState(bound);
-  const [isRefused, setIsRefused] = useState(false);
-  if (shownBound !== bound) {
-    setShownBound(bound);
-    setDraft(bound ?? '');
-    setIsRefused(false);
-  }
-  const commit = () => {
-    const text = withDecimalPoint(draft.trim());
-    if (text !== '' && parseNumber(text) === undefined) {
-      setIsRefused(true);
-      return;
-    }
-    setDraft(text);
-    setIsRefused(false);
-    onCommit(text === '' ? undefined : text);
-  };
-
   return (
-    <TextInput
-      size="sm"
-      width="100%"
+    <AppliedInput
       label={unit ? `${label} (${unit})` : label}
       inputMode={hasNegative ? 'text' : 'decimal'}
-      value={draft}
-      onChange={(value) => {
-        setDraft(value);
-        setIsRefused(false);
+      applied={bound}
+      read={(typed) => {
+        const text = withDecimalPoint(typed);
+        return parseNumber(text) === undefined ? null : text;
       }}
-      onEnter={commit}
-      onBlur={commit}
-      status={isRefused ? { type: 'error', message: 'Not a number' } : undefined}
+      refusal="Not a number"
+      onCommit={onCommit}
     />
   );
 }

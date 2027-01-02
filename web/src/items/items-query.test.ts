@@ -49,3 +49,12 @@ test('uses 50 per page by default and supports the 48-item gallery page size', a
     '/api/v1/search?q=drill&offset=48&limit=48',
   ]);
 });
+
+test('asks for items by their properties', async () => {
+  const [request] = await pageRequestFor({ name: 'saw', quantity_max: 0, created_to: '2027-01-02' });
+
+  expect(request).toContain('name=saw');
+  expect(request).toContain('quantity_max=0');
+  expect(request).toContain('created_before=2027-01-0');
+  expect(request).not.toContain('created_to');
+});

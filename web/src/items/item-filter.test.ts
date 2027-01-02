@@ -148,3 +148,16 @@ describe('withoutUnknown', () => {
     expect(withoutUnknown(filter, undefined, undefined)).toMatchObject(filter);
   });
 });
+
+test('the address holds the item property filters', () => {
+  const address =
+    '/?name=drill&quantity_min=1&quantity_max=0&created_from=2027-01-01&created_to=2027-01-02&updated_from=2027-01-03&updated_to=2027-01-04';
+
+  expect(listAddress(read(address.slice(2)))).toBe(address);
+});
+
+test('an item property the address cannot have is refused', () => {
+  for (const query of ['quantity_min=x', 'quantity_max=-1', 'created_from=now', 'updated_to=2027-02-30']) {
+    expect(() => read(query), query).toThrow(FilterError);
+  }
+});

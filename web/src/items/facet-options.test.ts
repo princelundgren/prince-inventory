@@ -247,3 +247,13 @@ test('dedupeFieldValues collapses equal numeric spellings so one toggle clears b
   expect(selected).toEqual(['2.0', '3.5']);
   expect(toggleSelection(selected, '2.0')).toEqual(['3.5']);
 });
+
+test('option counts keep the item property filters', () => {
+  const filter = { name: 'saw', quantity_max: 0, updated_to: '2027-01-02' };
+
+  expect(disjunctiveFilterParams(filter, { kind: 'tag' })).toMatchObject({
+    name: 'saw',
+    quantity_max: 0,
+    updated_before: expect.stringMatching(/^2027-01-0[23]T/),
+  });
+});
