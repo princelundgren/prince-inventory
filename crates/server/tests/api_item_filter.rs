@@ -493,3 +493,35 @@ async fn ranges_span_the_matching_items() {
     assert_eq!(get("q=").await, nothing);
     assert_eq!(get("name=saw").await, nothing);
 }
+
+#[tokio::test]
+async fn date_field_bounds_include_the_day() {
+    let (base, service, _dir) = serve().await;
+    define(&service, EntityType::Item, "bought", FieldType::Date).await;
+    for (name, day) in [("old", "2026-12-31"), ("new", "2027-01-02")] {
+        let mut draft = ItemDraft::new(name);
+        draft.extra = json!({ "bought": day }).as_object().unwrap().clone();
+        service.create_item(&draft).await.unwrap();
+    }
+    service
+        .create_item(&ItemDraft::new("unknown"))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        listed(&base, "field_min=bought%3D2027-01-02").await,
+        ["new"]
+    );
+    assert_eq!(
+        listed(&base, "field_max=bought%3D2026-12-31").await,
+        ["old"]
+    );
+    assert_eq!(
+        listed(
+            &base,
+            "field_min=bought%3D2026-12-31&field_max=bought%3D2027-01-02"
+        )
+        .await,
+        ["new", "old"]
+    );
+}

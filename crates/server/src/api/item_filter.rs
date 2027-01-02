@@ -55,12 +55,12 @@ pub(super) struct MatchingItemsQuery {
     /// repeated values for the same key combine with OR, different keys with AND
     #[serde(default)]
     field: Vec<String>,
-    /// Only items whose integer or float custom field is at least this, as `key=number`; an item
-    /// must meet every bound
+    /// Only items whose number or date custom field is at least this, as `key=number` or
+    /// `key=2027-01-31`; an item must meet every bound
     #[serde(default)]
     field_min: Vec<String>,
-    /// Only items whose integer or float custom field is at most this, as `key=number`; an item
-    /// must meet every bound
+    /// Only items whose number or date custom field is at most this, as `key=number` or
+    /// `key=2027-01-31`; an item must meet every bound
     #[serde(default)]
     field_max: Vec<String>,
     /// Only items with this in their name, ignoring case

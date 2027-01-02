@@ -4,6 +4,7 @@ What changes for those who use PrinceInventory. Versions before 0.3.0 are on the
 
 ## Unreleased
 
+- Date custom fields can be filtered by a range of days: `field_min` and `field_max` in the API, and `--field-min` and `--field-max` in `pinv`, take `YYYY-MM-DD`.
 - Items can be filtered by name, location, quantity, and the days they were added and updated. Pin any of these as a button from **All filters**.
 - The search box filters the list as you type. Tags and field values are chosen with the filter buttons, no longer suggested in the box.
 - Every word of a search matches from the start of a word, so `cord dri` finds "Cordless drill"; before, only the last word could be half-typed.
