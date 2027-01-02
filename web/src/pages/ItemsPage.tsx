@@ -1,4 +1,5 @@
 import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
 import { Center } from '@astryxdesign/core/Center';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { HStack } from '@astryxdesign/core/HStack';
@@ -107,6 +108,7 @@ export function ItemsPage() {
   const filter = tryReadFilter(params);
   const [view, setView] = useState<ItemsView>(() => readItemsView());
   const heading = useRef<HTMLHeadingElement>(null);
+  const isNarrow = useMediaQuery(NARROW);
   const { data: tree, isPending } = useQuery(locationsQuery);
   const locations = useMemo(
     () => new Map(locationOptions(tree ?? []).map((location) => [location.id, location])),
@@ -134,42 +136,51 @@ export function ItemsPage() {
   };
 
   return (
-    <VStack padding={6} gap={4} maxWidth={880}>
+    <VStack
+      padding={isNarrow ? 3 : 6}
+      width="100%"
+      maxWidth={960}
+      style={{ marginInline: 'auto' }}
+    >
       <PageTitle page={title} />
-      <HStack gap={3} vAlign="center" hAlign="between" wrap="wrap">
-        <Heading
-          level={1}
-          ref={heading}
-          tabIndex={-1}
-          style={{ outline: 'none', overflowWrap: 'anywhere' }}
-        >
-          {title}
-        </Heading>
-        <HStack gap={2} wrap="wrap">
-          {location !== undefined && (
-            <Button label="Location details" href={`/locations/${location.id}`} />
+      <Card padding={isNarrow ? 3 : 5}>
+        <VStack gap={4}>
+          <HStack gap={3} vAlign="center" hAlign="between" wrap="wrap">
+            <Heading
+              level={1}
+              ref={heading}
+              tabIndex={-1}
+              style={{ outline: 'none', overflowWrap: 'anywhere' }}
+            >
+              {title}
+            </Heading>
+            <HStack gap={2} wrap="wrap">
+              {location !== undefined && (
+                <Button label="Location details" href={`/locations/${location.id}`} />
+              )}
+              {!(filter instanceof FilterError) && (
+                <Button label="Print labels" href={labelsAddress(filter)} />
+              )}
+              <Button
+                label="New item"
+                variant="primary"
+                href={location === undefined ? '/items/new' : `/items/new?location=${location.id}`}
+              />
+            </HStack>
+          </HStack>
+          {filter instanceof FilterError ? (
+            <FilterProblem message={filter.message} heading={heading} />
+          ) : (
+            <ItemsBody
+              filter={filter}
+              view={view}
+              onViewChange={handleViewChange}
+              shownLocation={shownLocation}
+              heading={heading}
+            />
           )}
-          {!(filter instanceof FilterError) && (
-            <Button label="Print labels" href={labelsAddress(filter)} />
-          )}
-          <Button
-            label="New item"
-            variant="primary"
-            href={location === undefined ? '/items/new' : `/items/new?location=${location.id}`}
-          />
-        </HStack>
-      </HStack>
-      {filter instanceof FilterError ? (
-        <FilterProblem message={filter.message} heading={heading} />
-      ) : (
-        <ItemsBody
-          filter={filter}
-          view={view}
-          onViewChange={handleViewChange}
-          shownLocation={shownLocation}
-          heading={heading}
-        />
-      )}
+        </VStack>
+      </Card>
     </VStack>
   );
 }

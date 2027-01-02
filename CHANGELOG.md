@@ -4,6 +4,7 @@ What changes for those who use PrinceInventory. Versions before 0.3.0 are on the
 
 ## Unreleased
 
+- The list of items stands in a card in the middle of the window, as the pages of items and locations now do, in place of a column at the left of a wider grey area.
 - In the live demo, eight more items, among them the electric screwdriver, the bicycle and the camera, and the garage, workbench and camping shelf have several files each: pictures, PDF manuals, receipts and files to open or download.
 - Items and locations have the same gallery with or without files: a large preview, which shows the built-in picture or a placeholder while there are no files, and a square **+** button that opens the file picker, in place of the dropzone. Dropping files anywhere on the page, and pasting them, still adds them.
 - The pages of items and locations are two cards, one with the gallery and the details and one with the comments: a wider gallery, the description directly under the name, larger quantity buttons, and **Edit** and **Delete** beside each comment's time. Secondary buttons have a border throughout the app.
