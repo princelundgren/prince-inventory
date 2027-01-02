@@ -74,10 +74,12 @@ export function Gallery({ entityType, id, name, files, imageIds, drawing }: Gall
     setIsViewing(false);
   }
 
-  const preview = shownKey !== undefined && (
+  const preview = (
     <VStack key="preview" gap={2} style={{ flex: 1, minWidth: 0 }}>
       <VStack style={{ position: 'relative' }}>
-        {shown === undefined ? (
+        {shownKey === undefined ? (
+          <NoFiles />
+        ) : shown === undefined ? (
           <ItemDrawing url={drawing?.url} />
         ) : fileKind(shown.mime_type) === 'image' ? (
           <PicturePreview
@@ -106,40 +108,46 @@ export function Gallery({ entityType, id, name, files, imageIds, drawing }: Gall
           />
         )}
       </VStack>
-      {shown && (
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <Text type="supporting" style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
-            {shown.filename} · {sizeText(shown.size_bytes)}
-          </Text>
-          <FileButtons file={shown} />
-          <FileMenu
-            itemId={entityType === 'item' ? id : undefined}
-            file={shown}
-            imageIds={imageIds ?? []}
-            onDelete={() => setDeleting(shown)}
-          />
-        </HStack>
-      )}
+      {/* As tall without buttons as with them. */}
+      <HStack gap={2} vAlign="center" wrap="wrap" style={{ minHeight: 'var(--size-element-sm)' }}>
+        <Text type="supporting" style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
+          {shown
+            ? `${shown.filename} · ${sizeText(shown.size_bytes)}`
+            : hasFiles
+              ? 'Built-in picture'
+              : `${hasDrawing ? 'Built-in picture. ' : ''}Drop or paste files to add them.`}
+        </Text>
+        {shown && (
+          <>
+            <FileButtons file={shown} />
+            <FileMenu
+              itemId={entityType === 'item' ? id : undefined}
+              file={shown}
+              imageIds={imageIds ?? []}
+              onDelete={() => setDeleting(shown)}
+            />
+          </>
+        )}
+      </HStack>
     </VStack>
   );
 
-  const isRow = hasFiles && !isNarrow;
   const rail = (
     <Stack
       key="rail"
-      direction={hasFiles && isNarrow ? 'horizontal' : 'vertical'}
+      direction={isNarrow ? 'horizontal' : 'vertical'}
       gap={2}
-      wrap={hasFiles ? undefined : 'wrap'}
-      style={
-        isRow
-          ? // `contain` keeps the rail from making the row taller than the preview.
-            { width: RAIL, flexShrink: 0, contain: 'size' }
-          : undefined
-      }
+      // `contain` keeps the rail from making the row taller than the preview.
+      style={isNarrow ? undefined : { width: RAIL, flexShrink: 0, contain: 'size' }}
     >
-      {hasFiles && (
+      {keys.length > 0 && (
         <VStack
-          style={isNarrow ? { minWidth: 0, overflowX: 'auto' } : { minHeight: 0, overflowY: 'auto' }}
+          // Beside the thumbnails a scrollbar that takes room would not fit.
+          style={
+            isNarrow
+              ? { minWidth: 0, overflowX: 'auto' }
+              : { minHeight: 0, overflowY: 'auto', scrollbarWidth: 'none' }
+          }
         >
           <SelectableCardGroup
             label={`Files of ${name}`}
@@ -175,7 +183,9 @@ export function Gallery({ entityType, id, name, files, imageIds, drawing }: Gall
       <FileUpload
         entityType={entityType}
         id={id}
-        tileSize={hasFiles ? THUMBNAIL : undefined}
+        tileSize={`calc(${THUMBNAIL} + var(--spacing-1))`}
+        // Under the thumbnails of a rail, which their group insets.
+        tileStyle={isNarrow ? undefined : { marginInlineStart: 'var(--spacing-0-5)' }}
         onAdded={([first]) => first && setPickedKey(String(first.id))}
       />
     </Stack>
@@ -183,9 +193,9 @@ export function Gallery({ entityType, id, name, files, imageIds, drawing }: Gall
 
   return (
     <VStack width="100%">
-      {/* One element in both layouts, so that an upload keeps its state when files appear. */}
-      <Stack direction={isRow ? 'horizontal' : 'vertical'} gap={3} align="stretch">
-        {isRow ? [rail, preview] : [preview, rail]}
+      {/* One element in both layouts, so that an upload keeps its state when the window is resized. */}
+      <Stack direction={isNarrow ? 'vertical' : 'horizontal'} gap={3} align="stretch">
+        {isNarrow ? [preview, rail] : [rail, preview]}
       </Stack>
       <Lightbox
         isOpen={isViewing}
@@ -274,6 +284,23 @@ function PicturePreview({
         )}
       </AspectRatio>
     </ClickableCard>
+  );
+}
+
+function NoFiles() {
+  return (
+    <AspectRatio
+      ratio={1}
+      style={{
+        backgroundColor: 'var(--color-background-muted)',
+        borderRadius: 'var(--radius-container)',
+      }}
+    >
+      <VStack width="100%" height="100%" gap={2} align="center" justify="center">
+        <Icon icon={PhotoIcon} size="lg" color="tertiary" />
+        <Text type="supporting">No files yet</Text>
+      </VStack>
+    </AspectRatio>
   );
 }
 

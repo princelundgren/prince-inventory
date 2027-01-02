@@ -1,10 +1,8 @@
 import { Button } from '@astryxdesign/core/Button';
 import { useAnnounce } from '@astryxdesign/core/hooks';
-import { HStack } from '@astryxdesign/core/HStack';
 import { Icon } from '@astryxdesign/core/Icon';
-import { Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, type CSSProperties } from 'react';
 import type { Attachment, EntityType } from '../api/generated/model';
 import { useWrite } from '../api/use-write';
 import { PlusIcon } from '../icons';
@@ -16,8 +14,9 @@ import { usePageDrop } from './use-page-drop';
 interface FileUploadProps {
   entityType: EntityType;
   id: number;
-  /** Shows a square button of this side, without the label and the hint. */
-  tileSize?: string;
+  /** The side of the square button. */
+  tileSize: string;
+  tileStyle?: CSSProperties;
   /** Called with the new files, before the record's files are read again. */
   onAdded?: (added: Attachment[]) => void;
 }
@@ -27,7 +26,7 @@ interface FileUploadProps {
  * in the main content while mounted, and finishes the upload even if the page is left meanwhile.
  * One per page: each would highlight a drag, but only one would take the drop.
  */
-export function FileUpload({ entityType, id, tileSize, onAdded }: FileUploadProps) {
+export function FileUpload({ entityType, id, tileSize, tileStyle, onAdded }: FileUploadProps) {
   const announce = useAnnounce();
   const inFlight = useRef(false);
   const root = useRef<HTMLDivElement>(null);
@@ -75,7 +74,7 @@ export function FileUpload({ entityType, id, tileSize, onAdded }: FileUploadProp
   const openPicker = () => picker.current?.click();
 
   return (
-    <VStack ref={root} width={tileSize ? undefined : '100%'}>
+    <VStack ref={root} style={{ flexShrink: 0 }}>
       <input
         ref={picker}
         type="file"
@@ -86,31 +85,20 @@ export function FileUpload({ entityType, id, tileSize, onAdded }: FileUploadProp
           event.target.value = '';
         }}
       />
-      {tileSize ? (
-        <Button
-          label="Add files"
-          tooltip="Add files"
-          icon={<Icon icon={PlusIcon} />}
-          isIconOnly
-          isLoading={upload.isPending}
-          onClick={openPicker}
-          style={{
-            width: tileSize,
-            height: tileSize,
-            border: 'var(--border-width) dashed var(--color-border)',
-          }}
-        />
-      ) : (
-        <HStack gap={2} vAlign="center" hAlign="center" wrap="wrap">
-          <Button
-            label="Add files"
-            icon={<Icon icon={PlusIcon} />}
-            isLoading={upload.isPending}
-            onClick={openPicker}
-          />
-          <Text type="supporting">or drop or paste them</Text>
-        </HStack>
-      )}
+      <Button
+        label="Add files"
+        tooltip="Add files"
+        icon={<Icon icon={PlusIcon} />}
+        isIconOnly
+        isLoading={upload.isPending}
+        onClick={openPicker}
+        style={{
+          width: tileSize,
+          height: tileSize,
+          border: 'var(--border-width) dashed var(--color-border)',
+          ...tileStyle,
+        }}
+      />
       {dropBox && <DropHighlight box={dropBox} />}
     </VStack>
   );
