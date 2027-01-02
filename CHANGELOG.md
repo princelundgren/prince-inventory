@@ -4,6 +4,7 @@ What changes for those who use PrinceInventory. Versions before 0.3.0 are on the
 
 ## Unreleased
 
+- **API keys** has a new layout: your keys first, then the command line, AI apps and the API, each with this server's address to copy and a link to its instructions on princeworks.app.
 - The live demo shows the latest release, no longer work that is not released yet.
 
 ## v0.12.0
