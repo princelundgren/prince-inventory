@@ -17,7 +17,7 @@ use crate::service::Service;
 #[into_params(parameter_in = Query)]
 #[serde(deny_unknown_fields)]
 pub(super) struct FieldValuesQuery {
-    /// Words an item must all have; the last also matches as a prefix (item fields only)
+    /// Words an item must all have, each matching from the start of a word (item fields only)
     #[serde(default, deserialize_with = "given")]
     q: Option<String>,
     /// Whether archived items count (item fields only)

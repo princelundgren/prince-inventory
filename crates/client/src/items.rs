@@ -16,7 +16,7 @@ impl InventoryClient {
         self.json(request).await
     }
 
-    /// Items with every word of `query`, best match first; the last word also matches as a prefix.
+    /// Items with every word of `query`, each matching from the start of a word, best match first.
     pub async fn search_items(
         &self,
         query: &str,

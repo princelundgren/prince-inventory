@@ -29,7 +29,7 @@ pub enum ItemCommand {
     },
     /// Show one item with its tags, and in text output the names of its files
     Get { id: i64 },
-    /// Search the items, best match first
+    /// Search the items, best match first; each word matches from the start of a word
     Search {
         query: String,
         #[command(flatten)]

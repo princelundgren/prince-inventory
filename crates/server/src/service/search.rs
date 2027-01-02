@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use prince_inventory_core::{
     Item, ItemFilter, MAX_SEARCH_QUERY_LEN, Page, PageRequest, ValidationError,
 };
@@ -9,8 +11,8 @@ use super::{Service, ServiceResult};
 
 impl Service {
     /// Items that meet the filter and contain every word of `query` in name, description,
-    /// tags, custom-field text and number values, or comments, best match first. The last word
-    /// also matches as a prefix. No words, no matches. A query longer than
+    /// tags, custom-field text and number values, or comments, best match first. Words match from
+    /// their start. No words, no matches. A query longer than
     /// [`MAX_SEARCH_QUERY_LEN`] characters is refused.
     pub async fn search_items(
         &self,
@@ -60,7 +62,7 @@ impl Service {
 }
 
 /// Refuses a search query longer than [`MAX_SEARCH_QUERY_LEN`] characters.
-/// Ranking cost grows with the square of a repeated word's count.
+/// That bounds the number of words a query can rank by.
 pub(super) fn check_query_len(query: &str) -> Result<(), ValidationError> {
     let actual = query.chars().count();
     if actual > MAX_SEARCH_QUERY_LEN {
@@ -72,12 +74,58 @@ pub(super) fn check_query_len(query: &str) -> Result<(), ValidationError> {
     Ok(())
 }
 
-/// Quotes every word, so none of the input is read as FTS5 query syntax.
+/// Prefix matches cost far more than whole words, so a long query gets only these and one for its
+/// last word.
+const MAX_LEADING_PREFIXES: usize = 10;
+
+/// Quotes every word, so none of the input is read as FTS5 query syntax, and drops repeats. Each
+/// word is a prefix, past the first [`MAX_LEADING_PREFIXES`] only the last one.
 pub(super) fn match_expression(query: &str) -> Option<String> {
-    let words: Vec<String> = query
+    let mut seen = HashSet::new();
+    let words: Vec<&str> = query
         .split(|c: char| c.is_whitespace() || c.is_control())
         .filter(|word| word.chars().any(char::is_alphanumeric))
-        .map(|word| format!("\"{}\"", word.replace('"', "\"\"")))
+        .filter(|word| {
+            let bare = word.trim_matches(|c: char| !c.is_alphanumeric());
+            seen.insert(bare.to_lowercase())
+        })
         .collect();
-    (!words.is_empty()).then(|| words.join(" ") + "*")
+    let last = words.len().checked_sub(1)?;
+    let terms = words.iter().enumerate().map(|(index, word)| {
+        let star = if index < MAX_LEADING_PREFIXES || index == last {
+            "*"
+        } else {
+            ""
+        };
+        format!("\"{}\"{star}", word.replace('"', "\"\""))
+    });
+    Some(terms.collect::<Vec<_>>().join(" "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::match_expression;
+
+    #[test]
+    fn every_word_is_a_prefix() {
+        assert_eq!(match_expression("cord dri").unwrap(), r#""cord"* "dri"*"#);
+    }
+
+    #[test]
+    fn a_repeated_word_is_dropped() {
+        assert_eq!(match_expression("a A a, a!").unwrap(), r#""a"*"#);
+    }
+
+    #[test]
+    fn past_ten_words_only_the_first_ten_and_the_last_are_prefixes() {
+        let query = (1..=12).map(|n| format!("w{n}")).collect::<Vec<_>>();
+
+        let expression = match_expression(&query.join(" ")).unwrap();
+
+        let prefixes = expression.split(' ').map(|word| word.ends_with('*'));
+        assert_eq!(
+            prefixes.collect::<Vec<_>>(),
+            [[true; 10].as_slice(), &[false, true]].concat()
+        );
+    }
 }

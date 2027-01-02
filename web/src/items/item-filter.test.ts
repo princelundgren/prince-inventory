@@ -1,4 +1,5 @@
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
+import type { FieldDefinition, Tag } from '../api/generated/model';
 import {
   fieldFilterValues,
   FilterError,
@@ -7,7 +8,9 @@ import {
   readFilter,
   tryReadFilter,
   withFieldValues,
+  withoutUnknown,
   withTags,
+  type ItemFilter,
 } from './item-filter';
 
 function read(query: string) {
@@ -99,4 +102,49 @@ test.each([
   'location=1&location=2',
 ])('refuses %s', (query) => {
   expect(() => read(query)).toThrow(FilterError);
+});
+
+describe('withoutUnknown', () => {
+  const tags = [{ id: 1, name: 'a' }] as Tag[];
+
+  test('drops tags and fields that no longer exist', () => {
+    const filter: ItemFilter = {
+      tag: [1, 9],
+      tag_mode: 'any',
+      field: ['gone=x'],
+      field_min: ['gone=1'],
+      field_max: ['gone=2'],
+    };
+
+    expect(withoutUnknown(filter, tags, [])).toEqual({
+      tag: [1],
+      tag_mode: undefined,
+      field: undefined,
+      field_min: undefined,
+      field_max: undefined,
+    });
+  });
+
+  test('drops a value that a choice or yes-or-no field cannot hold', () => {
+    const fields = [
+      { key: 'radio', field_type: 'choice', choices: ['LoRa'] },
+      { key: 'spare', field_type: 'boolean', choices: [] },
+      { key: 'note', field_type: 'text', choices: [] },
+    ] as unknown as FieldDefinition[];
+    const filter = {
+      field: ['radio=LoRa', 'radio=Zigbee', 'spare=true', 'spare=maybe', 'note=any'],
+    };
+
+    expect(withoutUnknown(filter, undefined, fields).field).toEqual([
+      'radio=LoRa',
+      'spare=true',
+      'note=any',
+    ]);
+  });
+
+  test('keeps what it cannot check yet', () => {
+    const filter = { tag: [9], field: ['gone=x'] };
+
+    expect(withoutUnknown(filter, undefined, undefined)).toMatchObject(filter);
+  });
 });

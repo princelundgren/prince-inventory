@@ -1844,7 +1844,7 @@
           {
             "name": "q",
             "in": "query",
-            "description": "Words an item must all have; the last also matches as a prefix (item fields only)",
+            "description": "Words an item must all have, each matching from the start of a word (item fields only)",
             "required": false,
             "schema": {
               "type": "string"
@@ -3825,7 +3825,7 @@
           {
             "name": "q",
             "in": "query",
-            "description": "Words an item must all have; the last also matches as a prefix",
+            "description": "Words an item must all have, each matching from the start of a word",
             "required": true,
             "schema": {
               "type": "string"
@@ -4104,7 +4104,7 @@
           {
             "name": "q",
             "in": "query",
-            "description": "Words an item must all have; the last also matches as a prefix",
+            "description": "Words an item must all have, each matching from the start of a word",
             "required": false,
             "schema": {
               "type": "string"
