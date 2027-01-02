@@ -15,16 +15,15 @@ export function labelOrigin(origin: string, baseUrl = import.meta.env.BASE_URL):
   return `${origin}${normalized.endsWith('/') ? normalized : `${normalized}/`}`;
 }
 
-/** The address a label holds, which opens the item. */
+/** The address a label holds, which opens the item with that code. */
 export function labelUrl(
-  origin: string,
-  id: number,
-  baseUrl = import.meta.env.BASE_URL,
+  base: string,
+  code: string,
   hashRouting = import.meta.env.VITE_DEMO === '1',
 ): string {
-  const normalized = baseUrl.startsWith('/') ? baseUrl : `/${baseUrl}`;
-  const base = normalized.endsWith('/') ? normalized : `${normalized}/`;
-  return hashRouting ? `${origin}${base}#/items/${id}` : `${origin}${base}items/${id}`;
+  const root = base.replace(/\/+$/, '');
+  // A demo's address is a fragment of its page, whose path keeps its slash.
+  return hashRouting ? `${root}/#/l/${code}` : `${root}/l/${code}`;
 }
 
 /** Whether only this computer can open the host, as `location.hostname` gives it. */

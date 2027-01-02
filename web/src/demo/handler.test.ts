@@ -55,6 +55,14 @@ describe('demo handler and store', () => {
     expect(await read()).toEqual({ filters: null });
   });
 
+  test('finds a seeded item by its code, and 404s for an unknown one', async () => {
+    const byCode = (code: string) =>
+      handleDemoRequest<Item>(`/api/v1/items/by-code/${code}`, { method: 'GET' }, store);
+
+    expect(await byCode('0000000021')).toMatchObject({ id: 21, name: 'Impact driver' });
+    await expect(byCode('zzzzzzzzzz')).rejects.toMatchObject({ status: 404, code: 'not_found' });
+  });
+
   test('auth endpoints return signed-in demo state and reject unsupported auth mutations', async () => {
     const session = await handleDemoRequest<SessionState>('/api/v1/auth/session', { method: 'GET' }, store);
     expect(session).toEqual({ state: 'signed_in', passkeys: false, name_needed: false, person: { id: 1, name: 'Demo User' } });

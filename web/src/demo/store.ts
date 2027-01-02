@@ -348,6 +348,14 @@ export class DemoStore {
     return this.materializeItem(item);
   }
 
+  getItemByCode(code: string): Item {
+    const item = [...this.items.values()].find((candidate) => candidate.code === code);
+    if (!item) {
+      throw new ApiError(404, 'not_found', 'no item has this code');
+    }
+    return this.materializeItem(item);
+  }
+
   createItem(draft: ItemDraft): Item {
     const name = validateName(draft.name, 'name');
     const description = validateDescription(draft.description ?? '');

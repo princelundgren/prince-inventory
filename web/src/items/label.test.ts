@@ -9,15 +9,19 @@ test('the labels of a list keep its filter, but not its page', () => {
   expect(labelsAddress({ offset: 50 })).toBe('/labels');
 });
 
-test('a label holds the address of its item', () => {
-  expect(labelUrl('https://inventory.example', 7)).toBe('https://inventory.example/items/7');
-  expect(labelUrl('https://example.github.io', 7, '/prince-inventory/', false)).toBe(
-    'https://example.github.io/prince-inventory/items/7',
+test('a label holds the public address and the code of its item', () => {
+  expect(labelUrl('https://inv.example', 'abcde12345', false)).toBe(
+    'https://inv.example/l/abcde12345',
   );
-  expect(labelUrl('https://example.github.io', 7, '/prince-inventory/', true)).toBe(
-    'https://example.github.io/prince-inventory/#/items/7',
+  expect(labelUrl('https://inv.example/app/', 'abcde12345', true)).toBe(
+    'https://inv.example/app/#/l/abcde12345',
   );
-  expect(labelUrl('http://localhost:5173', 7, '/', true)).toBe('http://localhost:5173/#/items/7');
+});
+
+test('a base that ends in a slash gives no doubled one', () => {
+  expect(labelUrl('https://inv.example/', 'abcde12345', false)).toBe(
+    'https://inv.example/l/abcde12345',
+  );
 });
 
 test('labelOrigin includes a subpath base when present', () => {
@@ -50,7 +54,7 @@ test.each(['192.0.2.1', 'inventory.local', 'mylocalhost', '127.example.com', '[2
 );
 
 test('the path draws the dark modules of the code and no others', () => {
-  const text = labelUrl('https://inventory.example', 7);
+  const text = labelUrl('https://inventory.example', 'abcde12345');
   const { size, data } = encode(text, { ecc: 'M', border: 4 });
   const dark = data.flatMap((row, y) => row.flatMap((isDark, x) => (isDark ? [`${x} ${y}`] : [])));
 

@@ -15,6 +15,7 @@ import { Logo } from './Logo';
 import { LocationNav } from './locations/LocationNav';
 import { AccountPage } from './pages/AccountPage';
 import { ApiKeysPage } from './pages/ApiKeysPage';
+import { CodePage } from './pages/CodePage';
 import { EditFieldPage, NewFieldPage } from './pages/FieldFormPage';
 import { FieldSettingsPage } from './pages/FieldSettingsPage';
 import { EditItemPage, NewItemPage } from './pages/ItemFormPage';
@@ -124,6 +125,7 @@ const router = createRouter([
         children: [
           { path: '/', element: <ItemsPage /> },
           { path: '/account', element: <AccountPage /> },
+          { path: '/l/:code', element: <CodePage /> },
           { path: '/items/new', element: <NewItemPage /> },
           { path: '/items/:id', element: <ItemPage /> },
           { path: '/items/:id/edit', element: <EditItemPage /> },

@@ -5,6 +5,7 @@ What changes for those who use PrinceInventory. Versions before 0.3.0 are on the
 ## Unreleased
 
 - Every item has a label code of 10 characters, which never changes. The API, `pinv` with `--json` and the MCP `get_item` tool show it as `code`. An upgrade gives one to every item.
+- Printed labels hold the first public URL and the item's code, and open the item at `/l/<code>`. After a restore of a backup older than a label, it says "Not found" where it could open another item. Without a public URL labels hold the browser's address, with a warning. Labels printed earlier keep working as before.
 - The API can open an item by its code, with `GET /api/v1/items/by-code/{code}`, and tells a signed-in browser the first public URL.
 - Backups are of format version 6, which older versions cannot restore. Backups made by earlier versions still restore, and their items get new codes.
 - The live demo shows the latest release, no longer work that is not released yet.

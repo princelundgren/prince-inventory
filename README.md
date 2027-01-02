@@ -167,7 +167,7 @@ Put a reverse proxy with HTTPS in front of the server. Over plain HTTP, others o
 
    Another proxy must pass the `Host` header on, as Caddy does.
 
-Print QR labels from this address: a label holds the address the app was open at.
+A QR label holds the first public URL, so set it to this address before you print. Without one a label holds the address the app is open at.
 
 If the internet can reach it, also limit in the proxy how often one address can call `/api/v1/auth/` and how many connections it can open. The server sees only the proxy's address, so it cannot do that itself, and a stranger who keeps guessing passwords could keep you from signing in.
 
@@ -211,7 +211,7 @@ Set these with `-e` in `docker run`. Without Docker, they work as environment va
 
 | Variable | Default in the container | Sets |
 | --- | --- | --- |
-| `PRINCE_INVENTORY_PUBLIC_URL` | none | The addresses the server answers to, each with `https://` or `http://`, separated by commas. It always answers to `localhost` and IP addresses. Passkeys work at `localhost`, and at an `https://` host name listed here whose port matches the browser's, but not at an IP address |
+| `PRINCE_INVENTORY_PUBLIC_URL` | none | The addresses the server answers to, each with `https://` or `http://`, separated by commas. It always answers to `localhost` and IP addresses. QR labels hold the first address. Passkeys work at `localhost`, and at an `https://` host name listed here whose port matches the browser's, but not at an IP address |
 | `PRINCE_INVENTORY_MAX_UPLOAD_BYTES` | `104857600` (100 MiB) | The largest file, in bytes |
 | `PRINCE_INVENTORY_MAX_IMPORT_BYTES` | `10737418240` (10 GiB) | The largest archive to restore, in bytes |
 | `PRINCE_INVENTORY_ADMIN_PASSWORD` | none | The first password, instead of the setup token, for a person named `admin`; ignored once one is set. It stays readable in `docker inspect` |
