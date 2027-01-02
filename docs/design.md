@@ -467,7 +467,7 @@ The first version signs in, browses, searches and filters. What [Changing things
 | `/settings/people` | People: adding, new join links and removing |
 | `/account` | Your account: name, password, codes and passkeys |
 
-The top bar ends in one menu for the signed-in person, shown as their initials and name, which leads to Your account and Settings and signs out. On a narrow screen it is the initials alone, which leaves room for the app's name. The item list leads to a new item and to the page of the location it shows, and the sidebar to a new location. A new item starts in the location that the list shows (`/items/new?location={id}`).
+The top bar ends in one menu for the signed-in person, shown as their initials alone, which leads to Your account and Settings and signs out. The menu opens under their name. The item list leads to a new item and to the page of the location it shows, and the sidebar to a new location. A new item starts in the location that the list shows (`/items/new?location={id}`).
 
 **Forms** are pages, not dialogs: an item form has a control for every custom field, which a dialog on a phone has no room for, and the browser's back button leaves it.
 
