@@ -7,6 +7,7 @@ import type {
   Tag,
   TagCount,
 } from '../api/generated/model';
+import { apiFilter } from './days';
 import type { ItemFilter } from './item-filter';
 
 /** Number of most-used options displayed above the A–Z divider when more than 5 exist. */
@@ -44,7 +45,20 @@ export function disjunctiveFilterParams(
   filter: ItemFilter,
   exclude: { kind: 'tag' } | { kind: 'field'; key: string },
 ): ListFieldValuesParams & ListTagCountsParams {
-  const params: ListFieldValuesParams & ListTagCountsParams = {};
+  const { name, quantity_min, quantity_max, ...times } = apiFilter(filter);
+  const { created_from, created_before, updated_from, updated_before } = times;
+  const properties = {
+    name,
+    quantity_min,
+    quantity_max,
+    created_from,
+    created_before,
+    updated_from,
+    updated_before,
+  };
+  const params: ListFieldValuesParams & ListTagCountsParams = Object.fromEntries(
+    Object.entries(properties).filter(([, value]) => value !== undefined),
+  );
   const q = filter.q?.trim();
   if (q) {
     params.q = q;

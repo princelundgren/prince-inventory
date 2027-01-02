@@ -5,6 +5,7 @@ import {
   type SearchItemsParams,
   type Tag,
 } from '../api/generated/model';
+import { dayStart } from './days';
 
 /** Maximum number of tag IDs or field filters the API accepts per request. */
 export const MAX_FILTER_VALUES = 20;
@@ -12,8 +13,16 @@ export const MAX_FILTER_VALUES = 20;
 /** Longest search the API accepts, in characters. */
 export const MAX_SEARCH_LENGTH = 100;
 
-/** What the item list shows. The address of the list holds it, under the names the API uses. */
-export type ItemFilter = Partial<Omit<SearchItemsParams, 'limit'>>;
+/**
+ * What the item list shows. The address of the list holds it, under the names the API uses, except
+ * the dates: it holds days, where the API takes timestamps.
+ */
+export type ItemFilter = Partial<
+  Omit<SearchItemsParams, 'limit' | 'created_before' | 'updated_before'>
+> & {
+  created_to?: string;
+  updated_to?: string;
+};
 
 /** An address with a value that its parameter cannot have. */
 export class FilterError extends Error {}
@@ -30,6 +39,13 @@ export function readFilter(params: URLSearchParams): ItemFilter {
     field_min: readAll(params, 'field_min', readText),
     field_max: readAll(params, 'field_max', readText),
     archived: readOne(params, 'archived', readArchived),
+    name: readOne(params, 'name', readText)?.trim() || undefined,
+    quantity_min: readOne(params, 'quantity_min', readWholeNumber),
+    quantity_max: readOne(params, 'quantity_max', readWholeNumber),
+    created_from: readOne(params, 'created_from', readDay),
+    created_to: readOne(params, 'created_to', readDay),
+    updated_from: readOne(params, 'updated_from', readDay),
+    updated_to: readOne(params, 'updated_to', readDay),
     offset: readOne(params, 'offset', readWholeNumber) || undefined,
   };
 }
@@ -167,6 +183,8 @@ export const readWholeNumber: Read<number> = (value) => {
   const number = /^\d+$/.test(value) ? Number(value) : undefined;
   return Number.isSafeInteger(number) ? number : undefined;
 };
+
+const readDay: Read<string> = (value) => (dayStart(value) === undefined ? undefined : value);
 
 const readBoolean: Read<boolean> = (value) =>
   value === 'true' ? true : value === 'false' ? false : undefined;
