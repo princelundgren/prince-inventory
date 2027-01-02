@@ -33,6 +33,13 @@ cargo clippy --workspace --all-targets --features prince-inventory-server/embed-
 cargo test --workspace --features prince-inventory-server/embed-web
 ```
 
+The preview script, after `pnpm --dir web build`:
+
+```bash
+cargo build --workspace --features prince-inventory-server/embed-web,rust-embed/debug-embed --bin prince-inventory --example sample_archive
+bash scripts/preview.test.sh
+```
+
 ## When you change
 
 - **The API or the version:** `cargo run -p prince-inventory-server -- openapi > web/openapi.json`. A test fails until you do. The client in `web/src/api/generated/` is made from it and not committed.

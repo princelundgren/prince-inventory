@@ -1,5 +1,10 @@
 ---
-status: approved
+status: building
+governs:
+  - scripts/preview.sh
+  - scripts/preview.test.sh
+  - .github/workflows/ci.yml
+verified: 2027-01-02
 ---
 # Verification before merge and release
 
