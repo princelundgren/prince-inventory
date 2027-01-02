@@ -41,6 +41,7 @@ function bought(default_value: string | null): FieldDefinition {
 
 const ITEM: Item = {
   id: 1,
+  code: '0000000001',
   name: 'Drill',
   description: '',
   quantity: 1,

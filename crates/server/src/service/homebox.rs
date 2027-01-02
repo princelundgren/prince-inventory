@@ -13,6 +13,7 @@ use sqlx::types::Json;
 use super::attachments::run_to_completion;
 use super::fields::{complete_extra, fetch_fields, insert_field, json_path};
 use super::{Service, ServiceError, ServiceResult};
+use crate::token::new_label_code;
 
 /// The key of the text field that tells which row of a Homebox an item was.
 const REFERENCE_KEY: &str = "homebox_ref";
@@ -445,10 +446,11 @@ async fn insert_item(
         .execute(&mut *conn)
         .await?;
     sqlx::query(
-        "INSERT INTO items (id, name, description, quantity, location_id, extra, archived) \
-         VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO items (id, code, name, description, quantity, location_id, extra, archived) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(id)
+    .bind(new_label_code()?.as_str())
     .bind(&item.name)
     .bind(&item.description)
     .bind(item.quantity.get())

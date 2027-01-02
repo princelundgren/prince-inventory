@@ -230,10 +230,12 @@ mod tests {
 
     use super::*;
     use crate::ItemId;
+    use crate::LabelCode;
 
     fn stored() -> Item {
         Item {
             id: ItemId(1),
+            code: Some(LabelCode::from_random([0; 10])),
             name: "saw".to_owned(),
             description: "rusty".to_owned(),
             quantity: Quantity::ONE,

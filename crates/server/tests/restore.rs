@@ -108,7 +108,7 @@ fn as_version(entries: &[Entry], version: u32) -> Vec<Entry> {
     let json = String::from_utf8(entries[0].content.clone()).unwrap();
     let (head, rest) = json.split_once(r#","people":["#).unwrap();
     let (_, rest) = rest.split_once(r#"],"fields":"#).unwrap();
-    let head = head.replace(r#""version":5"#, &format!(r#""version":{version}"#));
+    let head = head.replace(r#""version":6"#, &format!(r#""version":{version}"#));
     entries[0].content = format!(r#"{head},"fields":{rest}"#).into_bytes();
     entries
 }
@@ -229,6 +229,25 @@ async fn the_picture_order_and_the_drawing_are_restored() {
 
     assert_eq!(service.get_item(ItemId(1)).await.unwrap(), item);
     assert_eq!(exported(&service).await, archive);
+}
+
+/// Version 5 records who wrote each comment, and no label codes.
+#[tokio::test]
+async fn a_version_5_archive_can_be_restored_twice() {
+    let (original, _original_dir) = service().await;
+    let saw = original.create_item(&ItemDraft::new("saw")).await.unwrap();
+    let code = format!(r#""code":"{}","#, saw.code.unwrap().as_str());
+    let entries = unpacked(&exported(&original).await);
+    let entries = with_json(&entries, r#""version":6"#, r#""version":5"#);
+    let old = packed(&with_json(&entries, &code, ""));
+    let (restored, _dir) = service().await;
+
+    restore(&restored, &old).await.unwrap();
+    let first = restored.get_item(saw.id).await.unwrap().code;
+    restore(&restored, &old).await.unwrap();
+
+    assert!(first.is_some());
+    assert_eq!(restored.get_item(saw.id).await.unwrap().code, first);
 }
 
 #[tokio::test]
@@ -604,7 +623,7 @@ async fn an_archive_that_is_not_as_exported_is_refused_whole() {
         (of_kind(EntryType::GNULongName), "not a plain file"),
         (of_kind(EntryType::GNULongLink), "not a plain file"),
         (of_kind(EntryType::GNUSparse), "not a plain file"),
-        (json(r#""version":5"#, r#""version":6"#), "version is 6"),
+        (json(r#""version":6"#, r#""version":7"#), "version is 7"),
         (json(r#""name":"drill""#, r#""name":"""#), "empty"),
         (
             json(r#""parent_id":null"#, r#""parent_id":1"#),

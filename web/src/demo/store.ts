@@ -46,7 +46,7 @@ import {
   demoAttachmentUrl,
   setDemoAttachmentUrl,
 } from './attachment-urls';
-import { createDemoSeed, demoAuthor } from './seed';
+import { createDemoSeed, demoAuthor, demoCode } from './seed';
 import { dayNumber, isRangeField, parseNumber } from '../items/number-range';
 
 const MAX_NAME_LEN = 255;
@@ -374,8 +374,10 @@ export class DemoStore {
       draft.tag_ids === undefined ? new Set<number>() : this.resolveTagIds(draft.tag_ids);
 
     const now = new Date().toISOString();
+    const id = this.nextItemId++;
     const item: Item = {
-      id: this.nextItemId++,
+      id,
+      code: demoCode(id),
       name,
       description,
       quantity,

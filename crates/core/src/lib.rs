@@ -126,6 +126,8 @@ pub enum ValidationError {
     DuplicatePicture(i64),
     #[error("attachment {0} is not an image attached to this item")]
     NotAnItemImage(i64),
+    #[error("a label code is 10 characters of 0-9 and a-z without i, l, o and u")]
+    InvalidLabelCode,
     #[error("unknown field type")]
     UnknownFieldType,
     #[error("field '{}' must be {expected}", key.as_str())]

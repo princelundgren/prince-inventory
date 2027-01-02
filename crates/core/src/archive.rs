@@ -10,15 +10,15 @@ use thiserror::Error;
 
 use crate::{
     Attachment, AttachmentTarget, Comment, CommentTarget, EntityType, FieldDefinition, Item,
-    Location, MAX_FIELDS_PER_ENTITY, MAX_LOCATION_DEPTH, PersonId, Tag, TagId, ValidationError,
-    check_extra, check_extra_size, inline_image_mime, tag_name_key, validate_comment,
-    validate_description, validate_name,
+    LabelCode, Location, MAX_FIELDS_PER_ENTITY, MAX_LOCATION_DEPTH, PersonId, Tag, TagId,
+    ValidationError, check_extra, check_extra_size, inline_image_mime, tag_name_key,
+    validate_comment, validate_description, validate_name,
 };
 
 /// The `format` of `inventory.json`.
 pub const ARCHIVE_FORMAT: &str = "prince-inventory";
 /// The `version` of `inventory.json`.
-pub const ARCHIVE_VERSION: u32 = 5;
+pub const ARCHIVE_VERSION: u32 = 6;
 /// The most bytes `inventory.json` can have.
 pub const MAX_ARCHIVE_JSON_BYTES: u64 = 256 * 1024 * 1024;
 /// The most bytes one record of `inventory.json` can have.
@@ -100,6 +100,9 @@ pub struct ArchiveChecker {
     tagged_bytes: usize,
     tag_names: HashSet<String>,
     items: HashSet<i64>,
+    /// Whether every item has to have a code
+    needs_codes: bool,
+    codes: HashSet<LabelCode>,
     attachments: HashSet<i64>,
     comments: HashSet<i64>,
 }
@@ -121,15 +124,15 @@ impl From<ValidationError> for Reason {
 impl ArchiveChecker {
     /// For an export. Fails unless every last ID is from 0 to 2^53 − 1.
     pub fn new(last_ids: LastIds) -> Result<Self, ArchiveError> {
-        Self::with_max_id(last_ids, MAX_ARCHIVE_ID)
+        Self::with_rules(ARCHIVE_VERSION, last_ids, MAX_ARCHIVE_ID)
     }
 
-    /// For a restore. Fails unless every last ID is from 0 to 2^52.
-    pub fn for_restore(last_ids: LastIds) -> Result<Self, ArchiveError> {
-        Self::with_max_id(last_ids, MAX_RESTORED_ID)
+    /// For a restore of an archive of `version`. Fails unless every last ID is from 0 to 2^52.
+    pub fn for_restore(version: u32, last_ids: LastIds) -> Result<Self, ArchiveError> {
+        Self::with_rules(version, last_ids, MAX_RESTORED_ID)
     }
 
-    fn with_max_id(last_ids: LastIds, max: i64) -> Result<Self, ArchiveError> {
+    fn with_rules(version: u32, last_ids: LastIds, max: i64) -> Result<Self, ArchiveError> {
         for (kind, last) in [
             ("item", last_ids.item),
             ("location", last_ids.location),
@@ -155,6 +158,8 @@ impl ArchiveChecker {
             tagged_bytes: 0,
             tag_names: HashSet::new(),
             items: HashSet::new(),
+            needs_codes: version >= 6,
+            codes: HashSet::new(),
             attachments: HashSet::new(),
             comments: HashSet::new(),
         })
@@ -336,7 +341,15 @@ impl ArchiveChecker {
                 )));
             }
         }
-        unused(self.items.insert(item.id.0))
+        unused(self.items.insert(item.id.0))?;
+        match &item.code {
+            Some(code) if !self.codes.insert(code.clone()) => {
+                return Err("another item has the same code".into());
+            }
+            None if self.needs_codes => return Err("it has no code".into()),
+            _ => {}
+        }
+        Ok(())
     }
 
     fn check_attachment(&mut self, archived: &ArchivedAttachment) -> Result<(), Reason> {
@@ -502,7 +515,7 @@ mod tests {
 
     fn item(change: Value) -> ArchivedItem {
         let item = json!({
-            "id": 2, "name": "Saw", "description": "", "quantity": 1, "location_id": 1,
+            "id": 2, "code": "0000000002", "name": "Saw", "description": "", "quantity": 1, "location_id": 1,
             "extra": {"bought": "2026-01-31"}, "archived": false,
             "created_at": TIME, "updated_at": TIME, "tag_ids": [1],
         });
@@ -561,6 +574,21 @@ mod tests {
         checker.comment(&comment(on_location)).unwrap();
 
         assert_eq!(checker.finish(), Ok(()));
+    }
+
+    #[test]
+    fn a_code_is_needed_from_version_6_and_is_never_shared() {
+        let without = item(json!({"id": 3, "code": null}));
+        let shared = item(json!({"id": 3}));
+
+        assert_refused(fed().item(&without), "item 3", "no code");
+        assert_refused(fed().item(&shared), "item 3", "same code");
+        let mut older = ArchiveChecker::for_restore(5, LAST).unwrap();
+        older
+            .item(&item(
+                json!({"code": null, "extra": {}, "location_id": null, "tag_ids": []}),
+            ))
+            .unwrap();
     }
 
     #[test]
@@ -739,7 +767,7 @@ mod tests {
             let longest = "🔧".repeat(crate::field::MAX_FIELD_VALUE_LEN);
             values.insert(format!("note{number}"), json!(longest));
         }
-        let large = item(json!({"id": 3, "extra": values}));
+        let large = item(json!({"id": 3, "code": "0000000003", "extra": values}));
 
         assert_refused(checker.item(&large), "item 3", "65536");
     }
@@ -782,7 +810,7 @@ mod tests {
 
     #[test]
     fn a_restore_leaves_room_for_the_ids_after_the_last_one() {
-        let last = |tag| ArchiveChecker::for_restore(LastIds { tag, ..LAST });
+        let last = |tag| ArchiveChecker::for_restore(ARCHIVE_VERSION, LastIds { tag, ..LAST });
 
         last(1 << 52).unwrap();
         for bad in [-1, (1 << 52) + 1] {
@@ -821,7 +849,7 @@ mod tests {
         let mut checker = fed();
         checker.tag(&tag(2, "four")).unwrap();
         checker.tagged_bytes = 256 * 1024 * 1024 - 8;
-        let next = |id| item(json!({"id": id, "tag_ids": [2]}));
+        let next = |id| item(json!({"id": id, "code": format!("{id:010}"), "tag_ids": [2]}));
 
         checker.item(&next(3)).unwrap();
         checker.item(&next(4)).unwrap();

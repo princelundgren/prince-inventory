@@ -307,7 +307,7 @@ async fn contents_move_or_are_unlinked_when_asked() {
     assert_eq!(after_unlink["location_id"], Value::Null);
 }
 
-/// The locations and items of a server, without the times that tell two servers apart.
+/// The locations and items of a server, without the codes and times that tell two servers apart.
 async fn stored(pinv: &Pinv) -> [Value; 2] {
     let mut lists = [
         json_of(pinv, &["location", "list"]).await,
@@ -318,7 +318,7 @@ async fn stored(pinv: &Pinv) -> [Value; 2] {
             record
                 .as_object_mut()
                 .unwrap()
-                .retain(|key, _| !matches!(key.as_str(), "created_at" | "updated_at"));
+                .retain(|key, _| !matches!(key.as_str(), "code" | "created_at" | "updated_at"));
         }
     }
     lists

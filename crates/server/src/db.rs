@@ -9,6 +9,8 @@ use sqlx::SqlitePool;
 use sqlx::migrate::MigrateError;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
 
+use crate::token::new_label_code;
+
 pub use upgrade_copy::{copy_before_upgrade, lock_upgrade};
 
 /// Opens the database, creating it if it is missing. On Unix its files are made readable by their
@@ -114,7 +116,26 @@ fn make_private(_path: &Path, _create: bool) -> io::Result<()> {
     Ok(())
 }
 
-/// Applies every embedded migration that the database does not have yet.
+/// Applies every embedded migration that the database does not have yet, and gives a label code
+/// to each item without one.
 pub async fn migrate(pool: &SqlitePool) -> Result<(), MigrateError> {
-    sqlx::migrate!().run(pool).await
+    sqlx::migrate!().run(pool).await?;
+    Ok(assign_missing_codes(pool).await?)
+}
+
+/// SQL's `random()` is not used, since a code has to come from a secure source.
+async fn assign_missing_codes(pool: &SqlitePool) -> Result<(), sqlx::Error> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let missing: Vec<i64> = sqlx::query_scalar("SELECT id FROM items WHERE code IS NULL")
+        .fetch_all(&mut *tx)
+        .await?;
+    for id in missing {
+        let code = new_label_code().map_err(io::Error::from)?;
+        sqlx::query("UPDATE items SET code = ? WHERE id = ?")
+            .bind(code.as_str())
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await
 }

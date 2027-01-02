@@ -9,8 +9,8 @@ use flate2::write::GzEncoder;
 use prince_inventory_core::{
     ARCHIVE_FORMAT, ARCHIVE_VERSION, ArchiveChecker, ArchivedAttachment, ArchivedItem,
     ArchivedPerson, Attachment, AttachmentId, AttachmentTarget, Comment, CommentId, CommentTarget,
-    FieldDefinition, Filename, Item, ItemId, LastIds, Location, LocationId, MimeType, PictureId,
-    Quantity, Sha256Digest, Tag, TagId,
+    FieldDefinition, Filename, Item, ItemId, LabelCode, LastIds, Location, LocationId, MimeType,
+    PictureId, Quantity, Sha256Digest, Tag, TagId, ValidationError,
 };
 use prince_inventory_server::db;
 use prince_inventory_server::service::Service;
@@ -305,6 +305,7 @@ fn expand_seed(raw: RawSeedData) -> Result<InventoryDocument, Box<dyn Error>> {
         items.push(ArchivedItem {
             item: Item {
                 id: item_id,
+                code: Some(sample_code(item_id)?),
                 name: base.name,
                 description: base.description,
                 quantity: Quantity::new(base.quantity)?,
@@ -374,6 +375,11 @@ fn expand_seed(raw: RawSeedData) -> Result<InventoryDocument, Box<dyn Error>> {
     })
 }
 
+/// The ID with leading zeros, as in web/src/demo/seed.ts, so that the sample is the same each time.
+fn sample_code(id: ItemId) -> Result<LabelCode, ValidationError> {
+    LabelCode::parse(&format!("{:010}", id.0))
+}
+
 fn expand_catalog_item(
     item_id: ItemId,
     entry: RawCatalogItem,
@@ -416,6 +422,7 @@ fn expand_catalog_item(
     Ok(ArchivedItem {
         item: Item {
             id: item_id,
+            code: Some(sample_code(item_id)?),
             name: entry.name,
             description: entry.desc,
             quantity: Quantity::new(entry.qty.unwrap_or(1))?,
@@ -433,7 +440,7 @@ fn expand_catalog_item(
 }
 
 fn check_records(doc: &InventoryDocument) -> Result<(), Box<dyn Error>> {
-    let mut checker = ArchiveChecker::for_restore(doc.last_ids)?;
+    let mut checker = ArchiveChecker::for_restore(doc.version, doc.last_ids)?;
     for field in &doc.fields {
         checker.field(field)?;
     }

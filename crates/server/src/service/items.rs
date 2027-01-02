@@ -1,8 +1,8 @@
 use prince_inventory_core::{
     AttachmentId, AttachmentTarget, CommentTarget, EntityType, Item, ItemDraft, ItemFilter, ItemId,
-    ItemPatch, ItemRanges, LocationId, MAX_ORDERED_PICTURES, Page, PageRequest, PictureId,
-    Quantity, Span, ValidationError, check_extra_size, inline_image_mime, validate_description,
-    validate_name,
+    ItemPatch, ItemRanges, LabelCode, LocationId, MAX_ORDERED_PICTURES, Page, PageRequest,
+    PictureId, Quantity, Span, ValidationError, check_extra_size, inline_image_mime,
+    validate_description, validate_name,
 };
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
@@ -15,11 +15,12 @@ use super::item_filter::{Conditions, meets_filter};
 use super::search::{check_query_len, match_expression};
 use super::tags::replace_item_tags;
 use super::{Entity, Service, ServiceError, ServiceResult, require};
+use crate::token::new_label_code;
 
 macro_rules! select_items {
     ($($tail:tt)+) => {
         concat!(
-            "SELECT id, name, description, quantity, location_id, extra, archived, picture, ",
+            "SELECT id, code, name, description, quantity, location_id, extra, archived, picture, ",
             "(SELECT json_group_array(a.id ORDER BY a.position IS NULL, a.position, a.id) ",
             crate::service::attachments::inline_images_sql!("item", "items.id"),
             ") AS image_ids, created_at, updated_at FROM items ",
@@ -38,9 +39,10 @@ impl Service {
         let mut tx = self.begin_write().await?;
         let extra = extra_for_new_record(&mut tx, EntityType::Item, &draft.extra).await?;
         let id = sqlx::query(
-            "INSERT INTO items (name, description, quantity, location_id, extra, archived, \
-             picture) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO items (code, name, description, quantity, location_id, extra, archived, \
+             picture) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         )
+        .bind(new_label_code()?.as_str())
         .bind(name)
         .bind(&draft.description)
         .bind(draft.quantity.get())
@@ -326,6 +328,10 @@ pub(super) fn item_from_row(row: &SqliteRow) -> Result<Item, sqlx::Error> {
     image_ids.truncate(MAX_ORDERED_PICTURES);
     Ok(Item {
         id: ItemId(row.try_get("id")?),
+        code: Some(
+            LabelCode::try_from(row.try_get::<String, _>("code")?)
+                .map_err(|err| sqlx::Error::Decode(Box::new(err)))?,
+        ),
         name: row.try_get("name")?,
         description: row.try_get("description")?,
         quantity: Quantity::new(row.try_get("quantity")?)

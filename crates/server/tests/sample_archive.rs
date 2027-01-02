@@ -105,6 +105,7 @@ async fn sample_archive_is_reproducible_and_restores_into_fresh_service() {
         .find(|item| item.id == ItemId(21))
         .unwrap();
     assert_eq!(driver.name, "Impact driver");
+    assert_eq!(driver.code.as_ref().unwrap().as_str(), "0000000021");
     assert_eq!(driver.location_id, Some(LocationId(2)));
     assert_eq!(driver.created_at, "2025-02-15T08:00:00.000Z");
     assert_eq!(driver.updated_at, "2025-03-01T10:15:00.000Z");

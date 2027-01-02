@@ -36,8 +36,8 @@ const FORMULA_STARTS: [char; 11] = [
 ];
 
 /// The tags are in the order of their names, as IDs: a page of items can share many long names.
-const SELECT_ITEMS_WITH_TAGS: &str = "SELECT id, name, description, quantity, location_id, extra, \
-    archived, picture, '[]' AS image_ids, created_at, updated_at, \
+const SELECT_ITEMS_WITH_TAGS: &str = "SELECT id, code, name, description, quantity, location_id, \
+    extra, archived, picture, '[]' AS image_ids, created_at, updated_at, \
     (SELECT json_group_array(tags.id ORDER BY tags.name_key) \
     FROM item_tags JOIN tags ON tags.id = item_tags.tag_id WHERE item_id = items.id) AS tag_ids \
     FROM items WHERE id > ? ORDER BY id LIMIT ?";

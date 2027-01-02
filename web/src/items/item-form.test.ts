@@ -20,6 +20,7 @@ const cordless: Tag = { id: 2, name: 'cordless' };
 
 const drill: Item = {
   id: 1,
+  code: '0000000001',
   name: 'Drill',
   description: 'Blue',
   quantity: 2,

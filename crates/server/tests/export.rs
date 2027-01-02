@@ -20,6 +20,7 @@ use prince_inventory_core::{
 };
 #[cfg(unix)]
 use prince_inventory_server::ConnectionLimits;
+use prince_inventory_server::db;
 use prince_inventory_server::service::{Service, ServiceError};
 use prince_inventory_server::{ServerOptions, build_router};
 use serde_json::{Value, json};
@@ -76,7 +77,7 @@ async fn records(service: &Service) -> Value {
     }
     json!({
         "format": "prince-inventory",
-        "version": 5,
+        "version": 6,
         "last_ids": {"item": 2, "location": 2, "tag": 2, "attachment": 2, "comment": 3},
         "people": [],
         "fields": fields,
@@ -180,6 +181,8 @@ async fn more_records_than_one_page_are_all_written_with_their_tags() {
     .execute(&pool)
     .await
     .unwrap();
+    // Gives the rows written here their codes, as at a start of the server.
+    db::migrate(&pool).await.unwrap();
 
     let content = read(service.export_inventory().await.unwrap()).await;
 

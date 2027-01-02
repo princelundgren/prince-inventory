@@ -115,6 +115,11 @@ const assetUrls = import.meta.glob<string>('./assets/*', {
   eager: true,
 });
 
+/** The ID with leading zeros, which is the same each time the demo is loaded. */
+export function demoCode(id: number): string {
+  return String(id).padStart(10, '0');
+}
+
 export function createDemoSeed(): DemoSeed {
   // TypeScript skips structural checks across this cast; crates/server/tests/sample_archive.rs
   // deserializes seed-data.json strictly (all fields except api_keys) and runs ArchiveChecker.
@@ -183,6 +188,7 @@ export function createDemoSeed(): DemoSeed {
   for (const base of data.base_items) {
     items.push({
       id: base.id,
+      code: demoCode(base.id),
       name: base.name,
       description: base.description,
       quantity: base.quantity,
@@ -230,6 +236,7 @@ export function createDemoSeed(): DemoSeed {
 
     items.push({
       id,
+      code: demoCode(id),
       name: entry.name,
       description: entry.desc,
       quantity: entry.qty ?? 1,

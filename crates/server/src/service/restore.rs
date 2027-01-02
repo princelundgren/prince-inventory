@@ -18,6 +18,7 @@ use super::export::{UntilStopped, go_on};
 use super::fields::insert_field;
 use super::unpack::{Inventory, Unpacked, check_inventory, unpack};
 use super::{Credential, Service, ServiceError, ServiceResult};
+use crate::token::new_label_code;
 
 /// How many records wait between reading and storing them.
 const QUEUED_RECORDS: usize = 64;
@@ -147,8 +148,8 @@ impl Service {
         let own = async {
             let (own, _) = self.write_inventory(&stop).await?;
             let stop = stop.clone();
-            let authors = archived.authors;
-            blocking(move || check_inventory(own, MAX_ARCHIVE_JSON_BYTES, authors, &stop)).await
+            let compared = archived.compared;
+            blocking(move || check_inventory(own, MAX_ARCHIVE_JSON_BYTES, compared, &stop)).await
         };
         match own.await {
             Ok(own)
@@ -371,6 +372,11 @@ async fn insert_item(
     conn: &mut SqliteConnection,
     ArchivedItem { item, tag_ids }: &ArchivedItem,
 ) -> ServiceResult<()> {
+    // An archive from before version 6 records none.
+    let code = match &item.code {
+        Some(code) => code.clone(),
+        None => new_label_code()?,
+    };
     // Before the item, which is then indexed for search once, and not again for each tag.
     sqlx::query("INSERT INTO item_tags (item_id, tag_id) SELECT ?, value FROM json_each(?)")
         .bind(item.id.0)
@@ -378,10 +384,11 @@ async fn insert_item(
         .execute(&mut *conn)
         .await?;
     sqlx::query(
-        "INSERT INTO items (id, name, description, quantity, location_id, extra, archived, \
-         picture, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO items (id, code, name, description, quantity, location_id, extra, archived, \
+         picture, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(item.id.0)
+    .bind(String::from(code))
     .bind(&item.name)
     .bind(&item.description)
     .bind(item.quantity.get())

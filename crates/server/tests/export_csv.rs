@@ -5,6 +5,7 @@ use common::{define, service};
 use prince_inventory_core::{
     EntityType, FieldDraft, FieldKey, FieldType, ItemDraft, ItemId, LocationDraft, Quantity,
 };
+use prince_inventory_server::db;
 use prince_inventory_server::service::{Service, ServiceError};
 use serde_json::json;
 
@@ -144,14 +145,17 @@ async fn an_inventory_without_items_has_only_the_header() {
 #[tokio::test]
 async fn more_items_than_one_page_are_all_written() {
     let (service, dir) = service().await;
+    let pool = database(&dir).await;
     sqlx::raw_sql(
         "WITH RECURSIVE n (id) AS (SELECT 1 UNION ALL SELECT id + 1 FROM n WHERE id < 1201) \
          INSERT INTO items (name) SELECT 'screw ' || id FROM n; \
          DELETE FROM items WHERE id BETWEEN 400 AND 700;",
     )
-    .execute(&database(&dir).await)
+    .execute(&pool)
     .await
     .unwrap();
+    // Gives the rows written here their codes, as at a start of the server.
+    db::migrate(&pool).await.unwrap();
 
     let rows = rows(&export(&service).await);
 
