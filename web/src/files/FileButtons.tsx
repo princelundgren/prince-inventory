@@ -8,8 +8,8 @@ import { fileKind } from './file-kind';
 import { contentAddress } from './files-query';
 
 /**
- * Opens an image or a PDF in a new tab, and downloads any file. Other types have no Open, since
- * the server sends them as downloads.
+ * Opens an image, a PDF or plain text in a new tab, and downloads any file. Other types have no
+ * Open, since the server sends them as downloads.
  */
 export function FileButtons({ file: { id, filename, mime_type } }: { file: Attachment }) {
   // Plain anchors: the router's link would prepend `#` under hash routing.

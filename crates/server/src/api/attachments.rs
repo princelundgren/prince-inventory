@@ -248,12 +248,15 @@ fn presentation(attachment: &Attachment) -> (String, String) {
     let stored = attachment.mime_type.as_str();
     let essence = stored.split(';').next().unwrap_or(stored).trim();
     let inline = inline_image_mime(stored).or_else(|| {
-        essence
-            .eq_ignore_ascii_case("application/pdf")
-            .then_some("application/pdf")
+        [
+            ("application/pdf", "application/pdf"),
+            ("text/plain", "text/plain; charset=utf-8"),
+        ]
+        .into_iter()
+        .find_map(|(mime, sent)| essence.eq_ignore_ascii_case(mime).then_some(sent))
     });
-    // An inline file is sent as the bare type: browsers take the last of a comma-separated list,
-    // which a parameter could smuggle in.
+    // An inline file is sent as a type written here, never the stored one: browsers take the last
+    // of a comma-separated list, which a parameter could smuggle in.
     // Nothing else is sent under its own type, so no browser runs it, whatever its headers say.
     let (disposition, content_type) = match inline {
         Some(safe) => ("inline", safe),
