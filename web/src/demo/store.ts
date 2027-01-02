@@ -154,6 +154,46 @@ function presetChoice(
   };
 }
 
+/** Whether an item's name, quantity and dates are what the options ask for. */
+function propertyFilter(options: PropertyOptions): (item: Item) => boolean {
+  const { quantityMin = 0, quantityMax = Infinity } = options;
+  if (quantityMin < 0 || quantityMax < 0) {
+    throw new ApiError(422, 'validation', 'quantity cannot be negative');
+  }
+  const name = options.name?.trim().toLowerCase() ?? '';
+  if ([...name].length > 100) {
+    throw new ApiError(422, 'validation', 'name filter is too long');
+  }
+  const createdFrom = readInstant(options.createdFrom) ?? -Infinity;
+  const createdBefore = readInstant(options.createdBefore) ?? Infinity;
+  const updatedFrom = readInstant(options.updatedFrom) ?? -Infinity;
+  const updatedBefore = readInstant(options.updatedBefore) ?? Infinity;
+  return (item) => {
+    const created = Date.parse(item.created_at);
+    const updated = Date.parse(item.updated_at);
+    return (
+      item.name.toLowerCase().includes(name) &&
+      item.quantity >= quantityMin &&
+      item.quantity <= quantityMax &&
+      created >= createdFrom &&
+      created < createdBefore &&
+      updated >= updatedFrom &&
+      updated < updatedBefore
+    );
+  };
+}
+
+function readInstant(given: string | undefined): number | undefined {
+  if (given === undefined) {
+    return undefined;
+  }
+  const instant = /^\d{4}-\d{2}-\d{2}T/.test(given) ? Date.parse(given) : Number.NaN;
+  if (Number.isNaN(instant)) {
+    throw new ApiError(422, 'validation', `'${given}' is not a timestamp`);
+  }
+  return instant;
+}
+
 function searchTokens(q: string): string[] {
   return q
     .toLowerCase()
@@ -165,7 +205,17 @@ function startsAWord(text: string, token: string): boolean {
   return searchTokens(text).some((word) => word.startsWith(token));
 }
 
-export interface ItemQueryOptions {
+export interface PropertyOptions {
+  name?: string;
+  quantityMin?: number;
+  quantityMax?: number;
+  createdFrom?: string;
+  createdBefore?: string;
+  updatedFrom?: string;
+  updatedBefore?: string;
+}
+
+export interface ItemQueryOptions extends PropertyOptions {
   q?: string;
   location?: number;
   nested?: boolean;
@@ -840,6 +890,7 @@ export class DemoStore {
       throw new ApiError(422, 'validation', 'query is too long');
     }
     const filtered = this.filterItems({
+      ...options,
       location: options?.location,
       nested: options?.nested,
       tags: options?.tags ?? [],
@@ -1240,8 +1291,13 @@ export class DemoStore {
     const minimums = readBounds(options.fieldMin);
     const maximums = readBounds(options.fieldMax);
 
+    const meetsProperties = propertyFilter(options);
+
     const matches: Item[] = [];
     for (const item of this.items.values()) {
+      if (!meetsProperties(item)) {
+        continue;
+      }
       if (options.archived === 'exclude' && item.archived) {
         continue;
       }
