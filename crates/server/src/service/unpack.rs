@@ -5,7 +5,7 @@ use std::mem::{Discriminant, discriminant};
 
 use flate2::read::GzDecoder;
 use prince_inventory_core::{
-    ArchiveChecker, ArchiveError, ArchiveRecord, Attachment, Comment, LastIds,
+    ArchiveChecker, ArchiveError, ArchiveRecord, Attachment, Comment, LabelCode, LastIds,
     MAX_ARCHIVE_JSON_BYTES, MAX_ARCHIVE_RECORD_BYTES, PersonId, Sha256Digest, read_inventory,
 };
 use sha2::{Digest, Sha256};
@@ -30,12 +30,20 @@ pub(super) struct Unpacked {
     pub(super) files: Vec<(Sha256Digest, TempPath)>,
 }
 
-/// Whether the digest of the records takes in who wrote each comment.
+/// What the digest of the records takes in of what older archives do not record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Authors {
-    Compared,
-    /// As for an archive from before version 5, which records none.
-    LeftOut,
+pub(super) struct Compared {
+    /// Who wrote each comment, recorded from version 5
+    authors: bool,
+    /// Each item's label code, recorded from version 6
+    codes: bool,
+}
+
+impl Compared {
+    const ALL: Self = Self {
+        authors: true,
+        codes: true,
+    };
 }
 
 /// An `inventory.json` whose records fit together.
@@ -45,9 +53,9 @@ pub(super) struct Inventory {
     pub(super) content: NamedTempFile,
     pub(super) last_ids: LastIds,
     /// The digest of the records as an export writes them, whatever the last IDs and the people.
-    /// Of a comment's author only the name counts, ignoring case, if `authors` are compared.
+    /// Of a comment's author only the name counts, ignoring case.
     pub(super) records: Sha256Digest,
-    pub(super) authors: Authors,
+    pub(super) compared: Compared,
     /// The size of each file the attachments name
     file_sizes: HashMap<Sha256Digest, u64>,
 }
@@ -101,7 +109,7 @@ fn unpack_entries(
     }
     let mut json = blobs.temp_file()?;
     copy_entry(&mut first, json.as_file_mut())?;
-    let inventory = check_inventory(json, MAX_ARCHIVE_JSON_BYTES, Authors::Compared, stop)?;
+    let inventory = check_inventory(json, MAX_ARCHIVE_JSON_BYTES, Compared::ALL, stop)?;
 
     let mut missing = inventory.file_sizes.clone();
     let mut files = Vec::new();
@@ -179,12 +187,12 @@ fn copy_entry<R: Read>(
 }
 
 /// Holds an `inventory.json` to the rules of a restore. Its records can take at most `limit` bytes
-/// in an export, which can be more than they take here. `authors` are left out of its digest
-/// anyway if it is of a version that records none.
+/// in an export, which can be more than they take here. Its digest takes in what is `compared`,
+/// less what its version does not record.
 pub(super) fn check_inventory(
     content: NamedTempFile,
     limit: u64,
-    authors: Authors,
+    compared: Compared,
     stop: &CancellationToken,
 ) -> ServiceResult<Inventory> {
     let failure = Cell::new(None);
@@ -202,12 +210,11 @@ pub(super) fn check_inventory(
             limit,
             section: None,
             last_ids,
-            checker: ArchiveChecker::for_restore(last_ids)?,
+            checker: ArchiveChecker::for_restore(version, last_ids)?,
             records: Sha256::new(),
-            authors: if version < 5 {
-                Authors::LeftOut
-            } else {
-                authors
+            compared: Compared {
+                authors: compared.authors && version >= 5,
+                codes: compared.codes && version >= 6,
             },
             file_sizes: HashMap::new(),
         })
@@ -225,7 +232,7 @@ pub(super) fn check_inventory(
         content,
         last_ids: check.last_ids,
         records: digest_of(check.records),
-        authors: check.authors,
+        compared: check.compared,
         file_sizes: check.file_sizes,
     })
 }
@@ -239,7 +246,7 @@ struct Check {
     last_ids: LastIds,
     checker: ArchiveChecker,
     records: Sha256,
-    authors: Authors,
+    compared: Compared,
     file_sizes: HashMap<Sha256Digest, u64>,
 }
 
@@ -267,6 +274,10 @@ impl Check {
                 item.item.image_ids.clear();
                 item.item.primary_image_id = None;
                 self.checker.item(item)?;
+                // An export of what is restored has a code here, which counts for its size.
+                item.item
+                    .code
+                    .get_or_insert_with(|| LabelCode::from_random([0; 10]));
                 serde_json::to_vec(item)
             }
             ArchiveRecord::Attachment(attachment) => {
@@ -298,9 +309,16 @@ impl Check {
         match &record {
             ArchiveRecord::Person(_) => {}
             ArchiveRecord::Comment(comment) => {
-                let compared = serde_json::to_vec(&as_compared(comment, self.authors));
+                let compared = serde_json::to_vec(&as_compared(comment, self.compared));
                 let compared = compared.map_err(|error| refused(error.to_string()))?;
                 self.records.update(compared);
+            }
+            ArchiveRecord::Item(item) if !self.compared.codes => {
+                let mut without_code = item.clone();
+                without_code.item.code = None;
+                let without_code = serde_json::to_vec(&without_code);
+                let without_code = without_code.map_err(|error| refused(error.to_string()))?;
+                self.records.update(without_code);
             }
             _ => self.records.update(&json),
         }
@@ -321,17 +339,14 @@ impl Check {
 }
 
 /// The comment with nothing of its author but the name, ignoring case, or without the author.
-fn as_compared(comment: &Comment, authors: Authors) -> Comment {
+fn as_compared(comment: &Comment, taken_in: Compared) -> Comment {
     let mut compared = comment.clone();
-    match authors {
-        Authors::LeftOut => compared.author = None,
-        Authors::Compared => {
-            if let Some(author) = &mut compared.author {
-                author.id = PersonId(0);
-                author.name = author.name.to_lowercase();
-                author.removed = false;
-            }
-        }
+    if !taken_in.authors {
+        compared.author = None;
+    } else if let Some(author) = &mut compared.author {
+        author.id = PersonId(0);
+        author.name = author.name.to_lowercase();
+        author.removed = false;
     }
     compared
 }
@@ -411,7 +426,7 @@ mod tests {
         let mut content = NamedTempFile::new().unwrap();
         content.write_all(json.as_bytes()).unwrap();
         let stop = CancellationToken::new();
-        check_inventory(content, limit as u64, Authors::Compared, &stop)
+        check_inventory(content, limit as u64, Compared::ALL, &stop)
     }
 
     async fn service() -> (Service, tempfile::TempDir) {
@@ -434,8 +449,17 @@ mod tests {
         export.read_to_string(&mut exported).await.unwrap();
         let shorter = exported.replace(r#""location_id":null,"#, "");
         assert!(shorter.len() < exported.len());
+        // Without the codes, which a restore makes and an export then writes.
+        let mut older = exported.replace(r#""version":6"#, r#""version":5"#);
+        let filter = Default::default();
+        let items = service.list_items(&filter, Default::default()).await;
+        for item in items.unwrap().items {
+            let code = item.code.unwrap();
+            older = older.replace(&format!(r#""code":"{}","#, code.as_str()), "");
+        }
+        assert!(!older.contains(r#""code""#));
 
-        for json in [&exported, &shorter] {
+        for json in [&exported, &shorter, &older] {
             check(json, exported.len()).unwrap();
             let limit = exported.len() - 1;
             let refused = check(json, limit).unwrap_err();
@@ -461,7 +485,7 @@ mod tests {
         let tags = json!(tags);
         let item = |description: String| {
             let item = json!({
-                "id": 1, "name": "saw", "description": description, "quantity": 1,
+                "id": 1, "code": "0000000001", "name": "saw", "description": description, "quantity": 1,
                 "location_id": null, "extra": {}, "archived": false, "picture": null,
                 "image_ids": [], "primary_image_id": null, "created_at": TIME, "updated_at": TIME, "tag_ids": TAGS.collect::<Vec<_>>(),
             });
@@ -489,7 +513,7 @@ mod tests {
         let stop = CancellationToken::new();
         stop.cancel();
 
-        let failed = check_inventory(content, 1 << 30, Authors::Compared, &stop).unwrap_err();
+        let failed = check_inventory(content, 1 << 30, Compared::ALL, &stop).unwrap_err();
 
         assert!(matches!(failed, ServiceError::Storage(_)), "{failed}");
     }

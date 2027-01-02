@@ -1,6 +1,6 @@
 mod common;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use axum::body::Body;
 use axum::http::{Request, header};
@@ -98,6 +98,12 @@ async fn items_come_with_their_locations_tags_and_new_fields() {
         columns_left_out: vec!["Mine".to_owned()],
     };
     assert_eq!(imported, expected);
+    let codes: HashSet<_> = items(&service)
+        .await
+        .into_iter()
+        .map(|item| item.code.unwrap())
+        .collect();
+    assert_eq!(codes.len(), 3);
     let locations = locations(&service).await;
     let expected = [("Attic", ""), ("Home", ""), ("Home/Garage", "Cold")];
     assert_eq!(

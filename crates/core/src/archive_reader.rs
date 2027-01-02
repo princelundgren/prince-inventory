@@ -143,6 +143,11 @@ where
                 {
                     comment.author = None;
                 }
+                if version < 6
+                    && let ArchiveRecord::Item(item) = &mut record
+                {
+                    item.item.code = None;
+                }
                 take(state, record)
             },
             budget: self.budget,
@@ -269,14 +274,14 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::PictureId;
+    use crate::{LabelCode, PictureId};
 
     const TIME: &str = "2026-01-31T13:45:00.000Z";
 
     fn document() -> Vec<(&'static str, Value)> {
         vec![
             ("format", json!("prince-inventory")),
-            ("version", json!(5)),
+            ("version", json!(6)),
             (
                 "last_ids",
                 json!({"item": 4, "location": 3, "tag": 2, "attachment": 1, "comment": 1}),
@@ -307,7 +312,7 @@ mod tests {
             (
                 "items",
                 json!([{
-                    "id": 4, "name": "Saw", "description": "", "quantity": 1, "location_id": 3,
+                    "id": 4, "code": "0000000004", "name": "Saw", "description": "", "quantity": 1, "location_id": 3,
                     "extra": {"bought": "2026-01-31"}, "archived": false, "picture": null,
                     "image_ids": [], "primary_image_id": null, "created_at": TIME,
                     "updated_at": TIME, "tag_ids": [1, 2],
@@ -459,6 +464,25 @@ mod tests {
     }
 
     #[test]
+    fn a_code_is_read_from_version_6_on() {
+        let code = |members: &[(&str, Value)]| {
+            let (_, records) = read(&text(members)).unwrap();
+            records.into_iter().find_map(|record| match record {
+                ArchiveRecord::Item(item) => Some(item.item.code),
+                _ => None,
+            })
+        };
+
+        assert_eq!(
+            code(&document()),
+            Some(Some(LabelCode::from_random([0, 0, 0, 0, 0, 0, 0, 0, 0, 4])))
+        );
+        let mut older = document();
+        older[1].1 = json!(5);
+        assert_eq!(code(&older), Some(None));
+    }
+
+    #[test]
     fn people_and_authors_are_read_from_version_5_on() {
         let authors = |members: &[(&str, Value)]| {
             let (_, records) = read(&text(members)).unwrap();
@@ -513,7 +537,7 @@ mod tests {
         for (text, reason) in [
             (changed("format", json!("other")), "not one of this program"),
             (changed("version", json!(0)), "its version is 0"),
-            (changed("version", json!(6)), "its version is 6"),
+            (changed("version", json!(7)), "its version is 7"),
             (changed("last_ids", json!({"item": 4})), "missing field"),
             (changed("tags", json!({"id": 1})), "a list of records"),
             (changed("tags", json!([{"id": 1}])), "missing field `name`"),

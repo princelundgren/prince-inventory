@@ -1,5 +1,18 @@
 ---
-status: approved
+status: building
+governs:
+  - crates/core/src/**
+  - crates/server/migrations/**
+  - crates/server/src/db.rs
+  - crates/server/src/token.rs
+  - crates/server/src/api/**
+  - crates/server/src/service/**
+  - crates/cli/src/**
+  - web/src/demo/**
+  - web/src/items/**
+  - web/src/locations/**
+  - web/src/pages/**
+verified: 2027-01-02
 ---
 # Containers and label codes
 

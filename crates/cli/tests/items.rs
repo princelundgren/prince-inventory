@@ -432,12 +432,12 @@ async fn a_failed_tag_reports_the_edit_that_was_done() {
     }
 }
 
-/// The first item with its tags, without the times that tell two servers apart.
+/// The first item with its tags, without the codes and times that tell two servers apart.
 async fn stored(pinv: &Pinv) -> Value {
     let mut item = json_of(pinv, &["item", "get", "1"]).await;
     item.as_object_mut()
         .unwrap()
-        .retain(|key, _| !matches!(key.as_str(), "created_at" | "updated_at"));
+        .retain(|key, _| !matches!(key.as_str(), "code" | "created_at" | "updated_at"));
     item
 }
 

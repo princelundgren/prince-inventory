@@ -2,6 +2,11 @@
 
 What changes for those who use PrinceInventory. Versions before 0.3.0 are on the [releases page](https://github.com/princelundgren/prince-inventory/releases).
 
+## Unreleased
+
+- Every item has a label code of 10 characters, which never changes. The API, `pinv` with `--json` and the MCP `get_item` tool show it as `code`. An upgrade gives one to every item.
+- Backups are of format version 6, which older versions cannot restore. Backups made by earlier versions still restore, and their items get new codes.
+
 ## v0.12.0
 
 Date fields can default to today, plain text files open in the browser, and the galleries and account menu change. The database layout is as in v0.11.0, but a date field that defaults to today limits what an older server can do with it, as described below.

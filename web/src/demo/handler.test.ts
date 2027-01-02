@@ -1084,6 +1084,7 @@ describe('demo handler and store', () => {
     ]);
     expect(seed.items.find((item) => item.id === 21)).toMatchObject({
       name: 'Impact driver',
+      code: '0000000021',
       quantity: 1,
       location_id: 2,
       archived: false,

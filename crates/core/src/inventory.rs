@@ -59,11 +59,65 @@ impl From<Quantity> for i64 {
     }
 }
 
+const LABEL_CODE_LEN: usize = 10;
+/// Crockford's base32 in lower case, which leaves out `i`, `l`, `o` and `u`.
+const LABEL_CODE_ALPHABET: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
+
+/// What a printed label knows its record by: 10 characters of lower-case Crockford base32.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct LabelCode(String);
+
+impl LabelCode {
+    /// Lower-cases `raw`. Fails unless it is then 10 characters of the alphabet.
+    pub fn parse(raw: &str) -> Result<Self, ValidationError> {
+        // The length first, so that a long input is refused without being copied.
+        if raw.len() != LABEL_CODE_LEN {
+            return Err(ValidationError::InvalidLabelCode);
+        }
+        let code = raw.to_ascii_lowercase();
+        if !code.bytes().all(|b| LABEL_CODE_ALPHABET.contains(&b)) {
+            return Err(ValidationError::InvalidLabelCode);
+        }
+        Ok(Self(code))
+    }
+
+    /// One character for each byte, of which the low five bits count.
+    pub fn from_random(bytes: [u8; LABEL_CODE_LEN]) -> Self {
+        let character = |byte: u8| char::from(LABEL_CODE_ALPHABET[usize::from(byte & 31)]);
+        Self(bytes.into_iter().map(character).collect())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for LabelCode {
+    type Error = ValidationError;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        Self::parse(&value)
+    }
+}
+
+impl From<LabelCode> for String {
+    fn from(value: LabelCode) -> Self {
+        value.0
+    }
+}
+
 /// A stored item. Timestamps are UTC RFC 3339.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Item {
     pub id: ItemId,
+    /// The item's label code, which never changes.
+    // Missing only as read from an archive of version 5 or earlier.
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(required = true, value_type = LabelCode))]
+    pub code: Option<LabelCode>,
     pub name: String,
     pub description: String,
     pub quantity: Quantity,
@@ -262,6 +316,33 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn a_label_code_is_made_of_five_bits_of_each_byte() {
+        assert_eq!(LabelCode::from_random([0; 10]).as_str(), "0000000000");
+        assert_eq!(LabelCode::from_random([31; 10]).as_str(), "zzzzzzzzzz");
+        assert_eq!(LabelCode::from_random([32; 10]).as_str(), "0000000000");
+    }
+
+    #[test]
+    fn a_label_code_is_ten_characters_of_the_alphabet_in_either_case() {
+        let code = LabelCode::parse("ABCDE12345").unwrap();
+        assert_eq!(code.as_str(), "abcde12345");
+        for bad in [
+            "abcde1234i",
+            "abcde1234l",
+            "abcde1234o",
+            "abcde1234u",
+            "abcde1234",
+            "abcde123456",
+        ] {
+            assert_eq!(
+                LabelCode::parse(bad),
+                Err(ValidationError::InvalidLabelCode),
+                "{bad}"
+            );
+        }
+    }
 
     #[test]
     fn a_draft_needs_only_a_name() {

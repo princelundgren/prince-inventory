@@ -5496,6 +5496,7 @@
         "description": "A stored item. Timestamps are UTC RFC 3339.",
         "required": [
           "id",
+          "code",
           "name",
           "description",
           "quantity",
@@ -5511,6 +5512,10 @@
         "properties": {
           "archived": {
             "type": "boolean"
+          },
+          "code": {
+            "$ref": "#/components/schemas/LabelCode",
+            "description": "The item's label code, which never changes."
           },
           "created_at": {
             "type": "string"
@@ -5801,6 +5806,10 @@
           }
         },
         "additionalProperties": false
+      },
+      "LabelCode": {
+        "type": "string",
+        "description": "What a printed label knows its record by: 10 characters of lower-case Crockford base32."
       },
       "Location": {
         "type": "object",
@@ -6189,6 +6198,7 @@
               "description": "A stored item. Timestamps are UTC RFC 3339.",
               "required": [
                 "id",
+                "code",
                 "name",
                 "description",
                 "quantity",
@@ -6204,6 +6214,10 @@
               "properties": {
                 "archived": {
                   "type": "boolean"
+                },
+                "code": {
+                  "$ref": "#/components/schemas/LabelCode",
+                  "description": "The item's label code, which never changes."
                 },
                 "created_at": {
                   "type": "string"

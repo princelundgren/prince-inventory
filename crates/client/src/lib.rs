@@ -272,7 +272,7 @@ mod tests {
     use std::net::TcpListener;
 
     use prince_inventory_core::{
-        Attachment, AttachmentId, AttachmentTarget, Filename, Item, ItemId, LocationId,
+        Attachment, AttachmentId, AttachmentTarget, Filename, Item, ItemId, LabelCode, LocationId,
         LocationNode, MAX_DESCRIPTION_LEN, MAX_EXTRA_BYTES, MAX_NAME_LEN, MAX_ORDERED_PICTURES,
         MAX_PAGE_LIMIT, MAX_PICTURE_ID_LEN, MimeType, PictureId, Quantity,
     };
@@ -470,6 +470,7 @@ mod tests {
         let widest = |chars: usize| "\u{1}".repeat(chars);
         let item = Item {
             id: ItemId(i64::MAX),
+            code: Some(LabelCode::from_random([0; 10])),
             name: widest(MAX_NAME_LEN),
             description: widest(MAX_DESCRIPTION_LEN),
             quantity: Quantity::new(i64::MAX).unwrap(),
