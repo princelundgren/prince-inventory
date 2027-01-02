@@ -1,17 +1,17 @@
-import { Card } from '@astryxdesign/core/Card';
-import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { HStack } from '@astryxdesign/core/HStack';
 import { StackItem } from '@astryxdesign/core/Stack';
 import { Heading } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
 import { useRef, type ReactNode } from 'react';
-import { NARROW_GALLERY } from '../files/gallery-layout';
 import { Description } from '../text/Description';
+import { PageCard, PageColumn } from './PageColumn';
 import { PageTitle } from './PageTitle';
 import { useFocusIfLost, useFocusIfRemoved } from './use-focus-if-lost';
 
 /** The most a record's page takes. */
 const MAX_WIDTH = 1080;
+/** The most a page without a gallery takes, as the list of items does. */
+const PLAIN_MAX_WIDTH = 960;
 
 // The columns share a row 58 to 42, and wrap where both bases do not fit.
 const GALLERY_COLUMN = { flex: '58 1 377px', minWidth: 0 };
@@ -29,26 +29,17 @@ interface RecordFrameProps {
 
 /** The two cards of a record's page and of its outline while it loads. */
 export function RecordFrame({ notice, gallery, summary, children }: RecordFrameProps) {
-  const isNarrow = useMediaQuery(NARROW_GALLERY);
-  // Less on a phone, where the page's and the card's padding add up.
-  const padding = isNarrow ? 3 : 5;
   return (
-    <VStack
-      padding={isNarrow ? 3 : 6}
-      gap={4}
-      width="100%"
-      maxWidth={MAX_WIDTH}
-      style={{ marginInline: 'auto' }}
-    >
+    <PageColumn maxWidth={MAX_WIDTH}>
       {notice}
-      <Card padding={padding}>
+      <PageCard>
         <HStack gap={6} vAlign="start" wrap="wrap">
           <StackItem style={GALLERY_COLUMN}>{gallery}</StackItem>
           <StackItem style={SUMMARY_COLUMN}>{summary}</StackItem>
         </HStack>
-      </Card>
-      <Card padding={padding}>{children}</Card>
-    </VStack>
+      </PageCard>
+      <PageCard>{children}</PageCard>
+    </PageColumn>
   );
 }
 
@@ -106,10 +97,14 @@ export function RecordPage({ title, badge, description, overview, children }: Re
           {children}
         </RecordFrame>
       ) : (
-        <VStack padding={6} gap={4}>
-          {titleBlock}
-          {children}
-        </VStack>
+        <PageColumn maxWidth={PLAIN_MAX_WIDTH}>
+          <PageCard>
+            <VStack gap={4}>
+              {titleBlock}
+              {children}
+            </VStack>
+          </PageCard>
+        </PageColumn>
       )}
     </VStack>
   );
