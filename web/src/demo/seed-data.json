@@ -124,7 +124,20 @@
     "tent-pitched-at-the-lake.png":{"mime_type":"image/png","sha256":"e45d0ec796655281c38ab437b43e397ffed93e52a425a428b63c72e85723179e","size_bytes":16584},
     "tent-pitching-guide.pdf":{"mime_type":"application/pdf","sha256":"75f1e712556b4f25000285ce70543cc4f7fed29cab88f2e686bc9bb13f2f5214","size_bytes":2377},
     "workbench-pegboard.png":{"mime_type":"image/png","sha256":"636c83a29db8968f68a4a93a71b8480dceb59a8312bd8cda791753780e77c8ed","size_bytes":12327},
-    "workbench-top-drawer.png":{"mime_type":"image/png","sha256":"cfcc716828052ada2d972b1f2cc84862cca3bc38a90ec15609d01464eb14533b","size_bytes":14450}
+    "workbench-top-drawer.png":{"mime_type":"image/png","sha256":"cfcc716828052ada2d972b1f2cc84862cca3bc38a90ec15609d01464eb14533b","size_bytes":14450},
+    "demo-photo.png":{"mime_type":"image/png","sha256":"839e744d8801f014157d94baf2049e8e9f05919d9aee4ba4d56c61f70fe42061","size_bytes":15261},
+    "demo-photo.jpg":{"mime_type":"image/jpeg","sha256":"d6aaca6e01271c7f04da53dd5b15ec8251ca515300afec487131729953d41731","size_bytes":43723},
+    "demo-photo.webp":{"mime_type":"image/webp","sha256":"dfd2f130139bccc875c0594a4271ad09a3ad664a1a9b5d21920d9a9f81a3ddc7","size_bytes":10550},
+    "demo-photo.avif":{"mime_type":"image/avif","sha256":"837992a9b48f5a50bf16437c503271148b3255397c727f0d32d3ab8f65ade4ef","size_bytes":4574},
+    "demo-animation.gif":{"mime_type":"image/gif","sha256":"097b633cf262fc92e3e8c78d28a77cf0e44d1cbc18070dff1fe5a91d1f9e4a72","size_bytes":17337},
+    "demo-manual.pdf":{"mime_type":"application/pdf","sha256":"1a78ba3bdcce362be30ffa2e2d67131d7a1a44742ce505f0d75c1719357b2923","size_bytes":108558},
+    "demo-notes.txt":{"mime_type":"text/plain","sha256":"e372f9dc9bafa9499a404829332fc8c0b7b353e89c2b1c23b0a8e7ba8d639f44","size_bytes":2852},
+    "demo-readings.csv":{"mime_type":"text/csv","sha256":"fb70a1aad83d7aee3c80b38cf0dc9db197f7747d4865813544d5d8ab57560c9b","size_bytes":729},
+    "demo-archive.zip":{"mime_type":"application/zip","sha256":"6fb20cfe3a4df677470000be2255ad38f6896d4ac2d710accfee4277708db118","size_bytes":796},
+    "demo-drawing.svg":{"mime_type":"image/svg+xml","sha256":"627f69c7402cf4f7e7126d6a4f2b54a8da90cbecfaa8061790e483dbdbaa14a6","size_bytes":241},
+    "demo-chime.m4a":{"mime_type":"audio/mp4","sha256":"9171b26c9a821bef17be766fe387ea6e881f46b47fb281c2af88fd1a14bc4a0e","size_bytes":13248},
+    "demo-clip.mp4":{"mime_type":"video/mp4","sha256":"4d4fabbf4d728631541f43a4e9300cb77d70f9f8d6d2e85008be289c2c370d6f","size_bytes":16793},
+    "demo-a-very-long-file-name-that-goes-on-and-on-to-see-how-it-wraps-that-goes-on-and-on-to-see-how-it-wraps-that-goes-on-and-on-to-see-how-it-wraps-that-goes-on-and-on-to-se.txt":{"mime_type":"text/plain","sha256":"4f2d872c6dbd62e3158fe55f58acf9323a990eb5b9e1d589ce0d235e3bd3dc68","size_bytes":30}
   },
   "base_items": [
     {"id":1,"name":"Old jigsaw","description":"Blade clamp is worn out. Kept only for the spare blades.","quantity":1,"location_id":3,"extra":{"brand":"ApexTools","condition":"Needs repair","power_source":["Corded"],"purchased_on":"2018-06-12"},"created_at":"2025-02-10T08:00:00.000Z","tag_ids":[7],"archived":true,"updated_at":"2025-09-01T14:00:00.000Z","picture":"jigsaw"},
@@ -494,7 +507,20 @@
     {"item":225,"asset":"sewing-threading.png","at":"2025-11-19T18:02:00.000Z"},
     {"item":225,"asset":"IMG_3107.png","at":"2025-11-19T18:03:00.000Z"},
     {"item":225,"asset":"sewing-machine-manual.pdf","at":"2025-11-19T18:04:00.000Z"},
-    {"item":225,"asset":"sewing-service-note.txt","at":"2025-12-06T18:05:00.000Z"}
+    {"item":225,"asset":"sewing-service-note.txt","at":"2025-12-06T18:05:00.000Z"},
+    {"item":305,"asset":"demo-photo.png","at":"2026-03-01T10:00:00.000Z"},
+    {"item":305,"asset":"demo-photo.jpg","at":"2026-03-01T10:01:00.000Z"},
+    {"item":305,"asset":"demo-photo.webp","at":"2026-03-01T10:02:00.000Z"},
+    {"item":305,"asset":"demo-photo.avif","at":"2026-03-01T10:03:00.000Z"},
+    {"item":305,"asset":"demo-animation.gif","at":"2026-03-01T10:04:00.000Z"},
+    {"item":305,"asset":"demo-manual.pdf","at":"2026-03-01T10:05:00.000Z"},
+    {"item":305,"asset":"demo-notes.txt","at":"2026-03-01T10:06:00.000Z"},
+    {"item":305,"asset":"demo-readings.csv","at":"2026-03-01T10:07:00.000Z"},
+    {"item":305,"asset":"demo-archive.zip","at":"2026-03-01T10:08:00.000Z"},
+    {"item":305,"asset":"demo-drawing.svg","at":"2026-03-01T10:09:00.000Z"},
+    {"item":305,"asset":"demo-chime.m4a","at":"2026-03-01T10:10:00.000Z"},
+    {"item":305,"asset":"demo-clip.mp4","at":"2026-03-01T10:11:00.000Z"},
+    {"item":305,"asset":"demo-a-very-long-file-name-that-goes-on-and-on-to-see-how-it-wraps-that-goes-on-and-on-to-see-how-it-wraps-that-goes-on-and-on-to-see-how-it-wraps-that-goes-on-and-on-to-se.txt","at":"2026-03-01T10:12:00.000Z"}
   ],
   "location_attachments": [
     {"loc":2,"asset":"workbench-shelf.png","at":"2025-02-01T09:06:00.000Z"},
