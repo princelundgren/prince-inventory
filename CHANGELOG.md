@@ -2,7 +2,9 @@
 
 What changes for those who use PrinceInventory. Versions before 0.3.0 are on the [releases page](https://github.com/princelundgren/prince-inventory/releases).
 
-## Unreleased
+## v0.10.0
+
+The web app changes. The database, the backup format, the API and the commands of `pinv` are as in v0.9.0.
 
 - Every page stands in cards in the middle of the window: the list of items, items, locations, forms, settings and your account, in place of columns at the left of a wider grey area.
 - In the live demo, eight more items, among them the electric screwdriver, the bicycle and the camera, and the garage, workbench and camping shelf have several files each: pictures, PDF manuals, receipts and files to open or download.
