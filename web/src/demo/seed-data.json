@@ -44,7 +44,8 @@
     {"id":29,"name":"Living Room","parent_id":null,"description":"Main family room with media console and ambient lighting.","extra":{"climate_controlled":true},"created_at":"2025-02-09T14:00:00.000Z"},
     {"id":30,"name":"Media Console","parent_id":29,"description":"Low walnut cabinet beneath the TV for audio, streaming, and game controllers.","extra":{"climate_controlled":true},"created_at":"2025-02-09T14:05:00.000Z"},
     {"id":31,"name":"Shed","parent_id":null,"description":"Detached backyard timber shed for lawn, garden, and bike maintenance.","extra":{"climate_controlled":false,"access_notes":"Padlock code stored in household binder"},"created_at":"2025-02-10T15:00:00.000Z"},
-    {"id":32,"name":"Garden Rack","parent_id":31,"description":"Wall-mounted hooks and lower shelf for pruners, hoses, and watering gear.","extra":{"climate_controlled":false},"created_at":"2025-02-10T15:05:00.000Z"}
+    {"id":32,"name":"Garden Rack","parent_id":31,"description":"Wall-mounted hooks and lower shelf for pruners, hoses, and watering gear.","extra":{"climate_controlled":false},"created_at":"2025-02-10T15:05:00.000Z"},
+    {"id":33,"name":"Demo items","parent_id":null,"description":"One item for each thing PrinceInventory can do.","extra":{},"created_at":"2026-03-01T09:00:00.000Z"}
   ],
   "tags": ["batteries","electronics","kitchen","outdoor","seasonal","spare-parts","tools","warranty","cordless","camping","consumable","loaned-out","high-value","usb-c","smart-home","woodworking","plumbing","automotive","audio","lighting","safety"],
   "assets": {
@@ -427,7 +428,12 @@
     {"name":"Electric kettle","desc":"1.7 L kettle with temperature presets.","at":"2026-02-24T08:48:00.000Z","tags":[3,8],"loc":20,"brand":"BrewLab","pwr":["Corded"],"bought":"2024-07-03","warr":24,"model":"BL-EK25","price":49.0,"picture":"kettle","upd":"2026-03-08T18:20:00.000Z"},
     {"name":"Coffee maker","desc":"Ten-cup drip machine with a glass jug.","at":"2026-02-25T15:01:00.000Z","tags":[3,8],"loc":5,"brand":"BrewLab","pwr":["Corded"],"bought":"2024-06-18","warr":24,"model":"BL-CM94","price":59.0,"ins":false,"picture":"drip-coffee-maker","upd":"2026-03-09T18:20:00.000Z"},
     {"name":"HDMI cable","desc":"Spare 2 m cables for the TV and monitor.","at":"2026-02-27T10:14:00.000Z","tags":[2],"loc":10,"qty":3,"brand":"ClearLink","bought":"2024-06-04","model":"CL-HC80","picture":"hdmi-cable","upd":"2026-03-11T18:20:00.000Z"},
-    {"name":"Phone charger","desc":"Four-port USB-C wall chargers.","at":"2026-02-28T17:27:00.000Z","tags":[2,14],"loc":10,"qty":2,"brand":"VoltCore","pwr":["Corded"],"warr":24,"model":"VC-PC11","picture":"usb-c-charger","upd":"2026-03-12T18:20:00.000Z"}
+    {"name":"Phone charger","desc":"Four-port USB-C wall chargers.","at":"2026-02-28T17:27:00.000Z","tags":[2,14],"loc":10,"qty":2,"brand":"VoltCore","pwr":["Corded"],"warr":24,"model":"VC-PC11","picture":"usb-c-charger","upd":"2026-03-12T18:20:00.000Z"},
+    {"name":"Empty","desc":"No files and no comments: only the built-in drawing. Try adding the first of each.","at":"2026-03-01T09:00:00.000Z","tags":[],"loc":33,"picture":"bookcase"},
+    {"name":"Full details with a deliberately long name that has to wrap onto several lines wherever the list or the page is narrow","desc":"This item has a value in every field and a lot of tags, to show how a page looks when there is much to read.\n\nThe name is long on purpose, so that you can see where it wraps in the list, on a card and at the top of this page.\n\nA description keeps its line breaks. Web addresses in it are links: https://example.com/demo/full-details\n\nLast paragraph, with å, ä and ö.","at":"2026-03-01T09:01:00.000Z","tags":[2,7,8,9,13,14,16,18],"loc":33,"qty":3,"brand":"VoltCore","cond":"New","pwr":["Battery","USB-C"],"bought":"2025-11-15","warr":36,"model":"VC-DEMO-1000","price":249.5,"ins":true,"url":"https://example.com/demo/full-details","upd":"2026-03-05T12:00:00.000Z","picture":"toolbox"},
+    {"name":"Comments","desc":"Read, add, edit and delete comments: 25 of them in different shapes.","at":"2026-03-01T09:02:00.000Z","tags":[],"loc":33,"picture":"notebook"},
+    {"name":"Picture scaling","desc":"Pictures of awkward shapes and sizes. Open one full screen and zoom.","at":"2026-03-01T09:03:00.000Z","tags":[],"loc":33,"picture":"camera"},
+    {"name":"File types","desc":"One file of each type. Step through them, then try Open and Download.","at":"2026-03-01T09:04:00.000Z","tags":[],"loc":33,"picture":"storage-box"}
   ],
   "item_attachments": [
     {"item":20,"asset":"drill-manual.pdf","at":"2025-02-14T10:06:00.000Z"},
@@ -566,7 +572,32 @@
     {"type":"location","id":22,"body":"Grounded ESD shelf mat via 1 M-ohm safety plug; reference guide at https://example.com/guides/esd-bench.","at":"2025-07-30T19:00:00.000Z"},
     {"type":"location","id":24,"body":"Re-labelled every anti-static zip bag with I2C default address and voltage range (3.3 V vs 5 V).","at":"2025-12-08T21:15:00.000Z","upd":"2025-12-09T09:00:00.000Z"},
     {"type":"location","id":27,"body":"Basement dehumidifier hose routed to floor drain; humidity steady at 46-49% RH.","at":"2025-08-19T15:05:00.000Z"},
-    {"type":"location","id":31,"body":"Treated shed padlock shackle with graphite lube and checked roof felt before autumn rains.","at":"2025-10-15T16:40:00.000Z"}
+    {"type":"location","id":31,"body":"Treated shed padlock shackle with graphite lube and checked roof felt before autumn rains.","at":"2025-10-15T16:40:00.000Z"},
+    {"type":"item","id":303,"body":"Unpacked.","at":"2026-03-02T10:00:00.000Z"},
+    {"type":"item","id":303,"body":"First note on this item.","at":"2026-03-03T10:00:00.000Z"},
+    {"type":"item","id":303,"body":"Sentence 1 of a long comment, which checks that a lot of text stays readable and wraps well. Sentence 2 of a long comment, which checks that a lot of text stays readable and wraps well. Sentence 3 of a long comment, which checks that a lot of text stays readable and wraps well. Sentence 4 of a long comment, which checks that a lot of text stays readable and wraps well. Sentence 5 of a long comment, which checks that a lot of text stays readable and wraps well. Sentence 6 of a long comment, which checks that a lot of text stays readable and wraps well. Sentence 7 of a long comment, which checks that a lot of text stays readable and wraps well. Sentence 8 of a long comment, which checks that a lot of text stays readable and wraps well. Sentence 9 of a long comment, which checks that a lot of text stays readable and wraps well. Sentence 10 of a long comment, which checks that a lot of text stays readable and wraps well. Sentence 11 of a long comment, which checks that a lot of text stays readable and wraps well. Sentence 12 of a long comment, which checks that a lot of text stays readable and wraps well. Sentence 13 of a long comment, which checks that a lot of text stays readable and wraps well. Sentence 14 of a long comment, which checks that a lot of text stays readable and wraps well. Sentence 15 of a long comment, which checks that a lot of text stays readable and wraps well. Sentence 16 of a long comment, which checks that a lot of text stays readable and wraps well. Sentence 17 of a long comment, which checks that a lot of text stays readable and wraps well. Sentence 18 of a long comment, which checks that a lot of text stays readable and wraps well. Sentence 19 of a long comment, which checks that a lot of text stays readable and wraps well. Sentence 20 of a long comment, which checks that a lot of text stays readable and wraps well. Sentence 21 of a long comment, which checks that a lot of text stays readable and wraps well.","at":"2026-03-04T10:00:00.000Z"},
+    {"type":"item","id":303,"body":"Checked today.\n\nEverything was in the box.\n\nThe spare parts are in the top drawer.","at":"2026-03-05T10:00:00.000Z","upd":"2026-03-05T11:30:00.000Z"},
+    {"type":"item","id":303,"body":"To do:\n- wipe it down\n- charge the battery\n- put the manual back","at":"2026-03-06T10:00:00.000Z"},
+    {"type":"item","id":303,"body":"https://example.com/demo/comments","at":"2026-03-07T10:00:00.000Z"},
+    {"type":"item","id":303,"body":"Compare https://example.com/demo/first with https://example.com/demo/second before buying another.","at":"2026-03-08T10:00:00.000Z"},
+    {"type":"item","id":303,"body":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","at":"2026-03-09T10:00:00.000Z"},
+    {"type":"item","id":303,"body":"Works like new 🎉 👍 Förvaras på övre hyllan, längst åt höger.","at":"2026-03-10T10:00:00.000Z","upd":"2026-03-10T11:30:00.000Z"},
+    {"type":"item","id":303,"body":"Lent it to a neighbour.","at":"2026-03-11T10:00:00.000Z"},
+    {"type":"item","id":303,"body":"Got it back.","at":"2026-03-12T10:00:00.000Z"},
+    {"type":"item","id":303,"body":"Replaced a screw that had come loose.","at":"2026-03-13T10:00:00.000Z","upd":"2026-03-13T11:30:00.000Z"},
+    {"type":"item","id":303,"body":"The label had faded, so I printed a new one.","at":"2026-03-14T10:00:00.000Z"},
+    {"type":"item","id":303,"body":"Moved it one shelf down.","at":"2026-03-15T10:00:00.000Z"},
+    {"type":"item","id":303,"body":"Cleaned the contacts with a dry cloth.","at":"2026-03-16T10:00:00.000Z","upd":"2026-03-16T11:30:00.000Z"},
+    {"type":"item","id":303,"body":"Still under warranty.","at":"2026-03-17T10:00:00.000Z"},
+    {"type":"item","id":303,"body":"Found the receipt and filed it with the others.","at":"2026-03-18T10:00:00.000Z"},
+    {"type":"item","id":303,"body":"A small scratch on the left side, only cosmetic.","at":"2026-03-19T10:00:00.000Z"},
+    {"type":"item","id":303,"body":"Used it over the weekend without any trouble.","at":"2026-03-20T10:00:00.000Z","upd":"2026-03-20T11:30:00.000Z"},
+    {"type":"item","id":303,"body":"Battery holds its charge.","at":"2026-03-21T10:00:00.000Z"},
+    {"type":"item","id":303,"body":"Borrowed for the garden shed.","at":"2026-03-22T10:00:00.000Z"},
+    {"type":"item","id":303,"body":"Back in its place.","at":"2026-03-23T10:00:00.000Z"},
+    {"type":"item","id":303,"body":"Yearly check done.","at":"2026-03-24T10:00:00.000Z","upd":"2026-03-24T11:30:00.000Z"},
+    {"type":"item","id":303,"body":"Nothing to report.","at":"2026-03-25T10:00:00.000Z"},
+    {"type":"item","id":303,"body":"The newest comment, at the bottom.","at":"2026-03-26T10:00:00.000Z"}
   ],
   "api_keys": [
     {"id":1,"name":"AI assistant (demo)","scope":"read","created_at":"2026-01-05T14:00:00.000Z"},

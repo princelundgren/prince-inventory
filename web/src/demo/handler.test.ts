@@ -90,9 +90,9 @@ describe('demo handler and store', () => {
 
   test('lists items newest-first and respects archived, location, nested, tag, field, and paging filters', async () => {
     const active = await handleDemoRequest<PageItem>('/api/v1/items?limit=5&offset=0', { method: 'GET' }, store);
-    expect(active.total).toBe(280);
+    expect(active.total).toBe(285);
     expect(active.items).toHaveLength(5);
-    expect(active.items[0]?.id).toBe(300);
+    expect(active.items[0]?.id).toBe(305);
     expect(active.items.every((item) => !item.archived)).toBe(true);
 
     const page2 = await handleDemoRequest<PageItem>('/api/v1/items?limit=50&offset=50', { method: 'GET' }, store);
@@ -100,7 +100,7 @@ describe('demo handler and store', () => {
     expect(page2.items[0]?.id).toBeLessThan(active.items[4]!.id);
 
     const lastPage = await handleDemoRequest<PageItem>('/api/v1/items?limit=50&offset=250', { method: 'GET' }, store);
-    expect(lastPage.items).toHaveLength(30);
+    expect(lastPage.items).toHaveLength(35);
     expect(lastPage.items.some((item) => item.id === 20)).toBe(true);
 
     const onlyArchived = await handleDemoRequest<PageItem>('/api/v1/items?archived=only', { method: 'GET' }, store);
@@ -112,7 +112,7 @@ describe('demo handler and store', () => {
       { method: 'GET' },
       store,
     );
-    expect(allItems.total).toBe(300);
+    expect(allItems.total).toBe(305);
 
     const garageDirect = await handleDemoRequest<PageItem>(
       '/api/v1/items?location=1&limit=200',
@@ -335,6 +335,7 @@ describe('demo handler and store', () => {
     const tree = await handleDemoRequest<LocationNode[]>('/api/v1/locations/tree', { method: 'GET' }, store);
     expect(tree.map((node) => node.name)).toEqual([
       'Basement',
+      'Demo items',
       'Garage',
       'Home Office',
       'Kitchen',
@@ -1026,7 +1027,7 @@ describe('demo handler and store', () => {
       store,
     );
     const allItems = [...first200.items, ...rest100.items];
-    expect(allItems).toHaveLength(300);
+    expect(allItems).toHaveLength(305);
 
     const brandCounts = new Map<string, number>();
     for (const item of allItems) {
@@ -1061,17 +1062,17 @@ describe('demo handler and store', () => {
 
   test('seed expansion matches the totals pinned in sample_archive.rs', () => {
     const seed = createDemoSeed();
-    expect(seed.items).toHaveLength(300);
-    expect(seed.items.filter((item) => !item.archived)).toHaveLength(280);
+    expect(seed.items).toHaveLength(305);
+    expect(seed.items.filter((item) => !item.archived)).toHaveLength(285);
     expect(seed.items.filter((item) => item.archived)).toHaveLength(20);
-    expect(seed.locations).toHaveLength(32);
+    expect(seed.locations).toHaveLength(33);
     expect(seed.tags).toHaveLength(21);
     expect(seed.fields).toHaveLength(11);
     expect(seed.attachments).toHaveLength(79);
     expect(new Set(seed.attachments.map((attachment) => attachment.sha256)).size).toBe(76);
-    expect(seed.comments).toHaveLength(54);
+    expect(seed.comments).toHaveLength(79);
     expect(seed.comments.filter((comment) => comment.updated_at !== comment.created_at)).toHaveLength(
-      19,
+      25,
     );
     expect(seed.items.filter((item) => item.location_id === null)).toHaveLength(6);
     expect(
@@ -1102,6 +1103,16 @@ describe('demo handler and store', () => {
       },
     });
     expect(seed.itemTags[21]).toEqual([7, 8, 9]);
+    expect(seed.items.filter((item) => item.location_id === 33).map((item) => item.name)).toEqual([
+      'Empty',
+      expect.stringMatching(/^Full details/),
+      'Comments',
+      'Picture scaling',
+      'File types',
+    ]);
+    expect(
+      seed.comments.filter((c) => c.entity_type === 'item' && c.entity_id === 303),
+    ).toHaveLength(25);
     expect(seed.items.find((item) => item.id === 42)).toMatchObject({
       name: 'Screwdriver bits',
       quantity: 25,

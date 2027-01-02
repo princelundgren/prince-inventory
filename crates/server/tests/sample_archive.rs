@@ -32,16 +32,16 @@ async fn sample_archive_is_reproducible_and_restores_into_fresh_service() {
         archive, second,
         "sample archive generation must be deterministic"
     );
-    assert_eq!(stats.items, 300);
-    assert_eq!(stats.active_items, 280);
+    assert_eq!(stats.items, 305);
+    assert_eq!(stats.active_items, 285);
     assert_eq!(stats.archived_items, 20);
-    assert_eq!(stats.locations, 32);
+    assert_eq!(stats.locations, 33);
     assert_eq!(stats.tags, 21);
     assert_eq!(stats.fields, 11);
     assert_eq!(stats.attachments, 79);
     assert_eq!(stats.unique_files, 76);
-    assert_eq!(stats.comments, 54);
-    assert_eq!(stats.edited_comments, 19);
+    assert_eq!(stats.comments, 79);
+    assert_eq!(stats.edited_comments, 25);
 
     let (service, _dir) = service().await;
     let mut incoming = service.receive_archive(64 * 1024 * 1024).unwrap();
@@ -56,8 +56,8 @@ async fn sample_archive_is_reproducible_and_restores_into_fresh_service() {
         )
         .await
         .unwrap();
-    assert_eq!(active.total, 280);
-    assert_eq!(active.items[0].id, ItemId(300));
+    assert_eq!(active.total, 285);
+    assert_eq!(active.items[0].id, ItemId(305));
 
     let archived = service
         .list_items(
@@ -75,8 +75,8 @@ async fn sample_archive_is_reproducible_and_restores_into_fresh_service() {
         )
         .await
         .unwrap();
-    assert_eq!(page2.total, 300);
-    assert_eq!(page2.items.len(), 100);
+    assert_eq!(page2.total, 305);
+    assert_eq!(page2.items.len(), 105);
 
     // A misspelt id would leave a sample item without its drawing.
     let library: Vec<Picture> =
@@ -96,7 +96,7 @@ async fn sample_archive_is_reproducible_and_restores_into_fresh_service() {
             assert!(is_known, "{}: no picture {}", item.name, id.as_str());
         }
     }
-    assert_eq!(with_picture, 300);
+    assert_eq!(with_picture, 305);
 
     // Pin catalog expansion on item 21 so dataset.rs stays in lockstep with web/src/demo/seed.ts.
     let driver = page2
@@ -141,7 +141,7 @@ async fn sample_archive_is_reproducible_and_restores_into_fresh_service() {
 
     // Verify 4-level location hierarchy and nested item filtering.
     let tree = service.location_tree().await.unwrap();
-    assert_eq!(tree.len(), 7);
+    assert_eq!(tree.len(), 8);
     assert_eq!(max_tree_depth(&tree), 4);
 
     let garage_nested = service
@@ -184,7 +184,7 @@ async fn sample_archive_is_reproducible_and_restores_into_fresh_service() {
         2
     );
 
-    // Verify skewed brand distribution across all 300 items.
+    // Verify skewed brand distribution across all 305 items.
     let all_first = service
         .list_items(
             &ItemFilter::from(ArchivedFilter::Include),
@@ -290,7 +290,7 @@ async fn sample_archive_is_reproducible_and_restores_into_fresh_service() {
         )
         .await
         .unwrap();
-    assert_eq!(after_repeat.total, 300);
+    assert_eq!(after_repeat.total, 305);
 
     let mut export = service.export_archive().await.unwrap();
     let mut exported = Vec::with_capacity(export.size_bytes() as usize);
