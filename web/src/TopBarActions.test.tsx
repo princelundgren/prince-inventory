@@ -26,12 +26,15 @@ test('renders nothing until the session names a person', () => {
   expect(topBarEnd(null)).toBe('');
 });
 
-test('is one button, named for the signed-in person, that opens a menu', () => {
+test('is one button showing only the avatar, named for the signed-in person, that opens a menu', () => {
   const markup = topBarEnd();
 
   expect(markup.match(/<button/g)).toHaveLength(1);
   expect(markup).toMatch(/<button[^>]*aria-haspopup="menu"/);
-  expect(markup.replace(/<[^>]+>/g, ' ')).toContain('Ann Lee');
+  expect(markup).toMatch(/<button[^>]*aria-label="Ann Lee"/);
+  const button = markup.match(/<button[\s\S]*?<\/button>/)?.[0];
+  expect(button).toBeDefined();
+  expect(button?.replace(/<[^>]+>/g, '')).not.toContain('Ann Lee');
   // The avatar must not add the name to the button's name a second time.
   expect(markup).toMatch(/<[^>]*(?=[^>]*aria-hidden="true")(?=[^>]*aria-label="Ann Lee")[^>]*>/);
 });

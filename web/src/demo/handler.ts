@@ -23,6 +23,7 @@ import type {
   TagDraft,
 } from '../api/generated/model';
 import { SignInState } from '../api/generated/model';
+import { demoAuthor } from './seed';
 import { ApiError } from '../api/request';
 import pictures from '../../../pictures/index.json';
 import {
@@ -63,7 +64,7 @@ export async function handleDemoRequest<T>(
       state: SignInState.signed_in,
       passkeys: false,
       name_needed: false,
-      person: { id: 1, name: 'admin' },
+      person: { id: demoAuthor.id, name: demoAuthor.name },
     };
     return state as T;
   }
@@ -76,7 +77,7 @@ export async function handleDemoRequest<T>(
     return passkeys as T;
   }
   if (path === '/api/v1/people' && method === 'GET') {
-    const people: PersonSummary[] = [{ id: 1, name: 'admin', joined: true }];
+    const people: PersonSummary[] = [{ id: demoAuthor.id, name: demoAuthor.name, joined: true }];
     return people as T;
   }
   if (path === '/api/v1/auth/me/filter-buttons') {
