@@ -2,7 +2,9 @@
 
 What changes for those who use PrinceInventory. Versions before 0.3.0 are on the [releases page](https://github.com/princelundgren/prince-inventory/releases).
 
-## Unreleased
+## v0.12.0
+
+Date fields can default to today, plain text files open in the browser, and the galleries and account menu change. The database layout is as in v0.11.0, but a date field that defaults to today limits what an older server can do with it, as described below.
 
 - A plain text file opens in the browser with **Open**, instead of only downloading.
 - The picture on an item's or a location's page has arrows on hover that step through its files, and a magnifying glass that shows it can be opened and zoomed. The arrows and the buttons around the picture stay in place with one file or none, greyed out. A built-in picture opens full screen too, and the hint under an empty gallery is reworded.
