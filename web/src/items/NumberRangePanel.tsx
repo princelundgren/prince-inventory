@@ -1,32 +1,25 @@
 import { Button } from '@astryxdesign/core/Button';
 import { HStack } from '@astryxdesign/core/HStack';
-import { Slider } from '@astryxdesign/core/Slider';
-import { Spinner } from '@astryxdesign/core/Spinner';
 import { StackItem } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import { Token } from '@astryxdesign/core/Token';
 import { VStack } from '@astryxdesign/core/VStack';
 import { useQuery } from '@tanstack/react-query';
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import type { FieldDefinition } from '../api/generated/model';
 import { scopedFieldValuesQuery } from '../fields/fields-query';
 import { AppliedInput } from './AppliedInput';
 import { dedupeFieldValues, disjunctiveFilterParams, formatFacetValueLabel } from './facet-options';
 import { fieldFilterValues, withFieldValues, type ItemFilter } from './item-filter';
 import {
-  boundsFromThumbs,
   fieldBounds,
   parseNumber,
   sliderScale,
-  thumbPositions,
   withDecimalPoint,
   withFieldBounds,
   type FieldBounds,
-  type SliderScale,
 } from './number-range';
-
-/** Keys that move a slider thumb, which repeat while held. */
-const SLIDER_KEYS = /^(Arrow|Page|Home$|End$)/;
+import { RangeSlider } from './RangeSlider';
 
 interface NumberRangePanelProps {
   field: FieldDefinition;
@@ -134,26 +127,16 @@ export function NumberRangePanel({ field, filter, onChange, headerStart }: Numbe
           />
         </StackItem>
       </HStack>
-      {values.isPending ? (
-        <HStack hAlign="center">
-          <Spinner size="sm" />
-        </HStack>
-      ) : values.isLoadingError ? (
-        <Text type="supporting" color="secondary">
-          Could not load the slider.
-        </Text>
-      ) : (
-        scale !== undefined && (
-          // Remounted by Clear, to drop a move a held key has yet to apply.
-          <RangeSlider
-            key={`slider-${clearCount}`}
-            field={field}
-            scale={scale}
-            bounds={bounds}
-            onApply={apply}
-          />
-        )
-      )}
+      {/* Remounted by Clear, to drop a move a held key has yet to apply. */}
+      <RangeSlider
+        key={`slider-${clearCount}`}
+        label={`${field.name} range`}
+        query={values}
+        scale={scale}
+        bounds={bounds}
+        format={(shown, position) => formatFacetValueLabel(field, String(shown.valueAt(position)))}
+        onApply={apply}
+      />
     </VStack>
   );
 }
@@ -179,102 +162,5 @@ function BoundInput({ label, unit, bound, hasNegative, onCommit }: BoundInputPro
       refusal="Not a number"
       onCommit={onCommit}
     />
-  );
-}
-
-interface RangeSliderProps {
-  field: FieldDefinition;
-  scale: SliderScale;
-  bounds: FieldBounds;
-  onApply: (bounds: FieldBounds) => void;
-}
-
-function RangeSlider({ field, scale, bounds, onApply }: RangeSliderProps) {
-  const resting = thumbPositions(scale, bounds);
-  const [moved, setMoved] = useState<[number, number] | null>(null);
-  // The thumbs follow the bounds again once these or the slider's ends change.
-  const source = JSON.stringify([
-    bounds,
-    scale.first,
-    scale.last,
-    scale.valueAt(scale.first),
-    scale.valueAt(scale.last),
-  ]);
-  const [shownSource, setShownSource] = useState(source);
-  if (shownSource !== source) {
-    setShownSource(source);
-    setMoved(null);
-  }
-  // Where the thumbs were moved to and not yet applied.
-  const pending = useRef<[number, number] | null>(null);
-  const isKeyHeld = useRef(false);
-  const applyThumbs = () => {
-    if (pending.current === null) {
-      return;
-    }
-    const next = boundsFromThumbs(scale, bounds, pending.current);
-    pending.current = null;
-    if (next.min === bounds.min && next.max === bounds.max) {
-      setMoved(null);
-    } else {
-      onApply(next);
-    }
-  };
-  const format = (position: number) => formatFacetValueLabel(field, String(scale.valueAt(position)));
-
-  return (
-    <VStack
-      gap={1}
-      // A held arrow key moves the thumb many times, and is applied once, when let go.
-      // A key let go outside the slider would otherwise hold back every later drag.
-      onPointerDownCapture={() => {
-        isKeyHeld.current = false;
-      }}
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) {
-          isKeyHeld.current = false;
-          applyThumbs();
-        }
-      }}
-      onKeyDownCapture={(event) => {
-        if (SLIDER_KEYS.test(event.key)) {
-          isKeyHeld.current = true;
-        }
-      }}
-      onKeyUp={(event) => {
-        if (isKeyHeld.current && SLIDER_KEYS.test(event.key)) {
-          isKeyHeld.current = false;
-          applyThumbs();
-        }
-      }}
-    >
-      <Slider
-        label={`${field.name} range`}
-        isLabelHidden
-        width="100%"
-        min={scale.first}
-        max={scale.last}
-        value={moved ?? resting}
-        formatValue={format}
-        onChange={(next: [number, number]) => {
-          pending.current = next;
-          setMoved(next);
-        }}
-        onChangeEnd={(next: [number, number]) => {
-          pending.current = next;
-          if (!isKeyHeld.current) {
-            applyThumbs();
-          }
-        }}
-      />
-      <HStack hAlign="between">
-        <Text type="supporting" color="secondary">
-          {format(scale.first)}
-        </Text>
-        <Text type="supporting" color="secondary">
-          {format(scale.last)}
-        </Text>
-      </HStack>
-    </VStack>
   );
 }
