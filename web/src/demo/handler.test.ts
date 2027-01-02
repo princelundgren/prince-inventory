@@ -161,6 +161,20 @@ describe('demo handler and store', () => {
     });
   });
 
+  test('matches every search word from the start of a word only', async () => {
+    const names = async (q: string) => {
+      const page = await handleDemoRequest<PageItem>(
+        `/api/v1/search?q=${q}`,
+        { method: 'GET' },
+        store,
+      );
+      return page.items.map((item) => item.name);
+    };
+
+    expect(await names('cord%20dri')).toContain('Cordless drill');
+    expect(await names('ordless')).not.toContain('Cordless drill');
+  });
+
   test('searches across item names, tags, custom fields, and descriptions', async () => {
     const byName = await handleDemoRequest<PageItem>('/api/v1/search?q=drill', { method: 'GET' }, store);
     expect(byName.items.some((item) => item.id === 20)).toBe(true);

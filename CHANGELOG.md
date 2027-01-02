@@ -2,6 +2,10 @@
 
 What changes for those who use PrinceInventory. Versions before 0.3.0 are on the [releases page](https://github.com/princelundgren/prince-inventory/releases).
 
+## Unreleased
+
+- Every word of a search matches from the start of a word, so `cord dri` finds "Cordless drill"; before, only the last word could be half-typed.
+
 ## v0.10.0
 
 The web app changes. The database, the backup format, the API and the commands of `pinv` are as in v0.9.0.

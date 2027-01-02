@@ -60,8 +60,8 @@ struct CommentListArguments {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct SearchArguments {
-    /// Words an item must all have, in its name, description, tags, custom fields or comments; the
-    /// last also matches as a prefix. Forms of a word are not matched, so search for the singular,
+    /// Words an item must all have, in its name, description, tags, custom fields or comments, each
+    /// matching from the start of a word. Forms of a word are not matched, so search for the singular,
     /// or the start of the word, before saying that an item is not there. Leave out to list the
     /// newest items first
     #[serde(default)]

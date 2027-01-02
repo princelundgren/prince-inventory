@@ -1,5 +1,9 @@
 ---
-status: approved
+status: building
+governs:
+  - crates/server/src/service/search.rs
+  - crates/server/src/service/item_filter.rs
+  - web/src/items/**
 ---
 # Search box and filters for built-in item properties
 
@@ -10,7 +14,7 @@ Searching should feel like a plain text filter: type, and the list follows. Stru
 ## Goals
 
 - A text box that filters the list as you type.
-- Every typed word matches from its start, so "cord dri" finds "Cordless drill". Today only the last word does.
+- Every typed word matches from its start, so "cord dri" finds "Cordless drill". Today only the last word does. Repeated words are dropped, and past ten words only the first ten and the last match as a prefix.
 - Filter buttons for name, location, quantity, date added and date updated.
 
 ## Non-goals

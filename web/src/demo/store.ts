@@ -157,8 +157,12 @@ function presetChoice(
 function searchTokens(q: string): string[] {
   return q
     .toLowerCase()
-    .split(/[\s\0-\x1f]+/)
-    .filter((word) => /[\p{L}\p{N}]/u.test(word));
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((word) => word !== '');
+}
+
+function startsAWord(text: string, token: string): boolean {
+  return searchTokens(text).some((word) => word.startsWith(token));
 }
 
 export interface ItemQueryOptions {
@@ -1303,16 +1307,16 @@ export class DemoStore {
     let totalScore = 0;
     for (const token of tokens) {
       let tokenScore = 0;
-      if (name.includes(token)) {
+      if (startsAWord(name, token)) {
         tokenScore += 4;
       }
-      if (tagNames.includes(token)) {
+      if (startsAWord(tagNames, token)) {
         tokenScore += 3;
       }
-      if (extraText.includes(token)) {
+      if (startsAWord(extraText, token)) {
         tokenScore += 2;
       }
-      if (description.includes(token) || commentText.includes(token)) {
+      if (startsAWord(description, token) || startsAWord(commentText, token)) {
         tokenScore += 1;
       }
       if (tokenScore === 0) {

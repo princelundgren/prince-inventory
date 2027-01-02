@@ -27,7 +27,7 @@ pub(super) struct TagListQuery {
 #[into_params(parameter_in = Query)]
 #[serde(deny_unknown_fields)]
 pub(super) struct TagCountsQuery {
-    /// Words an item must all have; the last also matches as a prefix
+    /// Words an item must all have, each matching from the start of a word
     #[serde(default, deserialize_with = "given")]
     q: Option<String>,
     /// Whether archived items count

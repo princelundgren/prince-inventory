@@ -13,7 +13,7 @@ use crate::service::Service;
 #[into_params(parameter_in = Query)]
 #[serde(deny_unknown_fields)]
 pub(super) struct SearchQuery {
-    /// Words an item must all have; the last also matches as a prefix
+    /// Words an item must all have, each matching from the start of a word
     q: String,
     /// Page size from 1 to 200; 50 if left out
     #[serde(default, deserialize_with = "given")]

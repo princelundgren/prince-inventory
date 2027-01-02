@@ -78,6 +78,7 @@ async fn finds_items_by_name_description_and_field_values_but_not_keys() {
         "2.25",
         "conical",
         "iron chis",
+        "solde iron",
     ] {
         assert_eq!(found(&service, query).await, [id], "query {query:?}");
     }
@@ -90,7 +91,6 @@ async fn finds_items_by_name_description_and_field_values_but_not_keys() {
         "1",
         "0",
         "soldering hammer",
-        "solde iron",
     ] {
         assert!(found(&service, query).await.is_empty(), "query {query:?}");
     }
@@ -193,6 +193,19 @@ async fn ranks_better_matches_first() {
     assert_eq!(order[0], strong);
     assert_eq!(order[3], weak);
     assert!(order[1..3].contains(&tagged) && order[1..3].contains(&by_field));
+}
+
+#[tokio::test]
+async fn every_word_matches_from_its_start() {
+    let (service, _dir) = service().await;
+    let drill = service
+        .create_item(&ItemDraft::new("Cordless drill"))
+        .await
+        .unwrap()
+        .id;
+
+    assert_eq!(found(&service, "cord dri").await, [drill]);
+    assert_eq!(found(&service, "ordless").await, []);
 }
 
 #[tokio::test]
