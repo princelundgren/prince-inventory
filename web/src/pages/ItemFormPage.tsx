@@ -8,7 +8,7 @@ import { useParams, useSearchParams } from 'react-router';
 import { createItem, patchItem } from '../api/generated/client';
 import type { FieldDefinition, Item, ItemPatch, LocationNode, Tag } from '../api/generated/model';
 import { hasCode } from '../api/request';
-import { fieldTexts } from '../fields/field-form';
+import { newRecordTexts } from '../fields/field-form';
 import { FieldControls, usePendingTexts, useRefusedDates } from '../fields/FieldControls';
 import { fieldLabel } from '../fields/field-values';
 import { itemFieldsQuery } from '../fields/fields-query';
@@ -53,7 +53,7 @@ export function NewItemPage() {
         ...EMPTY_ITEM,
         quantity: '1',
         location: isKnown ? String(location) : '',
-        fields: fieldTexts({}, start.fields),
+        fields: newRecordTexts(start.fields),
       }}
       {...start}
     />

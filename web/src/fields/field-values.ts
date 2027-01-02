@@ -1,4 +1,5 @@
 import type { FieldDefinition, ItemExtra } from '../api/generated/model';
+import { TODAY } from './field-form';
 
 /** How the value of a custom field is shown. */
 export type ShownValue =
@@ -52,8 +53,10 @@ function shownValue(value: unknown, { field_type, unit }: FieldDefinition): Show
       return { kind: 'link', url: String(value) };
     case 'choice':
       return { kind: 'choices', choices: [value].flat().map(String) };
-    case 'text':
     case 'date':
+      // Only a default can be `today`.
+      return { kind: 'text', text: value === TODAY ? 'today’s date' : String(value) };
+    case 'text':
       return { kind: 'text', text: String(value) };
   }
 }

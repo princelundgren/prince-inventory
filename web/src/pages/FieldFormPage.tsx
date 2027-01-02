@@ -18,6 +18,7 @@ import {
   suggestedKey,
   type DefinitionForm,
 } from '../fields/field-draft';
+import { TODAY } from '../fields/field-form';
 import { FieldControl } from '../fields/FieldControl';
 import { itemFieldsQuery, locationFieldsQuery } from '../fields/fields-query';
 import { TYPE_NAMES } from '../fields/type-names';
@@ -72,6 +73,13 @@ function DefinitionFields({ entityType, field }: DefinitionFieldsProps) {
   const key = field?.key ?? typedKey ?? suggestedKey(form.name);
   const { draft, problem } = readDefinition(form);
   const defaultValue = defaultField(form, `Default for new ${entityType}s`);
+  const storedDate =
+    field?.field_type === 'date' &&
+    typeof field.default_value === 'string' &&
+    field.default_value !== TODAY
+      ? field.default_value
+      : null;
+  const isToday = form.type === 'date' && form.defaultText === TODAY;
 
   return (
     <FormPage
@@ -167,16 +175,29 @@ function DefinitionFields({ entityType, field }: DefinitionFieldsProps) {
               />
             </>
           )}
-          <FieldControl
-            key={form.type}
-            definition={defaultValue}
-            text={defaultText(form, defaultValue)}
-            onChange={(defaultText) => change({ defaultText })}
-            onRefusedDate={setIsDateRefused}
-            problem={(isChecked ? problem : undefined) ?? problemOf('default')}
-            hasDefaults={false}
-            hasSuggestions={false}
-          />
+          {form.type === 'date' && (
+            <CheckboxInput
+              label="Fill in today’s date"
+              description={`In new ${entityType}s.`}
+              value={isToday}
+              onChange={(isChecked) => {
+                setIsDateRefused(false);
+                change({ defaultText: isChecked ? TODAY : (storedDate ?? '') });
+              }}
+            />
+          )}
+          {(form.type !== 'date' || (storedDate !== null && !isToday)) && (
+            <FieldControl
+              key={form.type}
+              definition={defaultValue}
+              text={defaultText(form, defaultValue)}
+              onChange={(defaultText) => change({ defaultText })}
+              onRefusedDate={setIsDateRefused}
+              problem={(isChecked ? problem : undefined) ?? problemOf('default')}
+              hasDefaults={false}
+              hasSuggestions={false}
+            />
+          )}
         </>
       )}
     </FormPage>

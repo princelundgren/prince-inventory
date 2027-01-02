@@ -38,6 +38,7 @@ import type {
   TagDraft,
 } from '../api/generated/model';
 import { ApiError } from '../api/request';
+import { localToday, TODAY } from '../fields/field-form';
 import { registerAttachmentUrlResolver } from '../files/files-query';
 import {
   clearDemoAttachmentUrls,
@@ -366,7 +367,7 @@ export class DemoStore {
     }
     for (const def of definitions) {
       if (!(def.key in extra) && def.default_value !== null && def.default_value !== undefined) {
-        extra[def.key] = clone(def.default_value);
+        extra[def.key] = defaultOf(def);
       }
     }
     const tagIds =
@@ -612,7 +613,7 @@ export class DemoStore {
     }
     for (const def of definitions) {
       if (!(def.key in extra) && def.default_value !== null && def.default_value !== undefined) {
-        extra[def.key] = clone(def.default_value);
+        extra[def.key] = defaultOf(def);
       }
     }
     const now = new Date().toISOString();
@@ -1709,11 +1710,17 @@ function validateFieldDraft(draft: FieldDraft): Omit<FieldDefinition, 'entity_ty
     multi_choice: multiChoice,
     sort_order: draft.sort_order ?? 0,
   };
-  if (defaultValue !== null) {
+  const isToday = fieldType === 'date' && defaultValue === TODAY;
+  if (defaultValue !== null && !isToday) {
     try {
       validateFieldValue(candidate, defaultValue);
     } catch {
-      throw new ApiError(422, 'validation', `default value must be ${expectedValue(candidate)}`);
+      const orToday = fieldType === 'date' ? `, or ${TODAY}` : '';
+      throw new ApiError(
+        422,
+        'validation',
+        `default value must be ${expectedValue(candidate)}${orToday}`,
+      );
     }
   }
   return {
@@ -1725,6 +1732,11 @@ function validateFieldDraft(draft: FieldDraft): Omit<FieldDefinition, 'entity_ty
     multi_choice: multiChoice,
     sort_order: draft.sort_order ?? 0,
   };
+}
+
+/** What a new record gets; the demo has no server, so today is the browser's. */
+function defaultOf({ field_type, default_value }: FieldDefinition): unknown {
+  return field_type === 'date' && default_value === TODAY ? localToday() : clone(default_value);
 }
 
 function requireDefinedField(definitions: FieldDefinition[], key: string): FieldDefinition {

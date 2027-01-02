@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 
+use jiff::Timestamp;
+use jiff::tz::Offset;
 use prince_inventory_core::{
     EntityType, FieldDefinition, FieldDeleteMode, FieldDraft, FieldKey, FieldPreset, FieldType,
     FieldValueCount, ItemFilter, MAX_FIELDS_PER_ENTITY, ValidationError, check_extra,
@@ -394,11 +396,10 @@ pub(super) fn complete_extra(
     definitions: &[FieldDefinition],
     mut extra: Map<String, Value>,
 ) -> Result<Map<String, Value>, ValidationError> {
+    let today = Offset::UTC.to_datetime(Timestamp::now()).date();
     for definition in definitions {
-        if let Some(default) = &definition.field.default_value {
-            extra
-                .entry(definition.key.as_str())
-                .or_insert_with(|| default.clone());
+        if let Some(default) = definition.field.default_on(today) {
+            extra.entry(definition.key.as_str()).or_insert(default);
         }
     }
     check_extra(definitions, &extra)?;

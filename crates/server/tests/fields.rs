@@ -33,6 +33,49 @@ async fn keys(service: &Service, entity: EntityType) -> Vec<String> {
 }
 
 #[tokio::test]
+async fn a_date_field_defaulting_to_today_gives_new_records_the_utc_date() {
+    let (service, _dir) = service().await;
+    let mut draft = FieldDraft::new("Bought", FieldType::Date);
+    draft.default_value = Some(json!("today"));
+    for entity in [EntityType::Item, EntityType::Location] {
+        let created = service
+            .create_field(entity, &key("bought"), &draft)
+            .await
+            .unwrap();
+        assert_eq!(created.field.default_value, Some(json!("today")));
+    }
+    let utc_today = || {
+        let today = jiff::tz::Offset::UTC.to_datetime(jiff::Timestamp::now());
+        json!(today.date().to_string())
+    };
+
+    let before = utc_today();
+    let item = service.create_item(&ItemDraft::new("Drill")).await.unwrap();
+    let location = service
+        .create_location(&LocationDraft::new("Garage"))
+        .await
+        .unwrap();
+    let after = utc_today();
+
+    for stored in [&item.extra["bought"], &location.extra["bought"]] {
+        assert!(*stored == before || *stored == after, "{stored}");
+    }
+    let mut given = ItemDraft::new("Saw");
+    given.extra = extra(json!({"bought": "2026-03-04"}));
+    let given = service.create_item(&given).await.unwrap();
+    assert_eq!(given.extra["bought"], json!("2026-03-04"));
+
+    let mut literal = ItemDraft::new("Vice");
+    literal.extra = extra(json!({"bought": "today"}));
+    assert!(matches!(
+        service.create_item(&literal).await,
+        Err(ServiceError::Validation(
+            ValidationError::InvalidFieldValue { .. }
+        ))
+    ));
+}
+
+#[tokio::test]
 async fn a_field_is_stored_as_validated() {
     let (service, _dir) = service().await;
     let mut radio = FieldDraft::new(" Radio ", FieldType::Choice);

@@ -54,7 +54,7 @@ Find them before setting or filtering by one, as `--set`, `--field`, `--field-mi
 pinv field list --json
 ```
 
-`--set key=value` reads the value as the field's `field_type`: `true` or `false` for boolean, `YYYY-MM-DD` for date, one of its `choices` for choice. Repeat `--set` only for a field with `multi_choice`: the values replace the stored ones. `--unset key` removes a value.
+`--set key=value` reads the value as the field's `field_type`: `true` or `false` for boolean, `YYYY-MM-DD` for date, one of its `choices` for choice. Repeat `--set` only for a field with `multi_choice`: the values replace the stored ones. `--unset key` removes a value. A date field added or edited with `--default-value today` gives each new record that has no value for it the date in UTC; `today` is not a value that `--set` takes.
 
 ## Pictures
 
