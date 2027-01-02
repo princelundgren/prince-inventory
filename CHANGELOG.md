@@ -4,6 +4,7 @@ What changes for those who use PrinceInventory. Versions before 0.3.0 are on the
 
 ## Unreleased
 
+- In the live demo, eight more items, among them the electric screwdriver, the bicycle and the camera, and the garage, workbench and camping shelf have several files each: pictures, PDF manuals, receipts and files to open or download.
 - A record without files has an **Add files** button in place of the dropzone. Dropping files anywhere on the page, and pasting them, still adds them.
 - The pages of items and locations are two cards, one with the gallery and the details and one with the comments: a wider gallery, the description directly under the name, larger quantity buttons, and **Edit** and **Delete** beside each comment's time. Secondary buttons have a border throughout the app.
 

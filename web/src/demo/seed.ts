@@ -8,21 +8,6 @@ import type {
   Location,
   Tag,
 } from '../api/generated/model';
-import audioGearUrl from './assets/audio-gear.png?no-inline';
-import campingTentUrl from './assets/camping-tent.png?no-inline';
-import drillDimensionsUrl from './assets/drill-dimensions.png?no-inline';
-import drillManualUrl from './assets/drill-manual.pdf?no-inline';
-import drillOnWorkbenchUrl from './assets/drill-on-workbench.png?no-inline';
-import drillProductUrl from './assets/drill-product.png?no-inline';
-import drillReceiptUrl from './assets/drill-receipt.png?no-inline';
-import drillSetContentsUrl from './assets/drill-set-contents.png?no-inline';
-import electronicsSbcUrl from './assets/electronics-sbc.png?no-inline';
-import gardenBikeUrl from './assets/garden-bike.png?no-inline';
-import handToolsUrl from './assets/hand-tools.png?no-inline';
-import kitchenCoffeeUrl from './assets/kitchen-coffee.png?no-inline';
-import kitchenCookwareUrl from './assets/kitchen-cookware.png?no-inline';
-import storageTotesUrl from './assets/storage-totes.png?no-inline';
-import workbenchPhotoUrl from './assets/workbench-shelf.png?no-inline';
 import rawSeed from './seed-data.json';
 
 export interface DemoSeed {
@@ -123,23 +108,12 @@ interface RawSeedData {
   api_keys: ApiKey[];
 }
 
-const ASSET_URLS: Record<string, string> = {
-  'audio-gear.png': audioGearUrl,
-  'camping-tent.png': campingTentUrl,
-  'drill-dimensions.png': drillDimensionsUrl,
-  'drill-manual.pdf': drillManualUrl,
-  'drill-on-workbench.png': drillOnWorkbenchUrl,
-  'drill-product.png': drillProductUrl,
-  'drill-receipt.png': drillReceiptUrl,
-  'drill-set-contents.png': drillSetContentsUrl,
-  'electronics-sbc.png': electronicsSbcUrl,
-  'garden-bike.png': gardenBikeUrl,
-  'hand-tools.png': handToolsUrl,
-  'kitchen-coffee.png': kitchenCoffeeUrl,
-  'kitchen-cookware.png': kitchenCookwareUrl,
-  'storage-totes.png': storageTotesUrl,
-  'workbench-shelf.png': workbenchPhotoUrl,
-};
+// A file's name here is its key in seed-data.json and the filename the demo shows.
+const assetUrls = import.meta.glob<string>('./assets/*', {
+  query: '?url&no-inline',
+  import: 'default',
+  eager: true,
+});
 
 export function createDemoSeed(): DemoSeed {
   // TypeScript skips structural checks across this cast; crates/server/tests/sample_archive.rs
@@ -180,7 +154,7 @@ export function createDemoSeed(): DemoSeed {
     created_at: string,
   ): void => {
     const meta = data.assets[asset];
-    const url = ASSET_URLS[asset];
+    const url = assetUrls[`./assets/${asset}`];
     if (!meta || !url) {
       throw new Error(`Unknown demo asset '${asset}'`);
     }
