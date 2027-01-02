@@ -292,7 +292,7 @@ AI apps that cannot run `pinv`, such as those on a phone or on the web, use the 
 
 | Tool | Scope | Does |
 | --- | --- | --- |
-| `search_items` | `read` | finds items by words, location, tag, custom field and whether they are archived, or lists them without words |
+| `search_items` | `read` | finds items by words, name, location, tag, custom field, quantity, dates and whether they are archived, or lists them without words |
 | `get_item` | `read` | one item, with its location's path, its tags and the names of its files |
 | `list_locations` | `read` | the tree of locations, with only their IDs and names |
 | `get_location` | `read` | one location, with its path, description, custom fields and the names of its files |

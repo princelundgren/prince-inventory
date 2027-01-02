@@ -188,6 +188,34 @@ async fn items_are_narrowed_by_location_tag_and_field() {
         (&["--field-min", "size=5", "--field-max", "size=5"], true),
         (&["--field-min", "size=6"], false),
         (&["--field-max", "size=4"], false),
+        (
+            &[
+                "--name",
+                "KEY",
+                "--quantity-min",
+                "1",
+                "--quantity-max",
+                "1",
+            ],
+            true,
+        ),
+        (&["--quantity-min", "2"], false),
+        (&["--quantity-max", "0"], false),
+        (
+            &[
+                "--name",
+                "key",
+                "--created-from",
+                "2000-01-01T00:00:00Z",
+                "--updated-from",
+                "2000-01-01T00:00:00Z",
+            ],
+            true,
+        ),
+        (&["--created-from", "2100-01-01T00:00:00Z"], false),
+        (&["--updated-from", "2100-01-01T00:00:00Z"], false),
+        (&["--created-before", "2000-01-01T00:00:00Z"], false),
+        (&["--updated-before", "2000-01-01T00:00:00Z"], false),
     ] {
         for command in [&["item", "list"][..], &["item", "search", "hex"]] {
             let run = pinv.run(&[command, filter].concat()).await;
@@ -211,6 +239,8 @@ async fn items_are_narrowed_by_location_tag_and_field() {
         (&["--field", "colour=red"], 2),
         (&["--field-min", "size"], 2),
         (&["--field-max", "serial=1"], 2),
+        (&["--quantity-min=-1"], 2),
+        (&["--created-from", "now"], 2),
         (&["--tag", "unknown"], 3),
         (&["--location", "9"], 3),
     ] {

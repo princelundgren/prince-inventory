@@ -88,6 +88,34 @@ pub struct FilterArgs {
     /// Only items whose number field is at most this; an item must meet every bound
     #[arg(long, value_name = "KEY=NUMBER")]
     field_max: Vec<String>,
+
+    /// Only items with this in their name, ignoring case
+    #[arg(long, value_name = "TEXT")]
+    name: Option<String>,
+
+    /// Only items with at least this quantity
+    #[arg(long, value_name = "NUMBER")]
+    quantity_min: Option<i64>,
+
+    /// Only items with at most this quantity
+    #[arg(long, value_name = "NUMBER")]
+    quantity_max: Option<i64>,
+
+    /// Only items added at or after this time, as 2027-01-31T00:00:00Z
+    #[arg(long, value_name = "TIME")]
+    created_from: Option<String>,
+
+    /// Only items added before this time
+    #[arg(long, value_name = "TIME")]
+    created_before: Option<String>,
+
+    /// Only items changed at or after this time
+    #[arg(long, value_name = "TIME")]
+    updated_from: Option<String>,
+
+    /// Only items changed before this time
+    #[arg(long, value_name = "TIME")]
+    updated_before: Option<String>,
 }
 
 fn parse_fields(raw: &[String]) -> Result<Vec<FieldFilter>, ValidationError> {
@@ -100,6 +128,8 @@ impl FilterArgs {
         let fields = parse_fields(&self.field)?;
         let field_min = parse_fields(&self.field_min)?;
         let field_max = parse_fields(&self.field_max)?;
+        let quantity_min = self.quantity_min.map(Quantity::new).transpose()?;
+        let quantity_max = self.quantity_max.map(Quantity::new).transpose()?;
         let tags = find_tags(client, &self.tag).await?;
         Ok(ItemFilter {
             archived: match self.archived {
@@ -116,7 +146,13 @@ impl FilterArgs {
             fields,
             field_min,
             field_max,
-            ..ItemFilter::default()
+            name: self.name,
+            quantity_min,
+            quantity_max,
+            created_from: self.created_from,
+            created_before: self.created_before,
+            updated_from: self.updated_from,
+            updated_before: self.updated_before,
         })
     }
 }
