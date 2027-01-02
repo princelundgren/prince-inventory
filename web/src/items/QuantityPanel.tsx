@@ -1,10 +1,14 @@
 import { HStack } from '@astryxdesign/core/HStack';
 import { StackItem } from '@astryxdesign/core/Stack';
 import { VStack } from '@astryxdesign/core/VStack';
+import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { AppliedInput } from './AppliedInput';
+import { itemRangesQuery } from './items-query';
 import type { BuiltInPanelProps } from './NamePanel';
+import { sliderScale } from './number-range';
 import { PanelHeader } from './PanelHeader';
+import { RangeSlider } from './RangeSlider';
 
 const BOUNDS = [
   { parameter: 'quantity_min', label: 'Min' },
@@ -21,6 +25,9 @@ export function QuantityPanel({ filter, onChange, headerStart }: BuiltInPanelPro
   // Remounts the inputs, to drop text that was never applied.
   const [clearCount, setClearCount] = useState(0);
   const isActive = filter.quantity_min !== undefined || filter.quantity_max !== undefined;
+  const ranges = useQuery(itemRangesQuery(filter, 'quantity'));
+  const ends = ranges.data?.quantity;
+  const scale = sliderScale(ends ? [ends.low, ends.high] : [], 'integer');
   return (
     <VStack gap={3}>
       <PanelHeader
@@ -59,6 +66,26 @@ export function QuantityPanel({ filter, onChange, headerStart }: BuiltInPanelPro
           </StackItem>
         ))}
       </HStack>
+      {/* Remounted by Clear, to drop a move a held key has yet to apply. */}
+      <RangeSlider
+        key={`slider-${clearCount}`}
+        label="Quantity range"
+        query={ranges}
+        scale={scale}
+        bounds={{
+          min: filter.quantity_min?.toString(),
+          max: filter.quantity_max?.toString(),
+        }}
+        format={(shown, position) => String(shown.valueAt(position))}
+        onApply={({ min, max }) =>
+          onChange({
+            ...filter,
+            quantity_min: min === undefined ? undefined : Number(min),
+            quantity_max: max === undefined ? undefined : Number(max),
+            offset: undefined,
+          })
+        }
+      />
     </VStack>
   );
 }

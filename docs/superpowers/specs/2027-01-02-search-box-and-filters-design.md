@@ -1,5 +1,5 @@
 ---
-status: building
+status: live
 governs:
   - crates/server/src/service/search.rs
   - crates/server/src/service/item_filter.rs
@@ -64,6 +64,7 @@ The new filters extend `ItemFilter`, so the item list, search, field values, tag
 Quantity, Added and Updated get a two-thumb slider under their two inputs, as the number fields have (Prince, 2027-01-02). The inputs stay, for exact values.
 
 - The slider runs from the lowest to the highest value among the items the other filters leave, its own filter left out. Quantity steps by one item, the dates by one local day.
+- A date custom field has the same From, To and slider in place of its list of values, and `field_min` and `field_max` take a day for it (Prince, 2027-01-02). Its ends come from the field values.
 - It applies when let go. A thumb at an end leaves that side out. With fewer than two distinct values there is no slider.
 - `GET /api/v1/items/ranges` gives the ends. It takes `q` and the filters of the tag counts, and answers the lowest and highest quantity, creation time and update time, or nulls when nothing matches.
 
