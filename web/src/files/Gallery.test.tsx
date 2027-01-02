@@ -60,12 +60,16 @@ test('opens an image or a PDF in a new tab and downloads it', () => {
   expect(link(render([front]), 'Open front.png')).toContain('target="_blank"');
 });
 
-test('only downloads a file of another type, and shows its name and kind', () => {
-  const html = render([notes]);
+test('opens a text file in a new tab', () => {
+  expect(link(render([notes]), 'Open notes.txt')).toContain('target="_blank"');
+});
 
-  expect(html).not.toContain('Open notes.txt');
-  expect(html).toMatch(/<a[^>]*download="notes.txt"/);
-  expect(html).toContain('TXT · 1.2 kB');
+test('only downloads a file of another type, and shows its name and kind', () => {
+  const html = render([file(4, 'notes.zip', 'application/zip')]);
+
+  expect(html).not.toContain('Open notes.zip');
+  expect(html).toMatch(/<a[^>]*download="notes.zip"/);
+  expect(html).toContain('ZIP · 1.2 kB');
 });
 
 test('keeps the same frame without files, with the drawing and a hint', () => {
