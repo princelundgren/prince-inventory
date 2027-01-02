@@ -33,7 +33,13 @@ export function RecordFrame({ notice, gallery, summary, children }: RecordFrameP
   // Less on a phone, where the page's and the card's padding add up.
   const padding = isNarrow ? 3 : 5;
   return (
-    <VStack padding={isNarrow ? 3 : 6} gap={4} maxWidth={MAX_WIDTH}>
+    <VStack
+      padding={isNarrow ? 3 : 6}
+      gap={4}
+      width="100%"
+      maxWidth={MAX_WIDTH}
+      style={{ marginInline: 'auto' }}
+    >
       {notice}
       <Card padding={padding}>
         <HStack gap={6} vAlign="start" wrap="wrap">
