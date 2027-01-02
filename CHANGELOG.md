@@ -2,6 +2,10 @@
 
 What changes for those who use PrinceInventory. Versions before 0.3.0 are on the [releases page](https://github.com/princelundgren/prince-inventory/releases).
 
+## Unreleased
+
+- The live demo shows the latest release, no longer work that is not released yet.
+
 ## v0.12.0
 
 Date fields can default to today, plain text files open in the browser, and the galleries and account menu change. The database layout is as in v0.11.0, but a date field that defaults to today limits what an older server can do with it, as described below.
