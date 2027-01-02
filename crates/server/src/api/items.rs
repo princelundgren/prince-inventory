@@ -2,14 +2,14 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use prince_inventory_core::{
-    ArchivedFilter, Item, ItemDraft, ItemId, ItemPatch, Page, PageRequest, QuantityAdjustment,
-    TagMode,
+    ArchivedFilter, Item, ItemDraft, ItemId, ItemPatch, ItemRanges, Page, PageRequest,
+    QuantityAdjustment, TagMode,
 };
 use serde::Deserialize;
 use utoipa::IntoParams;
 
 use super::extract::{FormQuery, JsonBody, PathParam, given};
-use super::item_filter::{FieldParameters, PropertyParameters, item_filter};
+use super::item_filter::{FieldParameters, MatchingItemsQuery, PropertyParameters, item_filter};
 use super::problem::{ApiError, Problems};
 use super::{Created, created};
 use crate::service::Service;
@@ -109,6 +109,23 @@ pub(super) async fn list_items(
         },
     )?;
     Ok(Json(service.list_items(&filter, page).await?))
+}
+
+/// Give the lowest and highest quantity, creation time and update time of the matching items
+#[utoipa::path(
+    get,
+    path = "/items/ranges",
+    params(MatchingItemsQuery),
+    responses((status = 200, description = "Where the matching items' properties end", body = ItemRanges), Problems)
+)]
+pub(super) async fn item_ranges(
+    State(service): State<Service>,
+    FormQuery(query): FormQuery<MatchingItemsQuery>,
+) -> Result<Json<ItemRanges>, ApiError> {
+    let filter = query.filter()?;
+    Ok(Json(
+        service.item_ranges(&filter, query.q.as_deref()).await?,
+    ))
 }
 
 /// Create an item

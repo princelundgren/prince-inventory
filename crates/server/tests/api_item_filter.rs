@@ -304,6 +304,7 @@ async fn the_api_document_lists_the_filters_as_repeatable() {
         "/api/v1/search",
         "/api/v1/fields/{entity_type}/{key}/values",
         "/api/v1/tags/counts",
+        "/api/v1/items/ranges",
     ] {
         let parameters = document["paths"][path]["get"]["parameters"]
             .as_array()
@@ -448,4 +449,47 @@ async fn search_field_values_and_tag_counts_take_the_item_property_filters() {
     assert_eq!(searched_values, json!([]));
     assert_eq!(counts[0]["count"], 1);
     assert_eq!(searched_counts, json!([]));
+}
+
+#[tokio::test]
+async fn ranges_span_the_matching_items() {
+    let (base, service, dir) = serve().await;
+    for (name, quantity) in [("bolt", 0), ("nut", 2), ("nail", 9)] {
+        let mut draft = ItemDraft::new(name);
+        draft.quantity = Quantity::new(quantity).unwrap();
+        service.create_item(&draft).await.unwrap();
+    }
+    let url = format!("sqlite://{}", dir.path().join("inventory.db").display());
+    let pool = db::connect_sqlite(&url).await.unwrap();
+    sqlx::query(
+        "UPDATE items SET created_at = '2027-01-0' || id || 'T10:00:00.000Z', \
+         updated_at = '2027-02-0' || id || 'T10:00:00.000Z'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let get = async |query: &str| {
+        let request = common::http().get(format!("{base}/items/ranges?{query}"));
+        let answer = request.send().await.unwrap();
+        assert_eq!(answer.status(), 200, "{query}");
+        answer.json::<Value>().await.unwrap()
+    };
+    let nothing = json!({"quantity": null, "created_at": null, "updated_at": null});
+
+    assert_eq!(
+        get("").await,
+        json!({
+            "quantity": {"low": 0, "high": 9},
+            "created_at": {"low": "2027-01-01T10:00:00.000Z", "high": "2027-01-03T10:00:00.000Z"},
+            "updated_at": {"low": "2027-02-01T10:00:00.000Z", "high": "2027-02-03T10:00:00.000Z"},
+        })
+    );
+    assert_eq!(
+        get("quantity_min=1").await["quantity"],
+        json!({"low": 2, "high": 9})
+    );
+    assert_eq!(get("q=nu").await["quantity"], json!({"low": 2, "high": 2}));
+    assert_eq!(get("q=saw").await, nothing);
+    assert_eq!(get("q=").await, nothing);
+    assert_eq!(get("name=saw").await, nothing);
 }

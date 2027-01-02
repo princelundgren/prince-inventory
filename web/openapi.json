@@ -2458,6 +2458,217 @@
         ]
       }
     },
+    "/api/v1/items/ranges": {
+      "get": {
+        "summary": "Give the lowest and highest quantity, creation time and update time of the matching items",
+        "operationId": "item_ranges",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Words an item must all have, each matching from the start of a word",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "archived",
+            "in": "query",
+            "description": "Whether archived items count",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Whether a list or a search looks at archived items.",
+              "enum": [
+                "exclude",
+                "include",
+                "only"
+              ]
+            }
+          },
+          {
+            "name": "location",
+            "in": "query",
+            "description": "Only items in this location",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "nested",
+            "in": "query",
+            "description": "With `location`: whether items in the locations inside it count too",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "description": "Only items with this tag; combined according to `tag_mode`",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          },
+          {
+            "name": "tag_mode",
+            "in": "query",
+            "description": "How repeated `tag` parameters combine: `all` (default) or `any`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "How multiple tag filters combine.",
+              "enum": [
+                "all",
+                "any"
+              ]
+            }
+          },
+          {
+            "name": "field",
+            "in": "query",
+            "description": "Only items whose custom field has this value, or has it among its choices, as `key=value`;\nrepeated values for the same key combine with OR, different keys with AND",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "field_min",
+            "in": "query",
+            "description": "Only items whose integer or float custom field is at least this, as `key=number`; an item\nmust meet every bound",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "field_max",
+            "in": "query",
+            "description": "Only items whose integer or float custom field is at most this, as `key=number`; an item\nmust meet every bound",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "description": "Only items with this in their name, ignoring case",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "quantity_min",
+            "in": "query",
+            "description": "Only items with at least this quantity",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "quantity_max",
+            "in": "query",
+            "description": "Only items with at most this quantity",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "created_from",
+            "in": "query",
+            "description": "Only items added at or after this time, as `2027-01-31T00:00:00Z` or with an offset",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "created_before",
+            "in": "query",
+            "description": "Only items added before this time",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "updated_from",
+            "in": "query",
+            "description": "Only items changed at or after this time",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "updated_before",
+            "in": "query",
+            "description": "Only items changed before this time",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Where the matching items' properties end",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemRanges"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request did not happen",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ]
+      }
+    },
     "/api/v1/items/{id}": {
       "get": {
         "summary": "Read an item",
@@ -5489,6 +5700,42 @@
         },
         "additionalProperties": false
       },
+      "ItemRanges": {
+        "type": "object",
+        "description": "How far the properties of the matching items reach; each is `null` when no item matches.",
+        "properties": {
+          "created_at": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Span_String"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quantity": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Span_i64"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updated_at": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Span_String"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "JoinLink": {
         "type": "object",
         "description": "The link a person joins by, whose token is in this answer only.",
@@ -6547,6 +6794,40 @@
           "signed_out",
           "signed_in"
         ]
+      },
+      "Span_String": {
+        "type": "object",
+        "description": "The lowest and highest of one property among some items, both included.",
+        "required": [
+          "low",
+          "high"
+        ],
+        "properties": {
+          "high": {
+            "type": "string"
+          },
+          "low": {
+            "type": "string"
+          }
+        }
+      },
+      "Span_i64": {
+        "type": "object",
+        "description": "The lowest and highest of one property among some items, both included.",
+        "required": [
+          "low",
+          "high"
+        ],
+        "properties": {
+          "high": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "low": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
       },
       "Tag": {
         "type": "object",

@@ -1,8 +1,9 @@
 ---
-status: approved
+status: building
 governs:
   - crates/server/src/service/search.rs
   - crates/server/src/service/item_filter.rs
+  - crates/server/src/service/items.rs
   - web/src/items/**
 ---
 # Search box and filters for built-in item properties
