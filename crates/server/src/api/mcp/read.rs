@@ -88,12 +88,13 @@ struct SearchArguments {
     #[serde(default)]
     #[schemars(length(max = MAX_FILTER_VALUES))]
     fields: Vec<String>,
-    /// Only items whose integer or float custom field is at least this, each as key=number; an
-    /// item must meet every bound
+    /// Only items whose number or date custom field is at least this, each as key=number or
+    /// key=2027-01-31; an item must meet every bound
     #[serde(default)]
     #[schemars(length(max = MAX_FILTER_VALUES))]
     field_min: Vec<String>,
-    /// Only items whose integer or float custom field is at most this, each as key=number
+    /// Only items whose number or date custom field is at most this, each as key=number or
+    /// key=2027-01-31
     #[serde(default)]
     #[schemars(length(max = MAX_FILTER_VALUES))]
     field_max: Vec<String>,

@@ -3,6 +3,7 @@ status: live
 governs:
   - crates/server/src/service/search.rs
   - crates/server/src/service/item_filter.rs
+  - crates/server/src/service/items.rs
   - web/src/items/**
 ---
 # Search box and filters for built-in item properties
@@ -58,16 +59,29 @@ The new filters extend `ItemFilter`, so the item list, search, field values, tag
 - `pinv item list`, `pinv item search` and MCP `search_items` take the new filters, and `pinv`'s skill text says so.
 - The demo's in-browser store applies them too.
 
+## Range sliders
+
+Quantity, Added and Updated get a two-thumb slider under their two inputs, as the number fields have (Prince, 2027-01-02). The inputs stay, for exact values.
+
+- The slider runs from the lowest to the highest value among the items the other filters leave, its own filter left out. Quantity steps by one item, the dates by one local day.
+- A date custom field has the same From, To and slider in place of its list of values, and `field_min` and `field_max` take a day for it (Prince, 2027-01-02). Its ends come from the field values.
+- It applies when let go. A thumb at an end leaves that side out. With fewer than two distinct values there is no slider.
+- `GET /api/v1/items/ranges` gives the ends. It takes `q` and the filters of the tag counts, and answers the lowest and highest quantity, creation time and update time, or nulls when nothing matches.
+
+Approaches:
+
+1. **One endpoint for the ends (chosen).** One small query, whatever the size of the inventory.
+2. The web app reads every matching item and works the ends out. No server change, but each opening of a filter reads the whole inventory.
+
 ## Calls made while writing
 
 - The API, `pinv` and MCP take timestamps, and the address holds days, which the web app turns into those timestamps, so here the two differ.
 - A day in the address is `YYYY-MM-DD`, such as `2027-01-31`, and a timestamp is a date and time as RFC 3339, such as `2027-01-31T00:00:00Z`. A range whose lower bound is above its upper one matches nothing, as the number fields' does.
-- Quantity has Min and Max inputs and no slider, which would need a new endpoint for the lowest and highest quantity.
 - The location picker shows no item counts.
 
 ## Delivery
 
-Two pull requests: the text box with the prefix matching, then the filters. `docs/design.md` and `CHANGELOG.md` change with each.
+Two pull requests: the text box with the prefix matching, then the filters. The sliders follow in their own. `docs/design.md` and `CHANGELOG.md` change with each.
 
 ## Left to the builder
 

@@ -81,12 +81,12 @@ pub struct FilterArgs {
     #[arg(long, value_name = "KEY=VALUE")]
     field: Vec<String>,
 
-    /// Only items whose number field is at least this; an item must meet every bound
-    #[arg(long, value_name = "KEY=NUMBER")]
+    /// Only items whose number or date field is at least this; an item must meet every bound
+    #[arg(long, value_name = "KEY=BOUND")]
     field_min: Vec<String>,
 
-    /// Only items whose number field is at most this; an item must meet every bound
-    #[arg(long, value_name = "KEY=NUMBER")]
+    /// Only items whose number or date field is at most this; an item must meet every bound
+    #[arg(long, value_name = "KEY=BOUND")]
     field_max: Vec<String>,
 
     /// Only items with this in their name, ignoring case

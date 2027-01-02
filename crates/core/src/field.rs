@@ -413,7 +413,7 @@ fn is_short_enough(raw: &str) -> bool {
     raw.chars().count() <= MAX_FIELD_VALUE_LEN
 }
 
-fn is_date(raw: &str) -> bool {
+pub(crate) fn is_date(raw: &str) -> bool {
     // The parser also takes `20260105` and a time suffix, and years before 0 print with a sign.
     !raw.starts_with('-')
         && raw

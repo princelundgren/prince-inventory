@@ -44,8 +44,8 @@ import {
   withTags,
   type ItemFilter,
 } from './item-filter';
-import { fieldBounds, isNumberField, numberFieldSummary } from './number-range';
-import { NumberRangePanel } from './NumberRangePanel';
+import { fieldBounds, isRangeField, numberFieldSummary } from './number-range';
+import { FieldRangePanel } from './FieldRangePanel';
 
 /** The width of a filter popover. */
 export const POPOVER_WIDTH = 280;
@@ -246,7 +246,7 @@ function FieldFilterButton({ field, filter, onChange }: FieldFilterButtonProps) 
   const [isOpen, setIsOpen] = useState(false);
   const selected = dedupeFieldValues(field, fieldFilterValues(filter, field.key));
   const selectedLabels = selected.map((raw) => formatFacetValueLabel(field, raw));
-  const summary = isNumberField(field)
+  const summary = isRangeField(field)
     ? numberFieldSummary(field, selected, fieldBounds(filter, field.key))
     : facetButtonSummary(field.name, selectedLabels);
 
@@ -380,10 +380,10 @@ export function ArchivedFacetPanel({
   );
 }
 
-/** The filter of one field: a number range or a list of values. */
+/** The filter of one field: a range or a list of values. */
 export function FieldPanel(props: FieldFilterButtonProps & { headerStart?: ReactNode }) {
-  return isNumberField(props.field) ? (
-    <NumberRangePanel {...props} />
+  return isRangeField(props.field) ? (
+    <FieldRangePanel {...props} />
   ) : (
     <FieldFacetPanel {...props} />
   );

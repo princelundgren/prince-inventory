@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::field::is_date;
 use crate::{
     ArchivedFilter, EntityType, FieldDefinition, FieldKey, FieldType, LocationId,
     MAX_FIELDS_PER_ENTITY, MAX_SEARCH_QUERY_LEN, Quantity, TagId, ValidationError,
@@ -120,9 +121,9 @@ pub struct ItemFilter {
     pub tag_mode: TagMode,
     /// Custom field filters: values for the same key combine with OR, different keys with AND.
     pub fields: Vec<FieldFilter>,
-    /// Inclusive lower bounds on number fields; an item must meet each.
+    /// Inclusive lower bounds on number and date fields; an item must meet each.
     pub field_min: Vec<FieldFilter>,
-    /// Inclusive upper bounds on number fields; an item must meet each.
+    /// Inclusive upper bounds on number and date fields; an item must meet each.
     pub field_max: Vec<FieldFilter>,
     /// Any part of the name, ignoring case; blank is no filter.
     pub name: Option<String>,
@@ -208,26 +209,32 @@ impl FieldFilter {
         Ok(wanted)
     }
 
-    /// The value, read as a bound on the integer or float item field among `definitions` that has
-    /// the key. An integer field takes a fractional bound too.
+    /// The value, read as a bound on the item field among `definitions` that has the key: a
+    /// number for an integer or float field, a day for a date field. An integer field takes a
+    /// fractional bound too.
     ///
-    /// Fails without such a field, for a field that holds no numbers and for a value that is not a
-    /// finite number.
+    /// Fails without such a field, for a field of another type and for a value that is not a
+    /// finite number or a calendar date.
     pub fn bound(&self, definitions: &[FieldDefinition]) -> Result<Value, ValidationError> {
-        let field_type = self.definition(definitions)?.field.field_type;
-        if !matches!(field_type, FieldType::Integer | FieldType::Float) {
-            return Err(ValidationError::NotANumberField {
-                key: self.key.clone(),
-            });
-        }
-        let bound = FieldType::Float.read_value(&self.value);
-        if !bound.is_number() {
-            return Err(ValidationError::InvalidFieldValue {
-                key: self.key.clone(),
-                expected: "a number",
-            });
-        }
-        Ok(bound)
+        let (bound, expected) = match self.definition(definitions)?.field.field_type {
+            FieldType::Integer | FieldType::Float => {
+                let number = FieldType::Float.read_value(&self.value);
+                (number.is_number().then_some(number), "a number")
+            }
+            FieldType::Date => {
+                let day = is_date(&self.value).then(|| Value::from(self.value.as_str()));
+                (day, "a calendar date as YYYY-MM-DD")
+            }
+            _ => {
+                return Err(ValidationError::NotARangeField {
+                    key: self.key.clone(),
+                });
+            }
+        };
+        bound.ok_or_else(|| ValidationError::InvalidFieldValue {
+            key: self.key.clone(),
+            expected,
+        })
     }
 
     fn definition<'a>(
@@ -296,11 +303,12 @@ mod tests {
     }
 
     #[test]
-    fn a_bound_is_a_finite_number_on_an_integer_or_float_item_field() {
+    fn a_bound_is_a_number_on_a_number_field_or_a_day_on_a_date_field() {
         let definitions = [
             ("volts", FieldType::Integer),
             ("weight", FieldType::Float),
             ("note", FieldType::Text),
+            ("bought", FieldType::Date),
         ]
         .map(|(key, field_type)| defined(EntityType::Item, key, FieldDraft::new(key, field_type)));
         let bound = |raw| FieldFilter::parse(raw).unwrap().bound(&definitions);
@@ -322,9 +330,21 @@ mod tests {
                 "{raw}"
             );
         }
+        assert_eq!(bound("bought=2027-01-31"), Ok(json!("2027-01-31")));
+        for raw in [
+            "bought=",
+            "bought=2027",
+            "bought=2027-02-31",
+            "bought=20270131",
+        ] {
+            assert!(
+                matches!(bound(raw), Err(ValidationError::InvalidFieldValue { .. })),
+                "{raw}"
+            );
+        }
         assert_eq!(
             bound("note=1"),
-            Err(ValidationError::NotANumberField {
+            Err(ValidationError::NotARangeField {
                 key: FieldKey::parse("note").unwrap()
             })
         );

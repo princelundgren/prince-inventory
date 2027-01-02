@@ -135,8 +135,8 @@ pub enum ValidationError {
     },
     #[error("there is no field '{key}'")]
     UnknownField { key: String },
-    #[error("field '{}' holds no numbers, so it takes no minimum or maximum", key.as_str())]
-    NotANumberField { key: FieldKey },
+    #[error("field '{}' holds no numbers or dates, so it takes no minimum or maximum", key.as_str())]
+    NotARangeField { key: FieldKey },
     #[error("a field filter must have the form key=value")]
     InvalidFieldFilter,
     #[error("'{0}' is not a timestamp such as 2027-01-31T00:00:00Z")]

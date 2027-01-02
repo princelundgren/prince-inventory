@@ -27,6 +27,14 @@ export function dayStart(day: string, addDays = 0): string | undefined {
   return /^\d{4}-/.test(instant) ? instant : undefined;
 }
 
+/** The local day, `YYYY-MM-DD`, that the timestamp falls on. */
+export function localDay(timestamp: string): string {
+  const instant = new Date(timestamp);
+  const two = (part: number) => String(part).padStart(2, '0');
+  const year = String(instant.getFullYear()).padStart(4, '0');
+  return `${year}-${two(instant.getMonth() + 1)}-${two(instant.getDate())}`;
+}
+
 /** The filter as the API takes it: whole local days as the timestamps they start and end at. */
 export function apiFilter({
   created_from,

@@ -86,6 +86,7 @@ fn documented_routes() -> OpenApiRouter<Service> {
         .merge(sign_in);
     let read = OpenApiRouter::new()
         .routes(routes!(items::list_items))
+        .routes(routes!(items::item_ranges))
         .routes(routes!(items::get_item))
         .routes(routes!(locations::list_locations))
         .routes(routes!(locations::location_tree))
