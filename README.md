@@ -249,6 +249,8 @@ To work on the web app without running the server, start the in-memory static de
 pnpm --dir web install && pnpm --dir web dev:demo
 ```
 
+To try the real server with sample data, `scripts/preview.sh` builds it and starts it at `http://localhost:8090` on a temporary data folder, which it removes when stopped.
+
 To populate a fresh local server with the same 300-item sample dataset (including nested locations, comments, and sample images), start the server with a password set and an empty inventory, configure `pinv` with a `manage` API key, then generate and import the archive:
 
 ```bash

@@ -174,3 +174,9 @@ jobs:
 
       - name: Run tests with embed-web
         run: cargo test --locked --workspace --features prince-inventory-server/embed-web
+
+      - name: Build the preview server
+        run: cargo build --locked --workspace --features prince-inventory-server/embed-web,rust-embed/debug-embed --bin prince-inventory --example sample_archive
+
+      - name: Test the preview script
+        run: bash scripts/preview.test.sh

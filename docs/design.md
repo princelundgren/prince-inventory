@@ -525,6 +525,10 @@ A static build (`VITE_DEMO=1`, `pnpm --dir web dev:demo`, `pnpm --dir web build:
 - **Auth boundaries**: `GET /api/v1/auth/session` answers `signed_in` immediately so visitors skip setup and sign-in. **Your account** shows an info banner noting that authenticator codes and passkeys require a running server and disables those actions; `GET people` answers with the one demo person and **Add person** is disabled; unsupported auth, people, export, and import writes return `ApiError(403, 'demo_disabled', ...)`.
 - **Publishing**: `.github/workflows/demo-pages.yml` builds with `--base /prince-inventory/` when a release tag is pushed (`v*`, pre-releases excluded; `workflow_dispatch` reruns it on a tag), so visitors try what they would install, and deploys to GitHub Pages with SHA-pinned actions and least-privilege permissions.
 
+### Preview server
+
+`scripts/preview.sh` is for trying a change against the real server. It builds the web app into the server, starts it on a temporary data folder, restores the sample archive over the API and removes the folder when it stops. It listens only on this machine, never on port 8080, and unsets every `PRINCE_INVENTORY_*` of the caller, so that it cannot reach an existing inventory.
+
 ## Container image
 
 - **Contents**: The server with the web app embedded, on Distroless `cc`, which has the C library but no shell and no package manager. It runs as an unprivileged user and writes only to `/data`, SQLite's temporary files included (`SQLITE_TMPDIR`), so that it also starts with a read-only root filesystem. There is no `HEALTHCHECK`, since the image has no program to ask with; `GET /api/v1/health` is for the orchestrator.
