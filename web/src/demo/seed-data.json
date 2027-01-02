@@ -137,7 +137,13 @@
     "demo-drawing.svg":{"mime_type":"image/svg+xml","sha256":"627f69c7402cf4f7e7126d6a4f2b54a8da90cbecfaa8061790e483dbdbaa14a6","size_bytes":241},
     "demo-chime.m4a":{"mime_type":"audio/mp4","sha256":"9171b26c9a821bef17be766fe387ea6e881f46b47fb281c2af88fd1a14bc4a0e","size_bytes":13248},
     "demo-clip.mp4":{"mime_type":"video/mp4","sha256":"4d4fabbf4d728631541f43a4e9300cb77d70f9f8d6d2e85008be289c2c370d6f","size_bytes":16793},
-    "demo-a-very-long-file-name-that-goes-on-and-on-to-see-how-it-wraps-that-goes-on-and-on-to-see-how-it-wraps-that-goes-on-and-on-to-see-how-it-wraps-that-goes-on-and-on-to-se.txt":{"mime_type":"text/plain","sha256":"4f2d872c6dbd62e3158fe55f58acf9323a990eb5b9e1d589ce0d235e3bd3dc68","size_bytes":30}
+    "demo-a-very-long-file-name-that-goes-on-and-on-to-see-how-it-wraps-that-goes-on-and-on-to-see-how-it-wraps-that-goes-on-and-on-to-see-how-it-wraps-that-goes-on-and-on-to-se.txt":{"mime_type":"text/plain","sha256":"4f2d872c6dbd62e3158fe55f58acf9323a990eb5b9e1d589ce0d235e3bd3dc68","size_bytes":30},
+    "demo-panorama.png":{"mime_type":"image/png","sha256":"7af95a4180b7d9188aa0635baa6a8b9428ecee29f84e770a664863ed25455f92","size_bytes":14957},
+    "demo-tall.png":{"mime_type":"image/png","sha256":"c3d7bde0e71e0ef581e1941b119df6c102d362fede7d48d648953a717ee9ddb9","size_bytes":16180},
+    "demo-tiny.png":{"mime_type":"image/png","sha256":"4125dd0fe42b3226d26d94eff4016b09158559addc0df65fdd548218ae7e2529","size_bytes":370},
+    "demo-huge.png":{"mime_type":"image/png","sha256":"b24bad83ca44b4bbcfcad221eab438cda2686cdad5ac5d58d427f00e33c76001","size_bytes":147518},
+    "demo-transparent.png":{"mime_type":"image/png","sha256":"e488ce2c0ba32695a0f1c9e9a1e7a7aa834991c37b7c97ad4822833ffa580821","size_bytes":10371},
+    "demo-rotated.jpg":{"mime_type":"image/jpeg","sha256":"382b59926bdf167ac68f37cb8e68eb79514ddd786436ba9752bb7df1825aa4f9","size_bytes":18440}
   },
   "base_items": [
     {"id":1,"name":"Old jigsaw","description":"Blade clamp is worn out. Kept only for the spare blades.","quantity":1,"location_id":3,"extra":{"brand":"ApexTools","condition":"Needs repair","power_source":["Corded"],"purchased_on":"2018-06-12"},"created_at":"2025-02-10T08:00:00.000Z","tag_ids":[7],"archived":true,"updated_at":"2025-09-01T14:00:00.000Z","picture":"jigsaw"},
@@ -520,7 +526,13 @@
     {"item":305,"asset":"demo-drawing.svg","at":"2026-03-01T10:09:00.000Z"},
     {"item":305,"asset":"demo-chime.m4a","at":"2026-03-01T10:10:00.000Z"},
     {"item":305,"asset":"demo-clip.mp4","at":"2026-03-01T10:11:00.000Z"},
-    {"item":305,"asset":"demo-a-very-long-file-name-that-goes-on-and-on-to-see-how-it-wraps-that-goes-on-and-on-to-see-how-it-wraps-that-goes-on-and-on-to-see-how-it-wraps-that-goes-on-and-on-to-se.txt","at":"2026-03-01T10:12:00.000Z"}
+    {"item":305,"asset":"demo-a-very-long-file-name-that-goes-on-and-on-to-see-how-it-wraps-that-goes-on-and-on-to-see-how-it-wraps-that-goes-on-and-on-to-see-how-it-wraps-that-goes-on-and-on-to-se.txt","at":"2026-03-01T10:12:00.000Z"},
+    {"item":304,"asset":"demo-panorama.png","at":"2026-03-01T11:00:00.000Z"},
+    {"item":304,"asset":"demo-tall.png","at":"2026-03-01T11:01:00.000Z"},
+    {"item":304,"asset":"demo-tiny.png","at":"2026-03-01T11:02:00.000Z"},
+    {"item":304,"asset":"demo-huge.png","at":"2026-03-01T11:03:00.000Z"},
+    {"item":304,"asset":"demo-transparent.png","at":"2026-03-01T11:04:00.000Z"},
+    {"item":304,"asset":"demo-rotated.jpg","at":"2026-03-01T11:05:00.000Z"}
   ],
   "location_attachments": [
     {"loc":2,"asset":"workbench-shelf.png","at":"2025-02-01T09:06:00.000Z"},

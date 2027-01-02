@@ -886,9 +886,9 @@ describe('demo handler and store', () => {
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:demo-thumb');
 
-    // Seeded files: item 20 -> attachment 1, a PDF, and 2 to 6, images; location 2 -> attachment 73 first, an image
+    // Seeded files: item 20 -> attachment 1, a PDF, and 2 to 6, images; location 2 -> attachment 79 first, an image
     const bench = await handleDemoRequest<Location>('/api/v1/locations/2', { method: 'GET' }, store);
-    expect(bench.primary_image_id).toBe(73);
+    expect(bench.primary_image_id).toBe(79);
 
     // A newly created item starts with no primary image
     const bare = await handleDemoRequest<Item>(
@@ -1068,8 +1068,8 @@ describe('demo handler and store', () => {
     expect(seed.locations).toHaveLength(33);
     expect(seed.tags).toHaveLength(21);
     expect(seed.fields).toHaveLength(11);
-    expect(seed.attachments).toHaveLength(92);
-    expect(new Set(seed.attachments.map((attachment) => attachment.sha256)).size).toBe(89);
+    expect(seed.attachments).toHaveLength(98);
+    expect(new Set(seed.attachments.map((attachment) => attachment.sha256)).size).toBe(95);
     expect(seed.comments).toHaveLength(79);
     expect(seed.comments.filter((comment) => comment.updated_at !== comment.created_at)).toHaveLength(
       25,
@@ -1133,6 +1133,9 @@ describe('demo handler and store', () => {
       'text/plain',
       'video/mp4',
     ]);
+    expect(
+      seed.attachments.filter((a) => a.entity_type === 'item' && a.entity_id === 304),
+    ).toHaveLength(6);
     expect(seed.items.find((item) => item.id === 42)).toMatchObject({
       name: 'Screwdriver bits',
       quantity: 25,
