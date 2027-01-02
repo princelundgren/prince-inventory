@@ -40,6 +40,10 @@ cargo build --workspace --features prince-inventory-server/embed-web,rust-embed/
 bash scripts/preview.test.sh
 ```
 
+## Before a pull request
+
+After building a change, run `scripts/preview.sh`, try the change in a browser, and hand over the address with the script still running. Open the pull request only after the maintainer's OK.
+
 ## When you change
 
 - **The API or the version:** `cargo run -p prince-inventory-server -- openapi > web/openapi.json`. A test fails until you do. The client in `web/src/api/generated/` is made from it and not committed.
