@@ -12,6 +12,9 @@ import { useEffect, useRef, useState } from 'react';
 import type { FieldDefinition, Tag } from '../api/generated/model';
 import { PushpinIcon } from '../icons';
 import { useFocusIfRemoved } from '../pages/use-focus-if-lost';
+import { BuiltInFilterPanel } from './BuiltInFilterPanel';
+import { BUILT_IN_FILTERS, builtInFilter, builtInSummary } from './built-in-filters';
+import { useLocationOptions } from './use-location-options';
 import { archivedButtonSummary, dedupeFieldValues, type FacetButtonSummary } from './facet-options';
 import { ARCHIVED_FILTER, TAG_FILTER, fieldFilterId, filtersWithoutButton } from './filter-buttons';
 import { ArchivedFacetPanel, FieldPanel, POPOVER_WIDTH, TagFacetPanel } from './FilterButtons';
@@ -51,11 +54,17 @@ export function AllFiltersButton({
   const rows = useRef(new Map<string, HTMLLIElement>());
   const previousRow = useRef<string | null>(null);
   const count = filtersWithoutButton(filter, pinned);
+  const locations = useLocationOptions();
 
   const choices: { id: string; name: string; summary: FacetButtonSummary }[] = [
     ...(tags.length > 0
       ? [{ id: TAG_FILTER, name: 'Tag', summary: countSummary('Tag', filter.tag?.length ?? 0) }]
       : []),
+    ...BUILT_IN_FILTERS.map(({ id, name }) => ({
+      id,
+      name,
+      summary: builtInSummary(id, filter, locations),
+    })),
     ...fields.map((field) => {
       const exact = dedupeFieldValues(field, fieldFilterValues(filter, field.key));
       return {
@@ -70,6 +79,7 @@ export function AllFiltersButton({
   ];
   const shown = choices.find(({ id }) => id === openRow);
   const field = fields.find(({ key }) => fieldFilterId(key) === openRow);
+  const builtIn = builtInFilter(openRow);
 
   useEffect(() => {
     if (openRow !== null) {
@@ -154,6 +164,14 @@ export function AllFiltersButton({
               <FieldPanel
                 key={field.key}
                 field={field}
+                filter={filter}
+                onChange={onChange}
+                headerStart={backButton}
+              />
+            ) : builtIn !== undefined ? (
+              <BuiltInFilterPanel
+                key={builtIn.id}
+                id={builtIn.id}
                 filter={filter}
                 onChange={onChange}
                 headerStart={backButton}
