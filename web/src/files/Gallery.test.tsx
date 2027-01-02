@@ -68,11 +68,19 @@ test('only downloads a file of another type, and shows its name and kind', () =>
   expect(html).toContain('TXT · 1.2 kB');
 });
 
-test('shows the drawing while there is no picture, and a hinted button while there is no file', () => {
+test('keeps the same frame without files, with the drawing and a hint', () => {
   const empty = render([], [], '/hammer.svg');
 
   expect(empty).toContain('src="/hammer.svg"');
-  expect(empty).toContain('or drop or paste them');
+  expect(empty).toContain('Built-in picture. Drop or paste files to add them.');
+  expect(empty).toContain('aria-label="Add files"');
+  expect(choices(empty)).toEqual(['Built-in picture, 1 of 1']);
+  const bare = render([]);
+  expect(bare).toContain('No files yet');
+  expect(bare).toContain('Drop or paste files to add them.');
+  expect(bare).not.toContain('Built-in picture');
+  expect(bare).toContain('aria-label="Add files"');
+  expect(choices(bare)).toEqual([]);
   expect(empty).not.toContain('All files (');
 
   expect(choices(render([manual], [], '/hammer.svg'))).toEqual([
