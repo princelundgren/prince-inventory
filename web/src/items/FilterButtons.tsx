@@ -45,7 +45,7 @@ import {
   type ItemFilter,
 } from './item-filter';
 import { fieldBounds, isRangeField, numberFieldSummary } from './number-range';
-import { NumberRangePanel } from './NumberRangePanel';
+import { FieldRangePanel } from './FieldRangePanel';
 
 /** The width of a filter popover. */
 export const POPOVER_WIDTH = 280;
@@ -380,10 +380,10 @@ export function ArchivedFacetPanel({
   );
 }
 
-/** The filter of one field: a number range or a list of values. */
+/** The filter of one field: a range or a list of values. */
 export function FieldPanel(props: FieldFilterButtonProps & { headerStart?: ReactNode }) {
   return isRangeField(props.field) ? (
-    <NumberRangePanel {...props} />
+    <FieldRangePanel {...props} />
   ) : (
     <FieldFacetPanel {...props} />
   );

@@ -9,9 +9,11 @@ import { useMemo, useState, type ReactNode } from 'react';
 import type { FieldDefinition } from '../api/generated/model';
 import { scopedFieldValuesQuery } from '../fields/fields-query';
 import { AppliedInput } from './AppliedInput';
+import { DayInput } from './DayInput';
 import { dedupeFieldValues, disjunctiveFilterParams, formatFacetValueLabel } from './facet-options';
 import { fieldFilterValues, withFieldValues, type ItemFilter } from './item-filter';
 import {
+  dayNumber,
   fieldBounds,
   parseNumber,
   sliderScale,
@@ -21,7 +23,7 @@ import {
 } from './number-range';
 import { RangeSlider } from './RangeSlider';
 
-interface NumberRangePanelProps {
+interface FieldRangePanelProps {
   field: FieldDefinition;
   filter: ItemFilter;
   onChange: (filter: ItemFilter) => void;
@@ -29,11 +31,12 @@ interface NumberRangePanelProps {
 }
 
 /**
- * The filter of an integer or float field: typed bounds, applied on Enter or on leaving the input,
- * and a slider over the values the other filters leave, applied on release. Exact values that the
- * address already holds are listed, to be removed.
+ * The filter of an integer, float or date field: typed bounds, a number applied on Enter or on
+ * leaving the input, and a slider over the values the other filters leave, applied on release.
+ * Exact values that the address already holds are listed, to be removed.
  */
-export function NumberRangePanel({ field, filter, onChange, headerStart }: NumberRangePanelProps) {
+export function FieldRangePanel({ field, filter, onChange, headerStart }: FieldRangePanelProps) {
+  const isDate = field.field_type === 'date';
   const bounds = fieldBounds(filter, field.key);
   const exact = dedupeFieldValues(field, fieldFilterValues(filter, field.key));
   const params = useMemo(
@@ -44,7 +47,9 @@ export function NumberRangePanel({ field, filter, onChange, headerStart }: Numbe
   const scale = useMemo(
     () =>
       sliderScale(
-        (values.data ?? []).map(({ value }) => Number(value)),
+        (values.data ?? []).map(({ value }) =>
+          field.field_type === 'date' ? (dayNumber(value) ?? NaN) : Number(value),
+        ),
         field.field_type,
       ),
     [values.data, field.field_type],
@@ -107,26 +112,33 @@ export function NumberRangePanel({ field, filter, onChange, headerStart }: Numbe
           ))}
         </HStack>
       )}
-      <HStack key={clearCount} gap={2} vAlign="start">
-        <StackItem size="fill">
-          <BoundInput
-            label="Min"
-            unit={field.unit}
-            bound={bounds.min}
-            hasNegative={hasNegative}
-            onCommit={(min) => apply({ ...bounds, min })}
-          />
-        </StackItem>
-        <StackItem size="fill">
-          <BoundInput
-            label="Max"
-            unit={field.unit}
-            bound={bounds.max}
-            hasNegative={hasNegative}
-            onCommit={(max) => apply({ ...bounds, max })}
-          />
-        </StackItem>
-      </HStack>
+      {isDate ? (
+        <>
+          <DayInput label="From" day={bounds.min} onChange={(min) => apply({ ...bounds, min })} />
+          <DayInput label="To" day={bounds.max} onChange={(max) => apply({ ...bounds, max })} />
+        </>
+      ) : (
+        <HStack key={clearCount} gap={2} vAlign="start">
+          <StackItem size="fill">
+            <BoundInput
+              label="Min"
+              unit={field.unit}
+              bound={bounds.min}
+              hasNegative={hasNegative}
+              onCommit={(min) => apply({ ...bounds, min })}
+            />
+          </StackItem>
+          <StackItem size="fill">
+            <BoundInput
+              label="Max"
+              unit={field.unit}
+              bound={bounds.max}
+              hasNegative={hasNegative}
+              onCommit={(max) => apply({ ...bounds, max })}
+            />
+          </StackItem>
+        </HStack>
+      )}
       {/* Remounted by Clear, to drop a move a held key has yet to apply. */}
       <RangeSlider
         key={`slider-${clearCount}`}
@@ -134,7 +146,11 @@ export function NumberRangePanel({ field, filter, onChange, headerStart }: Numbe
         query={values}
         scale={scale}
         bounds={bounds}
-        format={(shown, position) => formatFacetValueLabel(field, String(shown.valueAt(position)))}
+        format={(shown, position) =>
+          isDate
+            ? shown.textAt(position)
+            : formatFacetValueLabel(field, String(shown.valueAt(position)))
+        }
         onApply={apply}
       />
     </VStack>
