@@ -51,6 +51,7 @@ test('shows where a record is as the location’s picture and a way to its page'
   const html = render(<WhereCard locationId={2} />, drawer(7));
 
   expect(html).toContain('/attachments/7/thumbnail?size=sm');
+  expect(html).toContain('aria-label="View picture of Drawer"');
   expect(html).toContain('href="/locations/1"');
   expect(html).toContain('href="/locations/2"');
 });
