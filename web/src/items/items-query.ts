@@ -1,4 +1,4 @@
-import { queryOptions } from '@tanstack/react-query';
+import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { allPages } from '../api/all-pages';
 import { listItems, searchItems } from '../api/generated/client';
 import type { ItemFilter } from './item-filter';
@@ -11,6 +11,8 @@ export function itemsQuery({ q, ...filter }: ItemFilter, pageSize = LIST_PAGE_SI
     queryKey: ['items', { q, ...params }],
     queryFn: ({ signal }) =>
       q === undefined ? listItems(params, { signal }) : searchItems({ q, ...params }, { signal }),
+    // The shown items stay while those of a changed filter load.
+    placeholderData: keepPreviousData,
   });
 }
 
