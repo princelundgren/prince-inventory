@@ -2,7 +2,9 @@
 
 What changes for those who use PrinceInventory. Versions before 0.3.0 are on the [releases page](https://github.com/princelundgren/prince-inventory/releases).
 
-## Unreleased
+## v0.11.0
+
+Search and filters change, in the web app, the API, `pinv` and the MCP server. The database and the backup format are as in v0.10.0.
 
 - The quantity, date added, date updated and date custom field filters have a slider. A date field is now filtered by a range of days instead of a list of its values; `field_min` and `field_max` in the API, and `--field-min` and `--field-max` in `pinv`, take `YYYY-MM-DD`.
 - Items can be filtered by name, location, quantity, and the days they were added and updated. Pin any of these as a button from **All filters**.
