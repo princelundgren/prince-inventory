@@ -85,7 +85,7 @@ interface RawLocationAttachment {
 }
 
 /** The one person of the demo, who wrote all its comments. */
-export const demoAuthor: CommentAuthor = { id: 1, name: 'admin', removed: false };
+export const demoAuthor: CommentAuthor = { id: 1, name: 'Demo User', removed: false };
 
 interface RawComment {
   type: 'item' | 'location';
