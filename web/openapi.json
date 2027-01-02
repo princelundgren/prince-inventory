@@ -5304,7 +5304,9 @@
               "type": "string"
             }
           },
-          "default_value": {},
+          "default_value": {
+            "description": "What a new record gets. A date field also takes `today`, which is filled in as the date in\nUTC when the record is created."
+          },
           "field_type": {
             "$ref": "#/components/schemas/FieldType"
           },

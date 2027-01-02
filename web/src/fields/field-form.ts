@@ -13,6 +13,24 @@ export interface FieldChanges {
 const WHOLE_NUMBER = /^[+-]?\d+$/;
 const NUMBER = /^[+-]?(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?$/i;
 
+/** The default of a date field that means the day a record is created. */
+export const TODAY = 'today';
+
+/** The date where the browser is, as YYYY-MM-DD. */
+export function localToday(now = new Date()): string {
+  const two = (part: number) => String(part).padStart(2, '0');
+  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+}
+
+/** What the controls of a new record start with: today's date where that is the default. */
+export function newRecordTexts(definitions: FieldDefinition[], now = new Date()): FieldTexts {
+  const today = localToday(now);
+  const dated = definitions.filter(
+    ({ field_type, default_value }) => field_type === 'date' && default_value === TODAY,
+  );
+  return fieldTexts(Object.fromEntries(dated.map(({ key }) => [key, today])), definitions);
+}
+
 export function fieldTexts(extra: Record<string, unknown>, definitions: FieldDefinition[]): FieldTexts {
   return Object.fromEntries(
     definitions.map(({ key, multi_choice }) => {

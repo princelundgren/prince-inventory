@@ -2,6 +2,10 @@
 
 What changes for those who use PrinceInventory. Versions before 0.3.0 are on the [releases page](https://github.com/princelundgren/prince-inventory/releases).
 
+## Unreleased
+
+- A date field can default to today's date instead of a fixed date: **Fill in today's date** in the web app, or `--default-value today` in `pinv`. The web app's forms for new items and locations start with your date; otherwise the server fills in the date in UTC. While a field defaults to today, an older server cannot create a record without a value for that field, or restore a backup holding such a field, and an older `pinv` cannot edit the field unless the same command removes or replaces that default.
+
 ## v0.11.0
 
 Search and filters change, in the web app, the API, `pinv` and the MCP server. The database and the backup format are as in v0.10.0.

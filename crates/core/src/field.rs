@@ -17,6 +17,8 @@ pub const MAX_CHOICES: usize = 100;
 pub const MAX_FIELD_VALUE_LEN: usize = 4096;
 
 const ONE_CHOICE: &str = "one of the field's choices";
+/// The default of a date field that means the day a record is created.
+const TODAY: &str = "today";
 
 /// What a custom field holds.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -136,6 +138,8 @@ pub struct FieldDraft {
     pub field_type: FieldType,
     #[serde(default)]
     pub unit: Option<String>,
+    /// What a new record gets. A date field also takes `today`, which is filled in as the date in
+    /// UTC when the record is created.
     #[serde(default)]
     pub default_value: Option<Value>,
     #[serde(default)]
@@ -164,20 +168,38 @@ impl FieldDraft {
     ///
     /// Only integer and float fields take a unit, and only choice fields take `choices` and
     /// `multi_choice`, with 1 to [`MAX_CHOICES`] distinct choices. A default must be a value of
-    /// the field; for a choice, that means a choice as trimmed.
+    /// the field, or `today` for a date field; for a choice, that means a choice as trimmed.
     pub fn validate(&self) -> Result<Self, ValidationError> {
         let mut draft = self.clone();
         draft.name = validate_name(&self.name)?;
         draft.unit = self.validated_unit()?;
         draft.choices = self.validated_choices()?;
         if let Some(default) = &draft.default_value
+            && !draft.is_today(default)
             && !draft.accepts(default)
         {
             return Err(ValidationError::InvalidDefault {
-                expected: draft.expected_value(),
+                expected: match draft.field_type {
+                    FieldType::Date => "a calendar date as YYYY-MM-DD, or today",
+                    _ => draft.expected_value(),
+                },
             });
         }
         Ok(draft)
+    }
+
+    /// The value a record created on `today` gets when it gives none.
+    pub fn default_on(&self, today: jiff::civil::Date) -> Option<Value> {
+        let default = self.default_value.as_ref()?;
+        Some(if self.is_today(default) {
+            Value::String(today.to_string())
+        } else {
+            default.clone()
+        })
+    }
+
+    fn is_today(&self, default: &Value) -> bool {
+        self.field_type == FieldType::Date && default.as_str() == Some(TODAY)
     }
 
     fn validated_unit(&self) -> Result<Option<String>, ValidationError> {
@@ -701,6 +723,24 @@ mod tests {
     }
 
     #[test]
+    fn a_date_default_of_today_is_the_day_given_and_never_a_value() {
+        let mut bought = FieldDraft::new("Bought", FieldType::Date);
+        bought.default_value = Some(json!("today"));
+        let day = jiff::civil::date(2027, 1, 5);
+
+        let mut bought = bought.validate().unwrap();
+
+        assert_eq!(bought.default_on(day), Some(json!("2027-01-05")));
+        assert_values(&bought, &[], &[json!("today")]);
+        bought.default_value = Some(json!("2026-03-04"));
+        assert_eq!(bought.default_on(day), Some(json!("2026-03-04")));
+
+        let mut note = FieldDraft::new("Note", FieldType::Text);
+        note.default_value = Some(json!("today"));
+        assert_eq!(note.default_on(day), Some(json!("today")));
+    }
+
+    #[test]
     fn misused_definition_parts_are_refused() {
         use ValidationError as E;
         type Misuse = fn(&mut FieldDraft);
@@ -741,7 +781,7 @@ mod tests {
                 FieldType::Date,
                 |f| f.default_value = Some(json!("2026-02-29")),
                 E::InvalidDefault {
-                    expected: "a calendar date as YYYY-MM-DD",
+                    expected: "a calendar date as YYYY-MM-DD, or today",
                 },
             ),
             (

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi, onTestFinished } from 'vitest';
 import type {
   ApiKey,
   Attachment,
@@ -1241,4 +1241,18 @@ describe('demo item property filters', () => {
       await get<FieldValueCount[]>('/api/v1/fields/item/condition/values?name=nothing-is-called-this'),
     ).toEqual([]);
   });
+});
+
+test('fills a date field defaulting to today with the browser’s date', () => {
+  onTestFinished(() => void vi.useRealTimers());
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(2027, 0, 5, 23, 30));
+  const store = new DemoStore();
+  const draft = { name: 'Checked', field_type: 'date', default_value: 'today' } as const;
+  store.createField('item', 'checked', draft);
+  store.createField('location', 'checked', draft);
+
+  expect(store.createItem({ name: 'Drill' }).extra).toMatchObject({ checked: '2027-01-05' });
+  expect(store.createLocation({ name: 'Shed' }).extra).toMatchObject({ checked: '2027-01-05' });
+  expect(() => store.createItem({ name: 'Saw', extra: { checked: 'today' } })).toThrow(ApiError);
 });
