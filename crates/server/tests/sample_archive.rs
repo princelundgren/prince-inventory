@@ -38,8 +38,8 @@ async fn sample_archive_is_reproducible_and_restores_into_fresh_service() {
     assert_eq!(stats.locations, 32);
     assert_eq!(stats.tags, 21);
     assert_eq!(stats.fields, 11);
-    assert_eq!(stats.attachments, 17);
-    assert_eq!(stats.unique_files, 15);
+    assert_eq!(stats.attachments, 79);
+    assert_eq!(stats.unique_files, 76);
     assert_eq!(stats.comments, 54);
     assert_eq!(stats.edited_comments, 19);
 

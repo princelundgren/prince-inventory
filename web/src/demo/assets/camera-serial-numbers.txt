@@ -1,0 +1,3 @@
+Body:    SW-CAM52  S/N 5204-11873
+Lens:    18-55 mm  S/N 1855-00429
+Battery: 7.4 V     two of them
