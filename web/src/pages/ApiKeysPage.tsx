@@ -1,8 +1,14 @@
+import { Card } from '@astryxdesign/core/Card';
+import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { HStack } from '@astryxdesign/core/HStack';
+import { Icon } from '@astryxdesign/core/Icon';
+import { StackItem } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import { useQuery } from '@tanstack/react-query';
+import { KeyIcon } from '../icons';
 import { KeyList } from '../keys/KeyList';
 import { apiKeysQuery } from '../keys/keys-query';
+import { KeyUses } from '../keys/KeyUses';
 import { NewKeyButton } from '../keys/NewKeyButton';
 import { NotLoaded } from './missing-data';
 import { RecordPage } from './RecordPage';
@@ -17,15 +23,27 @@ export function ApiKeysPage() {
   return (
     <RecordPage title="API keys">
       <SettingsTabs page="api-keys" />
-      <Text color="secondary">pinv and other programs sign in with a key.</Text>
-      <HStack>
-        <NewKeyButton />
+      <HStack gap={3} vAlign="center">
+        <StackItem size="fill">
+          <Text color="secondary">Keys let other programs use your inventory.</Text>
+        </StackItem>
+        <StackItem>
+          <NewKeyButton />
+        </StackItem>
       </HStack>
-      {keys.data.length === 0 ? (
-        <Text color="secondary">No keys yet</Text>
-      ) : (
-        <KeyList keys={keys.data} />
-      )}
+      <Card padding={1}>
+        {keys.data.length === 0 ? (
+          <EmptyState
+            isCompact
+            icon={<Icon icon={KeyIcon} size="lg" color="secondary" />}
+            title="No keys yet"
+            description="Create one, then connect something to it."
+          />
+        ) : (
+          <KeyList keys={keys.data} />
+        )}
+      </Card>
+      <KeyUses />
     </RecordPage>
   );
 }
