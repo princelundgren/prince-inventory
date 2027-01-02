@@ -137,5 +137,20 @@ pub(crate) fn filter_query(filter: &ItemFilter) -> Vec<(&'static str, Value)> {
             (name, json!(text))
         }));
     }
+    for (name, quantity) in [
+        ("quantity_min", filter.quantity_min),
+        ("quantity_max", filter.quantity_max),
+    ] {
+        query.extend(quantity.map(|quantity| (name, json!(quantity))));
+    }
+    for (name, text) in [
+        ("name", &filter.name),
+        ("created_from", &filter.created_from),
+        ("created_before", &filter.created_before),
+        ("updated_from", &filter.updated_from),
+        ("updated_before", &filter.updated_before),
+    ] {
+        query.extend(text.as_ref().map(|text| (name, json!(text))));
+    }
     query
 }

@@ -1946,6 +1946,71 @@
                 "type": "string"
               }
             }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "description": "Only items with this in their name, ignoring case (item fields only)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "quantity_min",
+            "in": "query",
+            "description": "Only items with at least this quantity (item fields only)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "quantity_max",
+            "in": "query",
+            "description": "Only items with at most this quantity (item fields only)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "created_from",
+            "in": "query",
+            "description": "Only items added at or after this time, as `2027-01-31T00:00:00Z` or with an offset (item fields only)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "created_before",
+            "in": "query",
+            "description": "Only items added before this time (item fields only)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "updated_from",
+            "in": "query",
+            "description": "Only items changed at or after this time (item fields only)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "updated_before",
+            "in": "query",
+            "description": "Only items changed before this time (item fields only)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -2237,6 +2302,71 @@
               "items": {
                 "type": "string"
               }
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "description": "Only items with this in their name, ignoring case",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "quantity_min",
+            "in": "query",
+            "description": "Only items with at least this quantity",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "quantity_max",
+            "in": "query",
+            "description": "Only items with at most this quantity",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "created_from",
+            "in": "query",
+            "description": "Only items added at or after this time, as `2027-01-31T00:00:00Z` or with an offset",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "created_before",
+            "in": "query",
+            "description": "Only items added before this time",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "updated_from",
+            "in": "query",
+            "description": "Only items changed at or after this time",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "updated_before",
+            "in": "query",
+            "description": "Only items changed before this time",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -3946,6 +4076,71 @@
                 "type": "string"
               }
             }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "description": "Only items with this in their name, ignoring case",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "quantity_min",
+            "in": "query",
+            "description": "Only items with at least this quantity",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "quantity_max",
+            "in": "query",
+            "description": "Only items with at most this quantity",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "created_from",
+            "in": "query",
+            "description": "Only items added at or after this time, as `2027-01-31T00:00:00Z` or with an offset",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "created_before",
+            "in": "query",
+            "description": "Only items added before this time",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "updated_from",
+            "in": "query",
+            "description": "Only items changed at or after this time",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "updated_before",
+            "in": "query",
+            "description": "Only items changed before this time",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -4205,6 +4400,71 @@
               "items": {
                 "type": "string"
               }
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "description": "Only items with this in their name, ignoring case",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "quantity_min",
+            "in": "query",
+            "description": "Only items with at least this quantity",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "quantity_max",
+            "in": "query",
+            "description": "Only items with at most this quantity",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "created_from",
+            "in": "query",
+            "description": "Only items added at or after this time, as `2027-01-31T00:00:00Z` or with an offset",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "created_before",
+            "in": "query",
+            "description": "Only items added before this time",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "updated_from",
+            "in": "query",
+            "description": "Only items changed at or after this time",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "updated_before",
+            "in": "query",
+            "description": "Only items changed before this time",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -4940,7 +5200,7 @@
             "items": {
               "type": "string"
             },
-            "description": "`tag`, `archived` or `field:<key>`, in the order of the buttons; null for the default, empty\nfor no buttons."
+            "description": "`tag`, `archived`, `name`, `location`, `quantity`, `created`, `updated` or `field:<key>`, in the order of the buttons; null for the default, empty\nfor no buttons."
           }
         },
         "additionalProperties": false

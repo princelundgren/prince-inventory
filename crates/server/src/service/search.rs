@@ -29,7 +29,7 @@ impl Service {
         };
         let count = concat!(
             "SELECT COUNT(*) FROM item_search JOIN items ON items.id = item_search.rowid \
-             WHERE item_search MATCH ?9 AND ",
+             WHERE item_search MATCH ?16 AND ",
             meets_filter!()
         );
         let total = conditions
@@ -44,10 +44,10 @@ impl Service {
             "JOIN (SELECT rowid AS match_id, \
              (bm25(item_search, 1.0, 0.0, 0.0, 0.0, 0.0) = 0) AS non_name, \
              (bm25(item_search, 0.0, 0.0, 1.0, 1.0, 0.0) = 0) AS non_label, rank \
-             FROM item_search WHERE item_search MATCH ?9) \
+             FROM item_search WHERE item_search MATCH ?16) \
              ON match_id = items.id WHERE ",
             meets_filter!(),
-            " ORDER BY non_name, non_label, rank, items.id LIMIT ?10 OFFSET ?11"
+            " ORDER BY non_name, non_label, rank, items.id LIMIT ?17 OFFSET ?18"
         );
         let rows = conditions
             .bind(sqlx::query(select))

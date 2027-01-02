@@ -5,7 +5,7 @@ use serde::Deserialize;
 use utoipa::IntoParams;
 
 use super::extract::{FormQuery, given};
-use super::item_filter::{FieldParameters, item_filter};
+use super::item_filter::{FieldParameters, PropertyParameters, item_filter};
 use super::problem::{ApiError, Problems};
 use crate::service::Service;
 
@@ -49,6 +49,27 @@ pub(super) struct SearchQuery {
     /// must meet every bound
     #[serde(default)]
     field_max: Vec<String>,
+    /// Only items with this in their name, ignoring case
+    #[serde(default, deserialize_with = "given")]
+    name: Option<String>,
+    /// Only items with at least this quantity
+    #[serde(default, deserialize_with = "given")]
+    quantity_min: Option<i64>,
+    /// Only items with at most this quantity
+    #[serde(default, deserialize_with = "given")]
+    quantity_max: Option<i64>,
+    /// Only items added at or after this time, as `2027-01-31T00:00:00Z` or with an offset
+    #[serde(default, deserialize_with = "given")]
+    created_from: Option<String>,
+    /// Only items added before this time
+    #[serde(default, deserialize_with = "given")]
+    created_before: Option<String>,
+    /// Only items changed at or after this time
+    #[serde(default, deserialize_with = "given")]
+    updated_from: Option<String>,
+    /// Only items changed before this time
+    #[serde(default, deserialize_with = "given")]
+    updated_before: Option<String>,
 }
 
 /// Search items, best match first
@@ -73,6 +94,15 @@ pub(super) async fn search_items(
             equal: &query.field,
             min: &query.field_min,
             max: &query.field_max,
+        },
+        PropertyParameters {
+            name: query.name.as_deref(),
+            quantity_min: query.quantity_min,
+            quantity_max: query.quantity_max,
+            created_from: query.created_from.as_deref(),
+            created_before: query.created_before.as_deref(),
+            updated_from: query.updated_from.as_deref(),
+            updated_before: query.updated_before.as_deref(),
         },
     )?;
     let items = service.search_items(&query.q, &filter, page).await?;

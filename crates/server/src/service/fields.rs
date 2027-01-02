@@ -133,12 +133,12 @@ impl Service {
                         };
                         let sql = field_values_sql!(
                             "items.id",
-                            "items.extra -> ?9",
+                            "items.extra -> ?16",
                             "FROM item_search \
                              JOIN items ON items.id = item_search.rowid \
-                             JOIN json_each(items.extra, ?9) AS held \
-                             WHERE item_search MATCH ?10 \
-                               AND items.extra -> ?9 IS NOT NULL \
+                             JOIN json_each(items.extra, ?16) AS held \
+                             WHERE item_search MATCH ?17 \
+                               AND items.extra -> ?16 IS NOT NULL \
                                AND held.type != 'null' \
                                AND ",
                             meets_filter!()
@@ -153,9 +153,9 @@ impl Service {
                     None => {
                         let sql = field_values_sql!(
                             "items.id",
-                            "items.extra -> ?9",
-                            "FROM items, json_each(items.extra, ?9) AS held \
-                             WHERE items.extra -> ?9 IS NOT NULL \
+                            "items.extra -> ?16",
+                            "FROM items, json_each(items.extra, ?16) AS held \
+                             WHERE items.extra -> ?16 IS NOT NULL \
                                AND held.type != 'null' \
                                AND ",
                             meets_filter!()
