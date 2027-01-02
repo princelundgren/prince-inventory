@@ -35,22 +35,25 @@ const STYLES = `
 }
 `;
 
-/** The labels of the items, to print and cut out. Also sets how the page they are on prints. */
-export function LabelSheet({ items }: { items: Item[] }) {
+/**
+ * The labels of the items, to print and cut out, each holding its address under `base`. Also sets
+ * how the page they are on prints.
+ */
+export function LabelSheet({ items, base }: { items: Item[]; base: string }) {
   return (
     <>
       <style>{STYLES}</style>
       <ul className="labels" aria-label="Labels">
         {items.map((item) => (
-          <Label key={item.id} item={item} />
+          <Label key={item.id} item={item} base={base} />
         ))}
       </ul>
     </>
   );
 }
 
-const Label = memo(function Label({ item }: { item: Item }) {
-  const { size, path } = qrPath(labelUrl(window.location.origin, item.id));
+const Label = memo(function Label({ item, base }: { item: Item; base: string }) {
+  const { size, path } = qrPath(labelUrl(base, item.code));
   return (
     // Only the code prints, so the item it belongs to is said on hover and to screen readers.
     <li className="label" title={`${item.name} #${item.id}`}>

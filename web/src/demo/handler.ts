@@ -129,6 +129,10 @@ export async function handleDemoRequest<T>(
   if (path === '/api/v1/items/ranges' && method === 'GET') {
     return store.itemRanges(readFieldValuesQuery(params)) as T;
   }
+  const itemCodeMatch = /^\/api\/v1\/items\/by-code\/([^/]+)$/.exec(path);
+  if (itemCodeMatch && method === 'GET') {
+    return store.getItemByCode(decodeSegment(itemCodeMatch[1]!)) as T;
+  }
   const itemMatch = /^\/api\/v1\/items\/([^/]+)$/.exec(path);
   if (itemMatch) {
     const id = readId(itemMatch[1]!);

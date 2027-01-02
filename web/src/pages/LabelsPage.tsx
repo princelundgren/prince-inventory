@@ -11,6 +11,7 @@ import { useParams, useSearchParams } from 'react-router';
 import type { Item } from '../api/generated/model';
 import { isRefused } from '../api/query-client';
 import { hasCode } from '../api/request';
+import { sessionQuery } from '../api/session';
 import {
   FilterError,
   listAddress,
@@ -150,6 +151,8 @@ function LabelScreen({
   children,
 }: LabelScreenProps) {
   useFocusIfLost(heading);
+  const publicUrl = useQuery(sessionQuery).data?.public_url;
+  const base = publicUrl ?? labelOrigin(window.location.origin);
   return (
     <>
       <PageTitle page={title} />
@@ -172,8 +175,8 @@ function LabelScreen({
         {items.length > 0 && (
           <>
             <Text style={{ overflowWrap: 'anywhere' }}>
-              {labelCount(items.length)} for {labelOrigin(window.location.origin)}. Printed labels
-              stop working if this address changes.
+              {labelCount(items.length)} for {base}. Printed labels stop working if this address
+              changes.
             </Text>
             {query?.error && (
               <Banner
@@ -182,18 +185,29 @@ function LabelScreen({
                 description={`The items could not be read again: ${query.error.message}`}
               />
             )}
-            {isThisComputerOnly(window.location.hostname) && (
+            {!publicUrl && import.meta.env.VITE_DEMO !== '1' && (
+              <Banner
+                status="warning"
+                title="Labels hold this browser's address"
+                description="The server has no public URL. Set one with --public-url, so that labels do not depend on the address you open the app at."
+              />
+            )}
+            {isThisComputerOnly(new URL(base).hostname) && (
               <Banner
                 status="warning"
                 title="A phone cannot open these labels"
-                description="This address works only on this computer. Before you print, open the app at the address your phone uses."
+                description={
+                  publicUrl
+                    ? "The server's public URL works only on this computer. Before you print, set one that your phone can open."
+                    : 'This address works only on this computer. Before you print, open the app at the address your phone uses.'
+                }
               />
             )}
           </>
         )}
         {children}
       </VStack>
-      {items.length > 0 && <LabelSheet items={items} />}
+      {items.length > 0 && <LabelSheet items={items} base={base} />}
     </>
   );
 }
