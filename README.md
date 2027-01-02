@@ -249,7 +249,7 @@ To work on the web app without running the server, start the in-memory static de
 pnpm --dir web install && pnpm --dir web dev:demo
 ```
 
-To populate a fresh local server with the same 300-item sample dataset (including nested locations, comments, and sample images), start the server with a password set and an empty inventory, configure `pinv` with a `manage` API key, then generate and import the archive:
+To populate a fresh local server with the same 305-item sample dataset (including nested locations, comments, and sample images), start the server with a password set and an empty inventory, configure `pinv` with a `manage` API key, then generate and import the archive:
 
 ```bash
 cargo run -p prince-inventory-server --example sample_archive -- sample-inventory.tar.gz

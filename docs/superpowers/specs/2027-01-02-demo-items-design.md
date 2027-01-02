@@ -1,6 +1,9 @@
 ---
-status: approved
+status: live
 verified: 2027-01-02
+governs:
+  - web/src/demo/seed-data.json
+  - web/src/demo/assets/demo-*
 ---
 # Demo items: one sample item per capability
 
