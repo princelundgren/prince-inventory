@@ -5,6 +5,7 @@ use prince_inventory_core::{
     EntityType, FieldDraft, FieldKey, FieldType, Item, ItemDraft, LocationDraft, LocationId, Page,
     Quantity,
 };
+use prince_inventory_server::db;
 use prince_inventory_server::service::Service;
 use serde_json::{Value, json};
 
@@ -364,11 +365,55 @@ async fn quantity_bounds_include_the_bound() {
 }
 
 #[tokio::test]
+async fn dates_count_from_an_instant_up_to_but_not_including_another() {
+    let (base, service, dir) = serve().await;
+    service.create_item(&ItemDraft::new("lamp")).await.unwrap();
+    let url = format!("sqlite://{}", dir.path().join("inventory.db").display());
+    let pool = db::connect_sqlite(&url).await.unwrap();
+    sqlx::query(
+        "UPDATE items SET created_at = '2027-01-01T23:00:00.000Z', \
+         updated_at = '2027-02-01T12:00:00.500Z'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    for (query, found) in [
+        ("created_from=2027-01-01T23:00:00Z", true),
+        ("created_from=2027-01-02T00:00:00%2B01:00", true),
+        ("created_from=2027-01-01T23:00:00.001Z", false),
+        ("created_before=2027-01-01T23:00:00Z", false),
+        ("created_from=2027-01-01T23:00:00.0001Z", false),
+        ("created_before=2027-01-01T23:00:00.0001Z", true),
+        ("created_before=2027-01-01T23:00:00.001Z", true),
+        ("updated_from=2027-02-01T12:00:00.500Z", true),
+        ("updated_from=2027-02-01T12:00:00.501Z", false),
+        ("updated_before=2027-02-01T12:00:00.500Z", false),
+        ("updated_before=2027-02-02T00:00:00Z", true),
+    ] {
+        assert_eq!(!listed(&base, query).await.is_empty(), found, "{query}");
+    }
+}
+
+#[tokio::test]
 async fn an_item_property_filter_that_cannot_be_read_is_refused() {
     let (base, _service, _dir) = serve().await;
     let long = format!("name={}", "x".repeat(101));
 
-    for query in [long.as_str(), "quantity_min=-1"] {
+    for query in [
+        long.as_str(),
+        "quantity_min=-1",
+        "created_from=now",
+        "created_from=2027-01-02",
+        "updated_before=2027-13-01T00:00:00Z",
+        "created_from=2027-01-31T00:00:00",
+        "created_from=2027-01-31T00:00",
+        "created_from=2027-02-31T00:00:00Z",
+        "created_from=2027-01-31T24:00:00Z",
+        "created_from=2027-01-31T00:00:00Z%20",
+        "created_from=2027-01-31T00:00:00Z%5BUTC%5D",
+        "created_from=2027-01-31T00:00:00,5Z",
+    ] {
         let request = common::http().get(format!("{base}/items?{query}"));
         let answer = request.send().await.unwrap();
         problem(answer, 422, "validation").await;

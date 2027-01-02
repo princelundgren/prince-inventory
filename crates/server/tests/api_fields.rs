@@ -235,6 +235,10 @@ async fn field_values_endpoint_returns_counts_and_enforces_filters() {
         "name=drill",
         "quantity_min=1",
         "quantity_max=1",
+        "created_from=2027-01-01T00:00:00Z",
+        "created_before=2027-01-01T00:00:00Z",
+        "updated_from=2027-01-01T00:00:00Z",
+        "updated_before=2027-01-01T00:00:00Z",
     ] {
         problem(
             get(&format!("fields/location/zone/values?{query}")).await,

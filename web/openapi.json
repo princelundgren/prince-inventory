@@ -1975,6 +1975,42 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "created_from",
+            "in": "query",
+            "description": "Only items added at or after this time, as `2027-01-31T00:00:00Z` or with an offset (item fields only)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "created_before",
+            "in": "query",
+            "description": "Only items added before this time (item fields only)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "updated_from",
+            "in": "query",
+            "description": "Only items changed at or after this time (item fields only)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "updated_before",
+            "in": "query",
+            "description": "Only items changed before this time (item fields only)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -2295,6 +2331,42 @@
             "schema": {
               "type": "integer",
               "format": "int64"
+            }
+          },
+          {
+            "name": "created_from",
+            "in": "query",
+            "description": "Only items added at or after this time, as `2027-01-31T00:00:00Z` or with an offset",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "created_before",
+            "in": "query",
+            "description": "Only items added before this time",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "updated_from",
+            "in": "query",
+            "description": "Only items changed at or after this time",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "updated_before",
+            "in": "query",
+            "description": "Only items changed before this time",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -4033,6 +4105,42 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "created_from",
+            "in": "query",
+            "description": "Only items added at or after this time, as `2027-01-31T00:00:00Z` or with an offset",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "created_before",
+            "in": "query",
+            "description": "Only items added before this time",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "updated_from",
+            "in": "query",
+            "description": "Only items changed at or after this time",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "updated_before",
+            "in": "query",
+            "description": "Only items changed before this time",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -4321,6 +4429,42 @@
             "schema": {
               "type": "integer",
               "format": "int64"
+            }
+          },
+          {
+            "name": "created_from",
+            "in": "query",
+            "description": "Only items added at or after this time, as `2027-01-31T00:00:00Z` or with an offset",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "created_before",
+            "in": "query",
+            "description": "Only items added before this time",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "updated_from",
+            "in": "query",
+            "description": "Only items changed at or after this time",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "updated_before",
+            "in": "query",
+            "description": "Only items changed before this time",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           }
         ],

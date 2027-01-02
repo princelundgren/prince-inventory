@@ -2488,6 +2488,7 @@ dependencies = [
  "hyper-util",
  "image",
  "image-webp",
+ "jiff 1.1.1",
  "mime_guess",
  "moxcms",
  "password-auth",

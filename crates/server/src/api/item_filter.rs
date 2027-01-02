@@ -16,6 +16,10 @@ pub(super) struct PropertyParameters<'a> {
     pub name: Option<&'a str>,
     pub quantity_min: Option<i64>,
     pub quantity_max: Option<i64>,
+    pub created_from: Option<&'a str>,
+    pub created_before: Option<&'a str>,
+    pub updated_from: Option<&'a str>,
+    pub updated_before: Option<&'a str>,
 }
 
 /// The filter that the query parameters of an item list, search, field values or tag counts ask for.
@@ -47,6 +51,10 @@ pub(super) fn item_filter(
         name: properties.name.map(str::to_owned),
         quantity_min: properties.quantity_min.map(Quantity::new).transpose()?,
         quantity_max: properties.quantity_max.map(Quantity::new).transpose()?,
+        created_from: properties.created_from.map(str::to_owned),
+        created_before: properties.created_before.map(str::to_owned),
+        updated_from: properties.updated_from.map(str::to_owned),
+        updated_before: properties.updated_before.map(str::to_owned),
     })
 }
 

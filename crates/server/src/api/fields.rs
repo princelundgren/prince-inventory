@@ -58,6 +58,18 @@ pub(super) struct FieldValuesQuery {
     /// Only items with at most this quantity (item fields only)
     #[serde(default, deserialize_with = "given")]
     quantity_max: Option<i64>,
+    /// Only items added at or after this time, as `2027-01-31T00:00:00Z` or with an offset (item fields only)
+    #[serde(default, deserialize_with = "given")]
+    created_from: Option<String>,
+    /// Only items added before this time (item fields only)
+    #[serde(default, deserialize_with = "given")]
+    created_before: Option<String>,
+    /// Only items changed at or after this time (item fields only)
+    #[serde(default, deserialize_with = "given")]
+    updated_from: Option<String>,
+    /// Only items changed before this time (item fields only)
+    #[serde(default, deserialize_with = "given")]
+    updated_before: Option<String>,
 }
 
 #[derive(Deserialize, IntoParams)]
@@ -171,7 +183,11 @@ pub(super) async fn list_field_values(
         || !query.field_max.is_empty()
         || query.name.is_some()
         || query.quantity_min.is_some()
-        || query.quantity_max.is_some();
+        || query.quantity_max.is_some()
+        || query.created_from.is_some()
+        || query.created_before.is_some()
+        || query.updated_from.is_some()
+        || query.updated_before.is_some();
     let values = match entity {
         EntityType::Location => {
             if has_item_filters {
@@ -197,6 +213,10 @@ pub(super) async fn list_field_values(
                     name: query.name.as_deref(),
                     quantity_min: query.quantity_min,
                     quantity_max: query.quantity_max,
+                    created_from: query.created_from.as_deref(),
+                    created_before: query.created_before.as_deref(),
+                    updated_from: query.updated_from.as_deref(),
+                    updated_before: query.updated_before.as_deref(),
                 },
             )?;
             service

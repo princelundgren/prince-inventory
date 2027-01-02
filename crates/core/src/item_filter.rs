@@ -129,6 +129,12 @@ pub struct ItemFilter {
     /// Inclusive bounds on the quantity.
     pub quantity_min: Option<Quantity>,
     pub quantity_max: Option<Quantity>,
+    /// When the item was added, as RFC 3339 timestamps: from the first, up to but not the second.
+    pub created_from: Option<String>,
+    pub created_before: Option<String>,
+    /// When the item last changed, bounded as [`Self::created_from`] is.
+    pub updated_from: Option<String>,
+    pub updated_before: Option<String>,
 }
 
 impl ItemFilter {

@@ -61,6 +61,18 @@ pub(super) struct ItemListQuery {
     /// Only items with at most this quantity
     #[serde(default, deserialize_with = "given")]
     quantity_max: Option<i64>,
+    /// Only items added at or after this time, as `2027-01-31T00:00:00Z` or with an offset
+    #[serde(default, deserialize_with = "given")]
+    created_from: Option<String>,
+    /// Only items added before this time
+    #[serde(default, deserialize_with = "given")]
+    created_before: Option<String>,
+    /// Only items changed at or after this time
+    #[serde(default, deserialize_with = "given")]
+    updated_from: Option<String>,
+    /// Only items changed before this time
+    #[serde(default, deserialize_with = "given")]
+    updated_before: Option<String>,
 }
 
 /// List items, newest first
@@ -90,6 +102,10 @@ pub(super) async fn list_items(
             name: query.name.as_deref(),
             quantity_min: query.quantity_min,
             quantity_max: query.quantity_max,
+            created_from: query.created_from.as_deref(),
+            created_before: query.created_before.as_deref(),
+            updated_from: query.updated_from.as_deref(),
+            updated_before: query.updated_before.as_deref(),
         },
     )?;
     Ok(Json(service.list_items(&filter, page).await?))

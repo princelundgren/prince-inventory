@@ -139,6 +139,8 @@ pub enum ValidationError {
     NotANumberField { key: FieldKey },
     #[error("a field filter must have the form key=value")]
     InvalidFieldFilter,
+    #[error("'{0}' is not a timestamp such as 2027-01-31T00:00:00Z")]
+    InvalidTimestamp(String),
     #[error("nested is only taken together with location")]
     NestedWithoutLocation,
     #[error("filters apply only to item fields")]
