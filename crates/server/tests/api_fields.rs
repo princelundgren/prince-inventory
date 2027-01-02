@@ -232,6 +232,9 @@ async fn field_values_endpoint_returns_counts_and_enforces_filters() {
         "field_min=brand%3D1",
         "field_max=brand%3D1",
         "q=drill",
+        "name=drill",
+        "quantity_min=1",
+        "quantity_max=1",
     ] {
         problem(
             get(&format!("fields/location/zone/values?{query}")).await,

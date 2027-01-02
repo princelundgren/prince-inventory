@@ -1,5 +1,5 @@
 use prince_inventory_core::{
-    ArchivedFilter, FieldFilter, ItemFilter, LocationFilter, LocationId, TagId, TagMode,
+    ArchivedFilter, FieldFilter, ItemFilter, LocationFilter, LocationId, Quantity, TagId, TagMode,
     ValidationError,
 };
 
@@ -10,6 +10,14 @@ pub(super) struct FieldParameters<'a> {
     pub max: &'a [String],
 }
 
+/// The parameters on the item's own properties.
+#[derive(Default)]
+pub(super) struct PropertyParameters<'a> {
+    pub name: Option<&'a str>,
+    pub quantity_min: Option<i64>,
+    pub quantity_max: Option<i64>,
+}
+
 /// The filter that the query parameters of an item list, search, field values or tag counts ask for.
 pub(super) fn item_filter(
     archived: ArchivedFilter,
@@ -18,6 +26,7 @@ pub(super) fn item_filter(
     tags: &[i64],
     tag_mode: TagMode,
     fields: FieldParameters<'_>,
+    properties: PropertyParameters<'_>,
 ) -> Result<ItemFilter, ValidationError> {
     let location = match (location, nested) {
         (Some(id), nested) => Some(LocationFilter {
@@ -35,6 +44,9 @@ pub(super) fn item_filter(
         fields: parse(fields.equal)?,
         field_min: parse(fields.min)?,
         field_max: parse(fields.max)?,
+        name: properties.name.map(str::to_owned),
+        quantity_min: properties.quantity_min.map(Quantity::new).transpose()?,
+        quantity_max: properties.quantity_max.map(Quantity::new).transpose()?,
     })
 }
 

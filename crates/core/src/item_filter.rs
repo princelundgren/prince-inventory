@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use crate::{
     ArchivedFilter, EntityType, FieldDefinition, FieldKey, FieldType, LocationId,
-    MAX_FIELDS_PER_ENTITY, TagId, ValidationError,
+    MAX_FIELDS_PER_ENTITY, MAX_SEARCH_QUERY_LEN, Quantity, TagId, ValidationError,
 };
 
 /// The most tags, custom field values, lower bounds and upper bounds, each counted on its own, one
@@ -74,7 +74,7 @@ impl From<FilterButton> for String {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FilterButtons {
-    /// `tag`, `archived`, `name`, `location`, `quantity`, `created`, `updated` or `field:<key>`, in the order of the buttons; null for the default, empty of the buttons; null for the default, empty
+    /// `tag`, `archived`, `name`, `location`, `quantity`, `created`, `updated` or `field:<key>`, in the order of the buttons; null for the default, empty
     /// for no buttons.
     #[serde(deserialize_with = "Option::deserialize")]
     #[cfg_attr(feature = "openapi", schema(value_type = Option<Vec<String>>, required = true))]
@@ -124,10 +124,16 @@ pub struct ItemFilter {
     pub field_min: Vec<FieldFilter>,
     /// Inclusive upper bounds on number fields; an item must meet each.
     pub field_max: Vec<FieldFilter>,
+    /// Any part of the name, ignoring case; blank is no filter.
+    pub name: Option<String>,
+    /// Inclusive bounds on the quantity.
+    pub quantity_min: Option<Quantity>,
+    pub quantity_max: Option<Quantity>,
 }
 
 impl ItemFilter {
-    /// Fails if there are more than [`MAX_FILTER_VALUES`] tags, fields, minimums or maximums.
+    /// Fails if there are more than [`MAX_FILTER_VALUES`] tags, fields, minimums or maximums, or
+    /// for a name longer than [`MAX_SEARCH_QUERY_LEN`] characters.
     pub fn check_size(&self) -> Result<(), ValidationError> {
         let sizes = [
             self.tags.len(),
@@ -137,6 +143,13 @@ impl ItemFilter {
         ];
         if sizes.into_iter().any(|size| size > MAX_FILTER_VALUES) {
             return Err(ValidationError::TooManyFilterValues);
+        }
+        let name_len = self.name.as_deref().map_or(0, |name| name.chars().count());
+        if name_len > MAX_SEARCH_QUERY_LEN {
+            return Err(ValidationError::NameTooLong {
+                max: MAX_SEARCH_QUERY_LEN,
+                actual: name_len,
+            });
         }
         Ok(())
     }

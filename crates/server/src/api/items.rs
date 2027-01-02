@@ -9,7 +9,7 @@ use serde::Deserialize;
 use utoipa::IntoParams;
 
 use super::extract::{FormQuery, JsonBody, PathParam, given};
-use super::item_filter::{FieldParameters, item_filter};
+use super::item_filter::{FieldParameters, PropertyParameters, item_filter};
 use super::problem::{ApiError, Problems};
 use super::{Created, created};
 use crate::service::Service;
@@ -52,6 +52,15 @@ pub(super) struct ItemListQuery {
     /// must meet every bound
     #[serde(default)]
     field_max: Vec<String>,
+    /// Only items with this in their name, ignoring case
+    #[serde(default, deserialize_with = "given")]
+    name: Option<String>,
+    /// Only items with at least this quantity
+    #[serde(default, deserialize_with = "given")]
+    quantity_min: Option<i64>,
+    /// Only items with at most this quantity
+    #[serde(default, deserialize_with = "given")]
+    quantity_max: Option<i64>,
 }
 
 /// List items, newest first
@@ -76,6 +85,11 @@ pub(super) async fn list_items(
             equal: &query.field,
             min: &query.field_min,
             max: &query.field_max,
+        },
+        PropertyParameters {
+            name: query.name.as_deref(),
+            quantity_min: query.quantity_min,
+            quantity_max: query.quantity_max,
         },
     )?;
     Ok(Json(service.list_items(&filter, page).await?))

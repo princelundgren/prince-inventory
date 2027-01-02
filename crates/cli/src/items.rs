@@ -116,6 +116,7 @@ impl FilterArgs {
             fields,
             field_min,
             field_max,
+            ..ItemFilter::default()
         })
     }
 }

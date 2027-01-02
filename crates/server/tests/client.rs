@@ -113,6 +113,7 @@ async fn every_part_of_a_filter_is_sent() {
         fields: vec![FieldFilter::parse("note=50% & a=b+c").unwrap()],
         field_min: vec![FieldFilter::parse("length=30").unwrap()],
         field_max: vec![FieldFilter::parse("length=30").unwrap()],
+        ..ItemFilter::default()
     };
     let page = PageRequest::default();
 

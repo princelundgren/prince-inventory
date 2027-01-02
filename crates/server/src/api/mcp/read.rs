@@ -10,7 +10,7 @@ use rmcp::{tool, tool_router};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::super::item_filter::{FieldParameters, item_filter};
+use super::super::item_filter::{FieldParameters, PropertyParameters, item_filter};
 use super::Mcp;
 use super::answer::{Answer, Args, Reply};
 use crate::service::{ItemDetails, LocationDetails};
@@ -147,6 +147,7 @@ impl Mcp {
                 min: &arguments.field_min,
                 max: &arguments.field_max,
             },
+            PropertyParameters::default(),
         )?;
         let found = if arguments.query.trim().is_empty() {
             self.service.list_items(&filter, page).await?

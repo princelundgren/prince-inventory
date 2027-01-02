@@ -1946,6 +1946,35 @@
                 "type": "string"
               }
             }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "description": "Only items with this in their name, ignoring case (item fields only)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "quantity_min",
+            "in": "query",
+            "description": "Only items with at least this quantity (item fields only)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "quantity_max",
+            "in": "query",
+            "description": "Only items with at most this quantity (item fields only)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
           }
         ],
         "responses": {
@@ -2237,6 +2266,35 @@
               "items": {
                 "type": "string"
               }
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "description": "Only items with this in their name, ignoring case",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "quantity_min",
+            "in": "query",
+            "description": "Only items with at least this quantity",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "quantity_max",
+            "in": "query",
+            "description": "Only items with at most this quantity",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -3946,6 +4004,35 @@
                 "type": "string"
               }
             }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "description": "Only items with this in their name, ignoring case",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "quantity_min",
+            "in": "query",
+            "description": "Only items with at least this quantity",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "quantity_max",
+            "in": "query",
+            "description": "Only items with at most this quantity",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
           }
         ],
         "responses": {
@@ -4205,6 +4292,35 @@
               "items": {
                 "type": "string"
               }
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "description": "Only items with this in their name, ignoring case",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "quantity_min",
+            "in": "query",
+            "description": "Only items with at least this quantity",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "quantity_max",
+            "in": "query",
+            "description": "Only items with at most this quantity",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -4940,7 +5056,7 @@
             "items": {
               "type": "string"
             },
-            "description": "`tag`, `archived`, `name`, `location`, `quantity`, `created`, `updated` or `field:<key>`, in the order of the buttons; null for the default, empty of the buttons; null for the default, empty\nfor no buttons."
+            "description": "`tag`, `archived`, `name`, `location`, `quantity`, `created`, `updated` or `field:<key>`, in the order of the buttons; null for the default, empty\nfor no buttons."
           }
         },
         "additionalProperties": false
